@@ -253,6 +253,125 @@ def call_writes(model: FileModel, call: int) -> list[int]:
     return []
 
 
+# ── the names resolution could act on at a bare callee (0106.1, LLD §4.2) ─────
+
+# Rows of the shaping set: one model-only function per binding form; a later feature's row
+# joins the tuple. Linear cost: one pass per holder kind index, each LHS walked once.
+
+
+def _names_in(model: FileModel, roots: Iterable[int]) -> Iterator[str]:
+    """Every NAME text under each of ``roots`` (themselves included): one explicit stack. The
+    NAME test is ``is_kind``, whose ``node >= 0`` guard is the sentinel handling."""
+    stack = list(roots)
+    while stack:
+        node = stack.pop()
+        if is_kind(model, node, Kind.NAME):
+            yield model.ident(node)
+        stack.extend(model.children(node))
+
+
+def _lhs_names(model: FileModel, holder: int) -> Iterator[str]:
+    """The NAMEs under each LHS child of ``holder`` (W11 targets included: a DESTRUCT's whole
+    subtree is walked once)."""
+    return _names_in(model, model.children(holder, Field.LHS))
+
+
+def _rhs_targets(
+    model: FileModel, holders: Iterable[int], pred: Callable[[int], bool]
+) -> Iterator[str]:
+    """The LHS names of each holder with any RHS child satisfying ``pred`` (the shared shape
+    of rows (a)-(c))."""
+    for node in holders:
+        if any(map(pred, model.children(node, Field.RHS))):
+            yield from _lhs_names(model, node)
+
+
+def _is_function_value(model: FileModel, value: int) -> bool:
+    return model.kind(value) is Kind.FUNCTION
+
+
+def _function_names(model: FileModel) -> Iterable[str]:
+    """§4.2 (a): each declared FUNCTION's name (``_nodes.named``)."""
+    return [named(model, f) for f in model.nodes(Kind.FUNCTION)]
+
+
+def _assigned_function_targets(model: FileModel) -> Iterable[str]:
+    """§4.2 (a): an assigned FUNCTION (``f = lambda``, arrow, ``func(){}``, closure): the LHS
+    names of an ASSIGN with any FUNCTION among its RHS children."""
+    return _rhs_targets(model, model.nodes(Kind.ASSIGN), partial(_is_function_value, model))
+
+
+def _import_kids(model: FileModel, kind: Kind) -> Iterator[int]:
+    """The ``kind`` children of every IMPORT; nested IMPORTs are separate index entries."""
+    return chain.from_iterable(kids_of(model, node, kind) for node in model.nodes(Kind.IMPORT))
+
+
+def _import_aliases(model: FileModel) -> Iterable[str]:
+    """§4.2 (b): aliased and dotted imports. A dotted whole-module import binds its first
+    segment only in a profile whose ``scope_rules.import_binds_first`` holds — Python only."""
+    # The VALUE of each PAIR (``import a as b`` binds b; ``scope._import_pair``), then the
+    # MEMBERs (the first binds its first segment; ``scope._import_member``).
+    values = (first(model, pair, Field.VALUE) for pair in _import_kids(model, Kind.PAIR))
+    if not PROFILES[model.language].scope_rules.import_binds_first:
+        return _names_in(model, values)
+    return _names_in(model, chain(values, _import_kids(model, Kind.MEMBER)))
+
+
+def _is_import_value(model: FileModel, value: int) -> bool:
+    return import_call(model, unawaited(model, value))
+
+
+def _import_call_targets(model: FileModel) -> Iterable[str]:
+    """§4.2 (b): a destructured import call (``const { exec: run } = require("m")``,
+    ``await import("m")``): past one AWAIT, as ``scope._imports_from`` tests it."""
+    return _rhs_targets(model, model.nodes(Kind.ASSIGN), partial(_is_import_value, model))
+
+
+def _sink_valued(model: FileModel, node: int) -> bool:
+    """The module-level mirror of ``Calls._binds_a_sink``: a CALL whose first argument's last
+    identifier glues to a sink key or R-N prefix. Rows must not need a ``Calls`` instance."""
+    args = model.args(node) if is_kind(model, node, Kind.CALL) else ()
+    return bool(args) and Calls._sink_key(
+        glue(identifier_text(model, last_identifier(model, args[0]))))
+
+
+def _partial_names(model: FileModel) -> Iterable[str]:
+    """§4.2 (c): ``f = partial(sink, …)``/``promisify(sink)``/``+= len(sink(…))``."""
+    holders = chain(model.nodes(Kind.ASSIGN), model.nodes(Kind.AUG_ASSIGN))
+    return _rhs_targets(model, holders, partial(_sink_valued, model))
+
+
+def _loop_with_targets(model: FileModel) -> Iterable[str]:
+    """§4.2 (c): a ``for``/``with`` whose value (first ITER) binds a sink: the TARGET leaves."""
+    for node in chain(model.nodes(Kind.LOOP), model.nodes(Kind.WITH)):
+        if _sink_valued(model, first(model, node, Field.ITER)):
+            # the NAMEs under each TARGET child (``scope._bind_targets``)
+            yield from _names_in(model, model.children(node, Field.TARGET))
+
+
+def _referenced_names(model: FileModel) -> Iterable[str]:
+    """§4.2 (d): R-W reference writes through a sink-keyed first argument, in a
+    ``reference_args`` profile: one pass over the CALL index. ``call_writes`` keeps
+    ``_referenced`` only for an OUTPUT_PARAM_WORDS callee, while this row takes it for every
+    sink-valued CALL, so the row only over-approximates R-W. R-J's merge target is row (q)."""
+    if not PROFILES[model.language].reference_args:
+        return ()
+    sinks = filter(partial(_sink_valued, model), model.nodes(Kind.CALL))
+    return (model.ident(ref) for call in sinks for ref in _referenced(model, call))
+
+
+_SHAPING_ROWS: tuple[Callable[[FileModel], Iterable[str]], ...] = (
+    _function_names, _assigned_function_targets, _import_aliases, _import_call_targets,
+    _partial_names, _loop_with_targets, _referenced_names,
+)
+
+
+def shaping_names(model: FileModel) -> frozenset[str]:
+    """The union of the rows (§4.2): every name resolution could act on at a bare
+    callee."""
+    return frozenset(chain.from_iterable(row(model) for row in _SHAPING_ROWS))
+
+
 # ── the name a FUNCTION is bound to (0104 WS-D, §4.4; WS-C, §4.3) ────────────
 
 # Where an unnamed FUNCTION's value is bound by the node holding it: a PAIR's key (an object
@@ -538,6 +657,7 @@ class Calls:
         # A Def is named by the text of a node outside every CALLEE (``_resolve``).
         self._bindable = model.texts_outside(Field.CALLEE)
         self._keywords = bool(model.nodes(Kind.KWARG))  # no KWARG, no call has a keyword
+        self._shaping: frozenset[str] | None = None  # built on first use
         for site, names in self.constructors.items():
             self._declared(site, names)
         calls = filterfalse(scope.prototypes.__contains__, model.calls())  # A36
@@ -625,8 +745,9 @@ class Calls:
         return self._made(callee, bound, member_object(self._m, head), head)
 
     def _made(self, callee: int, bound: int, holder: int, head: int) -> _Shape:
-        """The shape whose identifier is ``head``'s last one, an import's symbol (R-H)."""
-        ident = identifier_text(self._m, last_identifier(self._m, head), self.symbol_of)
+        """The shape whose identifier is ``head``'s last one, an import's symbol (R-H) only
+        where the site is shaped (§4.1)."""
+        ident = identifier_text(self._m, last_identifier(self._m, head), self._callee_symbol)
         return _Shape(callee, bound, holder, ident, glue(ident))
 
     def callee(self, site: int) -> int:
@@ -669,9 +790,7 @@ class Calls:
         return self._shape(site).bound
 
     def _bound(self, callee: int) -> int:
-        if not is_kind(self._m, callee, Kind.NAME):
-            return -1
-        values = map(attrgetter("value"), self._resolve(callee))
+        values = map(attrgetter("value"), self._shaped_defs(callee))
         return next((v for v in values if self._binds_a_sink(v)), -1)
 
     def _binds_a_sink(self, node: int | None) -> bool:
@@ -706,6 +825,31 @@ class Calls:
         text, or by W8's OBJECT's, never by a CALLEE's."""
         m = self._m
         return m.kind(node) is Kind.NAME and (m.field(node) is Field.PROPERTY or m.ident(node) not in self._bindable)
+
+    def _shapes(self, node: int) -> bool:
+        """§4.1's gate: a bare callee NAME is resolved only where resolution can shape
+        the site. ``_unbindable`` first — where it holds, ``_resolve`` answers () today,
+        so the gate cannot change any answer."""
+        if self._unbindable(node):
+            return False
+        text = self._m.ident(node)
+        return self._sink_key(glue(text)) or text in self._shaping_set()
+
+    def _shaped_defs(self, callee: int) -> Sequence[Def]:
+        """§4.1: ``_resolve`` only at a shaped callee."""
+        if is_kind(self._m, callee, Kind.NAME) and self._shapes(callee):
+            return self._resolve(callee)
+        return ()
+
+    def _callee_symbol(self, node: int) -> str | None:
+        """§4.1: the R-H symbol only where the site is shaped."""
+        return self.symbol_of(node) if self._shapes(node) else None
+
+    def _shaping_set(self) -> frozenset[str]:
+        """The file's shaping set, built on first use as ``_bound_names`` is (§4.2)."""
+        if self._shaping is None:
+            self._shaping = shaping_names(self._m)  # the module name (§5.2 seam point)
+        return self._shaping
 
     # ── the callee's key (L1 (a), W3, W5, W6) ──
 
@@ -799,9 +943,7 @@ class Calls:
 
     def _bound_function(self, callee: int) -> int:
         """R-G: the FUNCTION a ``function`` Def binds the callee NAME to."""
-        if self._m.kind(callee) is not Kind.NAME:
-            return -1
-        defs = self._resolve(callee)
+        defs = self._shaped_defs(callee)
         return next((d.value for d in defs if self._function_def(d)), -1)  # type: ignore[misc]
 
     def _function_def(self, d: Def) -> bool:
