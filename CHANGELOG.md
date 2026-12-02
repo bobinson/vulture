@@ -130,6 +130,23 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Changed
 
+- **Callee names are resolved only at call sites where they can affect a finding
+  (feature 0106.1), a follow-up to feature 0102.** On a file the AST layer parses, a
+  bare call's name is now resolved to a definition only where the answer can shape the
+  site: where it could change the site's key, bind a partial application, name an
+  import, or resolve to a function defined in the same file. Elsewhere the name stays
+  unresolved and the callee's function scope is never analysed.
+  - **No change in findings.** Findings are unchanged on every corpus and target
+    measured.
+  - **Faster where the analysis was being discarded.** Analysis of TypeScript code
+    was about 13% faster on one large TypeScript corpus, a gain within that
+    corpus's run-to-run spread; other languages are unchanged within measurement
+    noise.
+
+  No new flag, no wire, schema or backend change. Upgrade: restart the agents; rebuild
+  `vulture-agent-base` before the agent images. Rollback is a code revert and a redeploy
+  of the agents. See [docs/architecture/ast_layer.md](docs/architecture/ast_layer.md).
+
 - **L5 judge: a refuted claim dismisses a finding.** The judge now answers a second question
   per finding, `claim_holds`: does the weakness the finding claims exist at all, separately
   from how exploitable it is. A low exploitability score still never dismisses anything,
