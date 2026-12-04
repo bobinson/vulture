@@ -57,6 +57,8 @@ jobs:
         run: shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh
       - name: install.sh branch tests
         run: sh scripts/tests/test_install_sh.sh
+      - name: install.sh upgrade keeps user state
+        run: sh scripts/tests/test_install_upgrade_state.sh
       - name: hash-helper tests
         run: sh scripts/tests/test_hash_sh.sh
       - name: release-artifacts tests

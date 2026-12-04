@@ -166,8 +166,15 @@ There is no self-update. Upgrade by re-running the installer:
 curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh | sh
 ```
 
-The atomic swap preserves `config/.env` (and your JWT secret). The old install
-moves to `~/.vulture.old.<pid>/` and is removed on success.
+An upgrade replaces only what the release ships (`bin/`, `runtime/`,
+`VERSION`). Everything else in `~/.vulture` is yours and is kept: the database
+(`data/`), `config/.env` (and your JWT secret), `token`, plugin choices
+(`plugins/state.toml`) and any other file there. The old install moves to
+`~/.vulture.old.<pid>/` while your files are copied into the new one; it is
+removed on success, and restored as it was if the upgrade fails.
+
+Stop the service (`vulture stop`) before upgrading, so the database is not
+being written while it is copied.
 
 ## Uninstall
 

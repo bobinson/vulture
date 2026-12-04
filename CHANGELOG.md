@@ -744,6 +744,15 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Fixed
 
+- **Upgrading the native install no longer deletes your data.** Re-running
+  `install.sh` over an existing `~/.vulture` swapped in the new release and
+  then deleted the old folder, taking the database (`data/`), `config/.env`
+  (so a new JWT secret signed everyone out), `token` and plugin choices with
+  it, although the upgrade guide said `.env` was kept. The installer now
+  copies every entry the release does not ship into the new install before
+  the old one is removed; an aborted upgrade still restores the old install
+  whole. Tested by `scripts/tests/test_install_upgrade_state.sh` (run in CI).
+
 - **The Apple Silicon release tarball builds again.** Its release job ran on the `macos-14`
   runner image, which GitHub retired on 2026-11-02, so the job was refused before it started
   and the release never reached signing. It now runs on `macos-15`. The bundled agent

@@ -153,10 +153,17 @@ build_fixture() {  # <version>
     printf '%s\n' "$_dir/vulture-$1-linux-amd64.tar.gz"
 }
 
-install_into() {  # <home> <tarball> [extra env assignments...]
+# A subshell with exports, not `env VAR=x`: `env` may be shadowed on PATH (atuin
+# ships an ~/.atuin/bin/env script), and the test must not depend on it.
+install_into() {  # <home> <tarball> [extra NAME=value assignments...]
     _home=$1; _tb=$2; shift 2
-    env HOME="$SANDBOX/user" VULTURE_HOME="$_home" VULTURE_OFFLINE_TARBALL="$_tb" \
-        VULTURE_ALLOW_UNSIGNED=true "$@" sh "$INSTALL_SH" >"$SANDBOX/install.log" 2>&1
+    (
+        HOME="$SANDBOX/user" VULTURE_HOME="$_home" VULTURE_OFFLINE_TARBALL="$_tb"
+        VULTURE_ALLOW_UNSIGNED=true
+        export HOME VULTURE_HOME VULTURE_OFFLINE_TARBALL VULTURE_ALLOW_UNSIGNED
+        for _kv in "$@"; do export "${_kv?}"; done
+        sh "$INSTALL_SH"
+    ) >"$SANDBOX/install.log" 2>&1
 }
 
 TB1=$(build_fixture v0.1.0) || TB1=""
@@ -164,7 +171,7 @@ TB2=$(build_fixture v0.1.1) || TB2=""
 
 e1() {
     name="E1-upgrade-keeps-user-state"
-    [ -n "$TB1" ] && [ -n "$TB2" ] || { fail "$name" "fixture tarballs not built"; return; }
+    if [ -z "$TB1" ] || [ -z "$TB2" ]; then fail "$name" "fixture tarballs not built"; return; fi
     home="$SANDBOX/e1-home"; ref="$SANDBOX/e1-ref"
     install_into "$home" "$TB1" || { fail "$name" "first install failed: $(tail -3 "$SANDBOX/install.log")"; return; }
     rm -rf "$home/config" "$home/plugins"; user_state "$home"; user_state "$ref"
@@ -180,7 +187,7 @@ e1
 
 e2() {
     name="E2-aborted-upgrade-restores-old-home"
-    [ -n "$TB1" ] && [ -n "$TB2" ] || { fail "$name" "fixture tarballs not built"; return; }
+    if [ -z "$TB1" ] || [ -z "$TB2" ]; then fail "$name" "fixture tarballs not built"; return; fi
     home="$SANDBOX/e2-home"; ref="$SANDBOX/e2-ref"
     install_into "$home" "$TB1" || { fail "$name" "first install failed"; return; }
     rm -rf "$home/config" "$home/plugins"; user_state "$home"; user_state "$ref"
