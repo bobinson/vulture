@@ -24,6 +24,7 @@ import type {
   TargetSummary,
 } from "./types.ts";
 import type { User } from "./auth.tsx";
+import type { CbomFormat } from "./cbom.ts";
 import { normalizeLineageDetail } from "./lineage.ts";
 import { CSRF_HEADER } from "./constants.ts";
 
@@ -267,6 +268,15 @@ export const api = {
       `/api/audits/${encodeURIComponent(auditId)}/findings/${encodeURIComponent(findingId)}/masked`,
       { cache: "no-store", headers: {} },
     );
+  },
+
+  // Feature 0110: the CBOM agent's stored CycloneDX document, or its CSV view.
+  // The Blob keeps the server's media type. Never deduplicated or cached; a
+  // 404 throws an ApiError whose message is the {error, reason} body.
+  async getCbomDocument(auditId: string, format: CbomFormat): Promise<Blob> {
+    const query = format === "csv" ? "?format=csv" : "";
+    const response = await send(`/api/audits/${encodeURIComponent(auditId)}/cbom${query}`, { cache: "no-store" });
+    return response.blob();
   },
 
   getAuditComparison(auditId: string): Promise<AuditComparison> {

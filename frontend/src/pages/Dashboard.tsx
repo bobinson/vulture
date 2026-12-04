@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ROUTES, AGENT_TYPES, agentLabel } from "@/lib/constants.ts";
+import { ROUTES, AGENT_TYPES, EXPLICIT_ONLY_AGENT_TYPES, agentLabel } from "@/lib/constants.ts";
 import { api } from "@/lib/api.ts";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback.ts";
 import { useTargets } from "@/hooks/useTargets.ts";
@@ -30,9 +30,16 @@ const STATUS_DOTS: Record<string, string> = {
 };
 
 const STATUS_FILTERS: AuditStatus[] = ["completed", "running", "pending", "failed"];
+// Feature 0110: an explicit-only agent's score (the PQC readiness of cbom) is
+// an inventory measure, not compliance, so it never moves the average. A
+// constant, not /api/agents: a read-only viewer gets [] from that.
+const AVERAGE_EXCLUDED: ReadonlySet<string> = new Set(EXPLICIT_ONLY_AGENT_TYPES);
+
 function getScoreAvg(scores?: Record<string, number>): number | null {
   if (!scores) return null;
-  const vals = Object.values(scores);
+  const vals = Object.entries(scores)
+    .filter(([agent]) => !AVERAGE_EXCLUDED.has(agent))
+    .map(([, score]) => score);
   if (vals.length === 0) return null;
   return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
 }

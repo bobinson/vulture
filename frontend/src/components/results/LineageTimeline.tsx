@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { ROUTES } from "@/lib/constants.ts";
-import { eventNoteText, reasonText } from "@/lib/lineage.ts";
+import { eventNoteText, reasonText, severityChangeOf } from "@/lib/lineage.ts";
 import { formatScanStamp } from "@/lib/targets.ts";
 import type { LineageEvent, LineageEvidence } from "@/lib/types.ts";
 
@@ -20,6 +20,8 @@ import type { LineageEvent, LineageEvidence } from "@/lib/types.ts";
  *   grey    the scan says nothing either way (out of scope, unknown scope,
  *           absent from the result, skipped because the tier was degraded)
  *   muted   bookkeeping (`memory_synced`, `merged`, status/note edits)
+ *   violet  the scan changed the finding's severity (`severity_changed`): a
+ *           statement about its risk, so never the bookkeeping tone
  *
  * An unknown event type falls back to muted rather than disappearing: a newer
  * backend must never make an event invisible in an older build.
@@ -39,6 +41,7 @@ const EVENT_TONE: Record<string, string> = {
   merged: "bg-muted-light",
   status_change: "bg-muted-light",
   note_added: "bg-muted-light",
+  severity_changed: "bg-[#8B5CF6]",
 };
 
 /**
@@ -79,6 +82,18 @@ interface EventRowProps {
   event: LineageEvent;
   isLast: boolean;
   linkToScans: boolean;
+}
+
+/** The "old -> new" line of a `severity_changed` event; nothing otherwise. */
+function SeverityChangeLine({ event }: { event: LineageEvent }) {
+  const { t } = useTranslation();
+  const change = severityChangeOf(event.event_type, event.notes);
+  if (!change) return null;
+  return (
+    <p data-testid="timeline-event-severity" className="text-[11px] text-muted mt-0.5">
+      {t(`severity.${change.from}`)} &rarr; {t(`severity.${change.to}`)}
+    </p>
+  );
 }
 
 const EventRow = memo(function EventRow({ event, isLast, linkToScans }: EventRowProps) {
@@ -125,6 +140,8 @@ const EventRow = memo(function EventRow({ event, isLast, linkToScans }: EventRow
             {statusLabel(event.old_status, t)} &rarr; {statusLabel(event.new_status, t)}
           </p>
         )}
+
+        <SeverityChangeLine event={event} />
 
         {(event.git_commit || event.git_branch) && (
           <div className="flex items-center gap-2 mt-1">

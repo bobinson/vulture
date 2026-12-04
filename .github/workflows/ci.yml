@@ -143,6 +143,9 @@ jobs:
             cli/go.sum
       - name: Test with coverage
         run: cd backend && go test ./... -coverprofile=coverage.out -covermode=atomic
+      # 0110 D21: the CI client module (cli/) had no test job.
+      - name: Test the CI client (cli)
+        run: cd cli && go test ./...
       # 0071: the per-audit event broadcaster fans out to a goroutine per
       # subscriber. Its failure modes (history/tail seam, subscriber map races)
       # are invisible without -race, and -covermode=atomic is not a substitute.
@@ -219,7 +222,10 @@ jobs:
         # no __init__.py. Per-package runs avoid the collision.
         run: |
           cd agents
-          for pkg in shared chaos_engineering owasp soc2 cwe prove xss ssdf discover asvs do178c; do
+          # Derived from */pyproject.toml, like the Makefile's AGENT_DIRS
+          # (feature 0110 §6 row 5), so a new agent is tested without an edit.
+          for manifest in */pyproject.toml; do
+            pkg=$(dirname "$manifest")
             echo "::group::pytest $pkg"
             .venv-dev/bin/python -m pytest "$pkg/tests/" -v || exit 1
             echo "::endgroup::"

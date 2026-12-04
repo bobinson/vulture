@@ -60,7 +60,7 @@ function codePointLength(s: string): number {
   return Array.from(s).length;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 

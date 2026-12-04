@@ -45,6 +45,8 @@ var Version = "dev"
 // (owasp, do178c), which is what this command wants: everything that can
 // actually run against a source tree. ScanAgentTypes would be wrong here — it
 // also drops Optional, silently narrowing what a release build exercises.
+// Explicit-only agents (cbom, feature 0110 D3) are left out by the registry:
+// they run only when named.
 func scanAuditTypes() []string {
 	return agentregistry.AllScanAgentTypes()
 }
@@ -74,6 +76,8 @@ func main() {
 		runDoctor()
 	case "uninstall":
 		runUninstall()
+	case "check":
+		runCheck()
 	case "plugin":
 		os.Exit(dispatchPlugin(os.Args[1:], os.Stdout, os.Stderr))
 	case "version":
@@ -101,6 +105,7 @@ Commands:
   doctor         Diagnose install health (Python, modes, ports, audit log)
   uninstall      Remove the install (install mode only)
   plugin         Manage plugins (install/list/enable/disable/remove/verify/info)
+  check          Offline check of a repository, e.g. --types cbom (runs vulture-ci)
   version        Print version
   help           Show this help
 

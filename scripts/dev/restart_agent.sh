@@ -21,7 +21,7 @@
 #
 # Agent→port map (dev `scripts/vulture.sh dev` defaults): chaos 28001, owasp 28002,
 # soc2 28003, cwe 28004, prove 28005, xss 28006, ssdf 28007, discover 28008,
-# do178c 28009, asvs 28010.
+# do178c 28009, asvs 28010, cbom 28012.
 set -u
 
 AGENT="${1:?usage: restart_agent.sh <agent> <port> [VAR=VAL ...]}"

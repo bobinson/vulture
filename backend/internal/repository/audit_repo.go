@@ -23,6 +23,18 @@ type AuditRepository interface {
 	ListAuditsBySourcePath(sourcePath string, limit, offset int) ([]model.Audit, error)
 }
 
+// AuditDocumentRepository stores the documents an agent produces for an audit
+// (feature 0110 §5.12, D17), one per (audit, agent type, kind). It sits beside
+// AuditRepository; the Postgres and SQLite repos and MockAuditRepository
+// implement both.
+type AuditDocumentRepository interface {
+	// UpsertAuditDocument stores doc, replacing the row with the same key.
+	UpsertAuditDocument(doc *model.AuditDocument) error
+	// GetAuditDocument returns the row with the key, or (nil, nil) when there
+	// is none, as GetAudit does for no audit.
+	GetAuditDocument(auditID, agentType, kind string) (*model.AuditDocument, error)
+}
+
 type ProveRepository interface {
 	SaveProveResults(results []model.ProveResult) error
 	GetProveResults(auditID string) ([]model.ProveResult, error)

@@ -64,6 +64,7 @@ select = [
 [lint.isort]
 known-first-party = [
     "asvs_agent",
+    "cbom_agent",
     "chaos_agent",
     "cwe_agent",
     "discover_agent",

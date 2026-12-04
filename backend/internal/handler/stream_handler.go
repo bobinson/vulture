@@ -21,8 +21,8 @@ import (
 	"github.com/vulture/backend/internal/model"
 	"github.com/vulture/backend/internal/pathutil"
 	"github.com/vulture/backend/internal/service"
-	"github.com/vulture/backend/internal/textutil"
 	"github.com/vulture/backend/pkg/agentregistry"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 type StreamHandler struct {
@@ -427,6 +427,10 @@ func (h *StreamHandler) runAudit(auditID string, b *broadcaster) {
 	log.Printf("[dispatch] run complete audit=%s findings=%d proveResults=%d scores=%v",
 		audit.ID, len(res.Findings), len(res.ProveResults), res.Scores)
 	audit.OwaspCoverage = res.OwaspCoverage
+	// Feature 0110 §5.12: the document first, so a failed save can still mark
+	// the readiness block and the degraded reason the terminal update writes.
+	h.storeCbomDocument(audit.ID, &res)
+	audit.PQCReadiness = res.PQCReadiness
 	// Feature 0080: a cancelled run must never be recorded as a success. The
 	// ctx error is downgraded upstream to an agentUnavailable notice that lacks
 	// the "ERROR:" prefix collectErrorText requires, so res.AgentError is empty
@@ -544,6 +548,11 @@ type DrainResult struct {
 	// "completed" — the one signal from an agent, like prove, that reports
 	// without a result snapshot (see missingRequestedAgents).
 	Finished map[string]bool
+	// PQCReadiness and CbomDocument are the pqc_readiness block and the
+	// CycloneDX document of the result whose backend-assigned agent type is
+	// cbom (feature 0110 §5.12); nil when it sent none.
+	PQCReadiness json.RawMessage
+	CbomDocument json.RawMessage
 }
 
 func drainResult(eventCh <-chan *model.AgUIEvent, auditID string, sink EventSink) DrainResult {
@@ -575,6 +584,8 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 	// Feature 0096: the OWASP agent's validated mapping, if it sent one.
 	var mapping *model.ComplianceMapping
 	finished := map[string]bool{}
+	// Feature 0110: the cbom readiness block and document.
+	var cbom cbomCapture
 	for evt := range eventCh {
 		if evt == nil {
 			// processEvent and WriteEvent both dereference evt.Type unguarded.
@@ -605,6 +616,7 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 		// loop is the run's only reducer, and its caller persists the result, so
 		// a `break` here truncated the persisted finding set whenever a client
 		// disconnected mid-run (fixed in feature 0071).
+		cbom.take(evt) // clears evt.Document before any sink sees the event
 		sink.Send(evt)
 	}
 	// Merge: keep all snapshot findings + delta findings ONLY for agents
@@ -659,6 +671,8 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 		DegradedReason: degradedReason,
 		ScanOutcomes:   scanOutcomes,
 		Finished:       finished,
+		PQCReadiness:   cbom.readiness,
+		CbomDocument:   cbom.document,
 	}
 }
 
@@ -781,12 +795,7 @@ func (h *StreamHandler) replayCompletedAudit(sseWriter *agui.SSEWriter, audit *m
 			StepID:   "step-" + at,
 		})
 
-		agentFindings := findingsByAgent[at]
-		score := audit.Scores[at]
-		snapshot, _ := json.Marshal(map[string]interface{}{
-			"findings": agentFindings,
-			"score":    score,
-		})
+		snapshot := replaySnapshot(at, findingsByAgent[at], audit.Scores[at], audit.PQCReadiness)
 		_ = sseWriter.WriteEvent(&model.AgUIEvent{
 			Type:      model.EventStateSnapshot,
 			Snapshot:  snapshot,
@@ -1076,6 +1085,7 @@ func mergeSurvivor(f model.Finding, members []int, findings []model.Finding) mod
 	// L3 cross-agent merge (feature 0045): each additional confirming agent
 	// adds +0.10 weight (capped at +0.30) and re-votes.
 	f = applyCrossAgentValidation(f)
+	f.AbsorbedRuleSeverity = absorbedRuleSeverity(f, members, findings)
 	return recordMergedRows(f, members, findings)
 }
 
@@ -1482,20 +1492,7 @@ func findingDetailScore(f model.Finding) int {
 }
 
 func severityRank(s model.Severity) int {
-	switch s {
-	case model.SeverityCritical:
-		return 5
-	case model.SeverityHigh:
-		return 4
-	case model.SeverityMedium:
-		return 3
-	case model.SeverityLow:
-		return 2
-	case model.SeverityInfo:
-		return 1
-	default:
-		return 0
-	}
+	return model.SeverityRank(s)
 }
 
 // Cap on the size of the `validation` JSON blob we accept on a

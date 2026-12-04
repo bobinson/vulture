@@ -221,6 +221,49 @@ The frontend renders audit type selectors and configuration forms from the `conf
 | `docker-compose.yml` | Add service block + env var | ~15 |
 | Frontend | None | 0 |
 
+## Every Place a New Agent Is Named
+
+The three steps above make an agent run. A complete agent is also named in the
+lists below: the build, CI, tests, docs and UI. They were found by searching the
+repository for every place that names an existing agent (its type, its
+directory, its package, its port). `backend/pkg/agentregistry/agent_lists_test.go`
+fails when a guarded list misses a registry agent, and when an agent directory
+has no registry entry; the rest are checked by review.
+
+| # | File | What to add |
+|---|---|---|
+| 1 | `backend/pkg/agentregistry/registry.go` (+ `registry_test.go`) | The `AllAgents` entry. Set `Optional: true` for an agent no default runs; also set `ExplicitOnly: true` for one that runs only when named (it implies `Optional`; `ScanAgentTypes()` and `AllScanAgentTypes()` skip it, `ExplicitOnlyAgentTypes()` lists it) |
+| 2 | `config.ini.example` | `agent_<type> = <port>` |
+| 3 | `docker-compose.yml` | backend env `VULTURE_AGENT_<TYPE>_URL`, backend `depends_on`, the `agent-<type>` service, its cache volume |
+| 4 | `scripts/build-release.sh` | nothing when the copy loop is derived from `agents/*/pyproject.toml`; check it is |
+| 5 | `.github/workflows/ci.yml` | the agent's package in the `test-agents` loop (or nothing, if derived) |
+| 6 | `Makefile` | the agent's `tests/unit/` line in `test-agents` and `tests/e2e/` line in `e2e`. `AGENT_DIRS` globs, so the dev venv needs nothing |
+| 7 | `agents/ruff.toml` | `<type>_agent` in `known-first-party` |
+| 8 | `scripts/build-docker.sh` | `agent-<type>` in the service list |
+| 9 | `scripts/mode-b-smoke.sh` | `VULTURE_AGENT_<TYPE>_PORT=<port>` |
+| 10 | `scripts/dev/restart_agent.sh` | `<type> <port>` in the port list |
+| 11 | `README.md` | the `VULTURE_AGENT_<TYPE>_URL` row in the environment table |
+| 12 | `frontend/src/lib/constants.ts` | `AGENT_TYPES`, and `EXPLICIT_ONLY_AGENT_TYPES` for an explicit-only agent |
+| 13 | `frontend/src/components/audit/AuditTypeSelector.tsx` | the description key, `<type>: "audit.<type>Desc"` |
+| 14 | `frontend/src/i18n/locales/{en,es,de,fr,ja,pt}.json` | `audit.<type>Desc`, `agents.<type>`, and any result-card keys |
+| 15 | `agents/shared/tests/unit/test_0078_finding_category_conformance.py` | nothing, unless the agent's categories come from its own data file: then an `exempt` entry with the reason |
+| 16 | `agents/shared/tests/unit/test_0070_fleet_skill_dispatch.py` | an `AgentSpec` row (type, package, config key, skills module) |
+| 17 | `agents/shared/tests/unit/test_fleet_llm_tier3.py` | the agent in `SCAN_AGENTS` only if it has an LLM tier; otherwise a comment line saying why it is left out |
+| 18 | `agents/shared/tests/unit/test_0079_shared_audit_kwargs.py` | nothing: it discovers agents, and an agent passes by calling `shared_audit_kwargs` |
+| 19 | `CLAUDE.md` | the agent in the directory list, and any API route or CLI command it adds |
+| 20 | `NOTICE`, `THIRD_PARTY_LICENSES.md` | any third-party data the agent vendors (schemas, catalogs, standards text) |
+| 21 | `.github/workflow-examples/vulture-audit.yml` | an example step, if the agent has a CI use of its own |
+
+Checked and needing nothing: `docker-compose.readonly.yml`, `mcp/`,
+`docs/spec/plugin-v1/` (the plugin registry builds in-tree manifests from
+`AllAgents`), and `scripts/prod_start.sh` (a comment, not a list).
+
+An explicit-only agent (the CBOM agent, `cbom`, is the first) is in no default
+set: not the CI client's default `--types`, not the native `vulture scan`, not
+the pipeline or stage-router defaults, and the UI never preselects it.
+`GET /api/agents` marks it `explicit_only: true` (and `optional: true`), and the
+CI client's usage lines name it as "opt-in: cbom".
+
 ## Shared Library (`agents/shared/`)
 
 The shared library provides common functionality to all agents:

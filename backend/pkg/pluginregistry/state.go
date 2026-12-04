@@ -1,6 +1,7 @@
 package pluginregistry
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/vulture/backend/pkg/fileutil"
 )
 
 // StateFile is the parsed `state.toml` mapping plugin names to their
@@ -49,42 +52,28 @@ func LoadState(path string) (StateFile, error) {
 }
 
 // SaveState atomically writes state.toml with 0600 permissions. The
-// encode happens into a `.tmp` sibling, then `os.Rename` swaps it
-// into place. If the encode fails partway, the prior state.toml is
-// untouched — operator-configured enable/disable flags are never
+// state is encoded in memory, then fileutil.WriteFileAtomic writes a
+// temp sibling and renames it into place. If the encode fails, the
+// prior state.toml is untouched — operator-configured enable/disable flags are never
 // silently wiped by a half-written file.
 func SaveState(path string, s StateFile) error {
 	if path == "" {
 		return errors.New("state path empty")
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir state dir: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".state-*.toml")
-	if err != nil {
-		return fmt.Errorf("create temp state: %w", err)
-	}
-	tmpPath := tmp.Name()
-	// Best-effort cleanup if anything below fails before the rename.
-	defer func() { _ = os.Remove(tmpPath) }()
-	if err := tmp.Chmod(StateFileMode); err != nil {
-		tmp.Close()
-		return fmt.Errorf("chmod temp state: %w", err)
-	}
-	if err := toml.NewEncoder(tmp).Encode(s); err != nil {
-		tmp.Close()
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(s); err != nil {
 		return fmt.Errorf("encode state: %w", err)
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("fsync state: %w", err)
+	return writeState(path, buf.Bytes())
+}
+
+// writeState creates the state directory and writes data atomically.
+func writeState(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("mkdir state dir: %w", err)
 	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close state: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename state: %w", err)
+	if err := fileutil.WriteFileAtomic(path, data, StateFileMode); err != nil {
+		return fmt.Errorf("write state: %w", err)
 	}
 	return nil
 }

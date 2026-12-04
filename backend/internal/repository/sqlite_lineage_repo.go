@@ -624,6 +624,16 @@ func (r *SQLiteLineageRepo) MarkSeen(id, auditID string) error {
 	return nil
 }
 
+// UpdateSeverity: see LineageRepository.UpdateSeverity.
+func (r *SQLiteLineageRepo) UpdateSeverity(id, severity string) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := r.db.Exec(`UPDATE finding_lineage SET severity = ?, updated_at = ? WHERE id = ?`,
+		severity, now, id); err != nil {
+		return fmt.Errorf("update lineage severity: %w", err)
+	}
+	return nil
+}
+
 func (r *SQLiteLineageRepo) ApplyEvidence(id string, ev LineageEvidenceUpdate) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	// The window is written only when the caller says so; a re-anchor that is

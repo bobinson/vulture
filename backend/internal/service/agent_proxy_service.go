@@ -17,6 +17,7 @@ import (
 	"github.com/vulture/backend/internal/agui"
 	"github.com/vulture/backend/internal/config"
 	"github.com/vulture/backend/internal/model"
+	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/pluginregistry"
 )
 
@@ -335,7 +336,7 @@ func (s *agentProxyService) readSSEStream(ctx context.Context, agentType string,
 	// Increase buffer to handle large result events with many findings.
 	// 16MB allows ~1000+ findings in a single result payload.
 	// Validated: 215 findings × ~2KB each ≈ 430KB, well within 16MB limit.
-	scanner.Buffer(make([]byte, 0, 4096), 16*1024*1024)
+	scanner.Buffer(make([]byte, 0, 4096), agentregistry.MaxAgentFrameBytes)
 	var currentEvent string
 
 	for scanner.Scan() {

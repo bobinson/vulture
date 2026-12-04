@@ -28,6 +28,11 @@ export interface AgentInfo {
    * them so users know they aren't in the default flow.
    */
   optional?: boolean;
+  /**
+   * Feature 0110: the agent runs only when named (cbom). No default set
+   * carries it, so the selector never ticks it for the user.
+   */
+  explicit_only?: boolean;
 }
 
 export type ProveStatus = "verified" | "not_reproduced" | "inconclusive" | "skipped";
@@ -61,6 +66,9 @@ export interface Audit {
   /** Feature 0063: persisted OWASP Top 10 coverage manifest, so it survives
    * reload / viewing a completed audit (the live stream is not the only view). */
   owasp_coverage?: OwaspCoverageManifest;
+  /** Feature 0110: the CBOM agent's post-quantum readiness block. Its score
+   * lives in `scores.cbom` only. */
+  pqc_readiness?: PqcReadiness;
   /** Feature 0039: canonical LLMHealthStatus.message() when LLM was unreachable
    * at audit-creation time. Empty/undefined means the audit ran in normal mode. */
   degraded_reason?: string;
@@ -291,6 +299,36 @@ export interface OwaspCoverageManifest {
   categories: OwaspCategoryCoverage[];
 }
 
+// Feature 0110 (design §5.10): the CBOM agent's `pqc_readiness` block. Every
+// key is always sent; a run whose policy file did not load has `policy: null`
+// and empty tallies (agents/cbom/cbom_agent/core/assemble.py `failed_result`).
+// The tallies stay optional here so an older agent's shorter block still reads.
+export type PqcStatus = "complete" | "partial" | "failed";
+export type PqcScope = "full" | "changed-files";
+/** Where the CycloneDX document went: stored, or why not. */
+export type CbomDocumentState = "included" | "dropped_for_size" | "not_built" | "not_stored";
+
+export interface PqcReadiness {
+  status: PqcStatus;
+  scope: PqcScope;
+  policy: { id: string; sha256: string } | null;
+  /** In-scope items (key establishment, signature, certificate, protocol). */
+  in_scope_total: number;
+  ready: number;
+  not_ready: number;
+  /** Every item per class, in scope or not. */
+  counts?: Record<string, number>;
+  /** Every item per function, then per class. */
+  by_function?: Record<string, Record<string, number>>;
+  quantum?: Record<string, number>;
+  /** In-scope key-establishment and protocol items open to harvest-now-decrypt-later. */
+  shor_vulnerable_key_establishment?: number;
+  libraries?: number;
+  incomplete_sources?: { path: string; reason: string; detail?: string }[];
+  incomplete_sources_total?: number;
+  document: CbomDocumentState;
+}
+
 export type LineageStatus =
   | "open"
   | "in_progress"
@@ -322,7 +360,9 @@ export type LineageEventType =
   | "absent_in_result"
   | "skipped_degraded"
   | "memory_synced"
-  | "merged";
+  | "merged"
+  // Feature 0110 (D37): a scan changed the row's severity; notes "<old>-><new>".
+  | "severity_changed";
 
 /** Detection tier of a lineage row: deterministic skill, or LLM. */
 export type FindingTier = "det" | "llm";

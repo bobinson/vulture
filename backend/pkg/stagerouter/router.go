@@ -14,8 +14,30 @@ import (
 	"github.com/vulture/backend/internal/config"
 	"github.com/vulture/backend/internal/cwe"
 	"github.com/vulture/backend/internal/model"
+	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/pluginregistry"
 )
+
+// explicitOnly holds the agents that run only when named (feature 0110 D3),
+// built once so the per-plugin check is one map lookup.
+var explicitOnly = func() map[string]struct{} {
+	set := map[string]struct{}{}
+	for _, t := range agentregistry.ExplicitOnlyAgentTypes() {
+		set[t] = struct{}{}
+	}
+	return set
+}()
+
+// requested reports whether a plugin takes part in the request: a named
+// plugin when the request names types, else every plugin except the
+// explicit-only ones.
+func requested(req *RouteRequest, name string) bool {
+	if len(req.RequestedTypes) > 0 {
+		return contains(req.RequestedTypes, name)
+	}
+	_, skip := explicitOnly[name]
+	return !skip
+}
 
 // Stage names mirror pluginregistry.PhaseXxx but are duplicated here
 // to give callers a stage-typed string instead of a phase-typed one.
@@ -137,7 +159,7 @@ type router struct {
 func (r *router) Route(req RouteRequest) ([]DispatchTarget, error) {
 	var targets []DispatchTarget
 	for _, p := range r.registry.Enabled() {
-		if len(req.RequestedTypes) > 0 && !contains(req.RequestedTypes, p.Name()) {
+		if !requested(&req, p.Name()) {
 			continue
 		}
 		for _, c := range p.Manifest.Capabilities {

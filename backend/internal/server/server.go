@@ -393,6 +393,12 @@ func auditDetailRouter(auditH *handler.AuditHandler, streamH *handler.StreamHand
 			auditH.Compare(w, r)
 			return
 		}
+		// Feature 0110: the stored CBOM document, here for the same reason as
+		// cancel above (both auth branches, read-only mode included).
+		if isCbomPath(r.URL.Path) && r.Method == http.MethodGet {
+			auditH.GetCBOM(w, r)
+			return
+		}
 		if r.Method == http.MethodGet {
 			auditH.Get(w, r)
 			return
@@ -403,6 +409,13 @@ func auditDetailRouter(auditH *handler.AuditHandler, streamH *handler.StreamHand
 
 func isStreamTokenPath(path string) bool {
 	return strings.HasSuffix(path, "/stream-token")
+}
+
+// isCbomPath matches exactly /api/audits/{id}/cbom.
+func isCbomPath(p string) bool {
+	rest, ok := strings.CutPrefix(p, "/api/audits/")
+	id, ok2 := strings.CutSuffix(rest, "/cbom")
+	return ok && ok2 && id != "" && !strings.Contains(id, "/")
 }
 
 func isComparisonPath(path string) bool {

@@ -74,6 +74,26 @@ func RedactProseSecrets(s string) string {
 	return eachLine(s, redactProse)
 }
 
+// secretBearingCWEs mirrors the agent's _SECRET_BEARING_CWES: categories
+// whose findings embed an actual secret value (0074 #15, 0098).
+// secret_bearing_parity_0110_test.go keeps the two sets equal.
+var secretBearingCWEs = map[string]bool{
+	"CWE-798": true, "CWE-319": true, "CWE-312": true, "CWE-256": true,
+	"CWE-259": true, "CWE-321": true, "CWE-522": true, "CWE-523": true,
+	"CWE-598": true,
+}
+
+// RedactFindingText masks a finding's prose (title, description): a
+// secret-bearing category's with the full redactor, any other category's with
+// the prose pass alone, which leaves ordinary prose such as
+// "RSA-2048: not approved" verbatim. Token shapes are masked either way.
+func RedactFindingText(category, s string) string {
+	if secretBearingCWEs[strings.ToUpper(strings.TrimSpace(category))] {
+		return MaskTokenShapes(RedactSecretText(s))
+	}
+	return MaskTokenShapes(RedactProseSecrets(s))
+}
+
 // eachLine applies fn to every line of s.
 func eachLine(s string, fn func(string) string) string {
 	if s == "" {

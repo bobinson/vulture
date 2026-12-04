@@ -42,14 +42,24 @@ type AuditService interface {
 	FindSourceByPath(path string) (*model.Source, error)
 	GetPreviousCompletedAudit(sourceID string, types []string, excludeAuditID string) (*model.Audit, error)
 	ListAuditsBySourcePath(sourcePath string, limit, offset int) ([]model.Audit, error)
+	// SaveDocument stores a document an agent produced for an audit,
+	// replacing the one with the same (audit, agent type, kind) key
+	// (feature 0110 §5.12).
+	SaveDocument(doc *model.AuditDocument) error
+	// GetDocument returns the stored document with the key, or ErrNotFound.
+	GetDocument(auditID, agentType, kind string) (*model.AuditDocument, error)
 }
 
 type auditService struct {
 	repo repository.AuditRepository
+	// docs is repo seen as a document store. The three AuditRepository
+	// implementations all are one; nil only for a store that is not.
+	docs repository.AuditDocumentRepository
 }
 
 func NewAuditService(repo repository.AuditRepository) AuditService {
-	return &auditService{repo: repo}
+	docs, _ := repo.(repository.AuditDocumentRepository)
+	return &auditService{repo: repo, docs: docs}
 }
 
 func (s *auditService) Create(req *model.AuditRequest) (*model.Audit, error) {

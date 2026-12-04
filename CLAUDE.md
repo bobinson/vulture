@@ -23,7 +23,7 @@ Frontend (React SPA + Vite) → SSE/REST → Go Backend → HTTP/SSE → Python 
 - **Go Backend** (`backend/`): Orchestrator. Receives audit requests, manages sources (git clone / local path), dispatches to Python agents concurrently, aggregates SSE streams, serves structured SSE events to frontend. PostgreSQL (pgvector) for production, SQLite fallback for local dev.
 - **Python Agents** (`agents/`): Each audit type (chaos, owasp, soc2) is a separate FastAPI microservice using OpenAI Agents SDK + LiteLLM. Shared library in `agents/shared/`.
 - **Frontend** (`frontend/`): React SPA (Vite) + Tailwind + react-i18next. Plain React with native EventSource for SSE streaming. Look and feel must be elegant like https://agentation.dev — intuitive, simple, elegant. Warm cream theme, compact sidebar, terminal-style agent output.
-- **CLI** (`cli/`): Go CLI binary for headless audit execution (`vulture scan`, `vulture status`, `vulture results`).
+- **CLI** (`cli/`): Go CLI binary for headless audit execution (`vulture scan`, `vulture status`, `vulture results`), and `vulture check --types cbom`: an offline check of the current repository (no server, no API key, no network) that runs the agent's engine in the bundled Python runtime; alert-only (exit 0) unless `--exit-on <severity>`; whole repository by default, `--changed` / `--base` / named files opt-in. `--output FORMAT[=PATH]` (repeatable, at most one to stdout): `check` writes text, json (`vulture-check/1`), sarif, html, md, cyclonedx, csv; `scan` takes text, json, sarif, html, md (an unknown value warns and falls back to text). Default `--types` lists never include an explicit-only agent; usage lines print them as "opt-in: cbom".
 - **Deployment**: `docker compose` with all services (PostgreSQL, backend, 9 agents, frontend).
 
 ### Deployment Modes
@@ -74,6 +74,7 @@ vulture/
     chaos_engineering/  # Chaos agent (skills: retry, circuit_breaker, timeout, fallback, blast_radius)
     owasp/  # OWASP Top 10 LABELER: labels the CWE-categorised findings of every scan agent with OWASP categories per edition (2021/2025). No detection and no findings of its own; CWE agent is its prerequisite. See owasp_agent/skills/SKILLS.md
     soc2/  # SOC2 agent (skills: access_logging, encryption, change_mgmt, monitoring, data_retention; clauses: CC6, CC7, CC8)
+    cbom/  # CBOM agent (PQC readiness): cryptography inventory as CycloneDX 1.6, classified against NSA PP-26-4956 (CNSA 2.0 / 1.0). Opt-in and explicit-only (registry `ExplicitOnly`): no default set runs it, it runs only when named; `/api/agents` sends `explicit_only: true`. Skills-only, no LLM tier. Vendored schemas in cbom_agent/data/schemas (see NOTICE)
   frontend/  # React SPA (Vite) + TypeScript
     src/
       pages/  # Dashboard, AuditNew, AuditResults, Memories, Settings, Login, Register
@@ -85,7 +86,7 @@ vulture/
       lib/  # api (HTTP client), auth (AuthProvider), types, constants, clipboard, markdown
       i18n/locales/  # en, es, de, fr, ja, pt
     e2e/  # Playwright E2E tests (22 tests)
-  cli/  # Go CLI binary (scan, login, list, watch)
+  cli/  # Go CLI binary (scan, login, list, watch, check)
   docs/
     architecture/  # system_overview, data_flow, agent_protocol, extensibility
     guides/  # cli_usage
@@ -284,6 +285,7 @@ To add a new audit type (e.g., GDPR):
 | GET | `/api/audits` | List audits |
 | GET | `/api/audits/:id` | Get audit status and results. Optional `?provenance=` selects rows by tier: an exact provenance value, `llm_family` (provenance trimmed and lower-cased starts with `llm`), or `both` (`validation.provenance_origins` names an LLM-family AND a deterministic origin; `catalog_rollup` counts as neither). The response carries `origins_recorded` (bool) so an empty `both` on a pre-0074 audit reads as "not recorded". An older backend ignores the parameter. Optional `?detail=full` also serves each finding's merge record (`validation.merged_descriptions`, `merged_descriptions_dropped`); the default response leaves those two keys out. |
 | GET | `/api/audits/:id/stream` | SSE stream (live or replay) |
+| GET | `/api/audits/:id/cbom` | The CBOM agent's stored CycloneDX document, as is (`application/vnd.cyclonedx+json`); `?format=csv` gives a CSV download; any other `format` is a 400. No document: 404 with a `reason` (`not_requested`, `not_built`, `dropped_for_size`, `not_stored`). Same access as `GET /api/audits/:id` |
 | GET | `/api/audits/cache` | Check for cached audit results (merge record only with `?detail=full`, as on `GET /api/audits/:id`) |
 | GET | `/api/audits/:id/findings/:fid/masked` | Locate the masked values in a finding's snippet against the scanned file; the values themselves only to an authorised human (admin; locally, the signed-in session). See `docs/architecture/agent_protocol.md` "Masked values" |
 | GET | `/api/agents` | List available agent types |

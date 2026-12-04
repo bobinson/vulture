@@ -52,7 +52,7 @@ Options:
 
 Services: postgres, backend, frontend, agent-chaos, agent-owasp, agent-soc2,
           agent-cwe, agent-prove, agent-xss, agent-ssdf, agent-discover,
-          agent-do178c, agent-asvs
+          agent-do178c, agent-asvs, agent-cbom
 EOF
             exit 0
             ;;

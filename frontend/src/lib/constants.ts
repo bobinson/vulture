@@ -41,7 +41,13 @@ export const AGENT_TYPES = [
   "ssdf",
   "do178c",
   "asvs",
+  "cbom",
 ] as const;
+
+/** Agents that run only when selected by name and whose score is left out of
+ *  the audit's average (feature 0110: the PQC score never lowers it). Must equal
+ *  the Go registry's `ExplicitOnly` set; agent_lists_test.go checks that. */
+export const EXPLICIT_ONLY_AGENT_TYPES = ["cbom"] as const;
 
 /** Resolve agent type to i18n display name with fallback.
  *  Acronym-like types (all-alpha, ≤6 chars) are uppercased: "ssdf" → "SSDF".

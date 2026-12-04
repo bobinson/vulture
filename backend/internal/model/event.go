@@ -52,4 +52,9 @@ type AgUIEvent struct {
 	// completeness check. In-process only: the frame sent to clients is
 	// unchanged.
 	RunStatus string `json:"-"`
+	// Document is the CBOM agent's CycloneDX document, moved out of its
+	// result snapshot by the translator (feature 0110 §5.12) so no frame,
+	// buffer or broadcast history carries it. The drain takes it for storage
+	// and clears it before the event is sent anywhere. Never encoded.
+	Document json.RawMessage `json:"-"`
 }

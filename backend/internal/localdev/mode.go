@@ -50,7 +50,7 @@ func DetectMode() Mode {
 // caller supplies the project root (returned unchanged).
 func RuntimeRoot(mode Mode, projectRoot string) string {
 	if mode == ModeInstall {
-		return filepath.Join(ResolveHome(), "runtime")
+		return vhome.RuntimeDir(ResolveHome())
 	}
 	return projectRoot
 }
@@ -80,7 +80,7 @@ func ConfigDir(mode Mode, projectRoot string) string {
 // empty string here so the launcher falls back to its detect logic).
 func PythonBin(mode Mode) string {
 	if mode == ModeInstall {
-		return filepath.Join(ResolveHome(), "runtime", "python", "bin", "python3.12")
+		return vhome.PythonBin(ResolveHome())
 	}
 	return ""
 }
@@ -99,7 +99,7 @@ func UIPort(mode Mode, cfg *Config) string {
 // AgentsRoot returns the directory containing per-agent Python source.
 func AgentsRoot(mode Mode, projectRoot string) string {
 	if mode == ModeInstall {
-		return filepath.Join(ResolveHome(), "runtime", "agents")
+		return vhome.AgentsDir(ResolveHome())
 	}
 	return filepath.Join(projectRoot, "agents")
 }

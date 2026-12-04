@@ -396,6 +396,49 @@ fails when its output drifts from the file, and
 `backend/test/e2e/owasp_mapping_flow_test.go` replays it through the backend
 stream path, so the two sides are tested against the same bytes.
 
+### CBOM result (feature 0110)
+
+The `cbom` agent's `result` carries two keys no other agent's does:
+
+```json
+{
+  "findings": ["..."], "score": 40,
+  "pqc_readiness": {"status": "complete", "scope": "full", "in_scope_total": 5,
+                    "ready": 2, "not_ready": 3, "document": "included", "...": "..."},
+  "cbom_document": {"bomFormat": "CycloneDX", "specVersion": "1.6", "...": "..."}
+}
+```
+
+* Both keys are read only from the result whose **backend-assigned** agent type
+  is `cbom`. The same keys in any other agent's result are ignored and pass
+  through untouched.
+* `cbom_document` is split off once, by the translator: the `StateSnapshot`
+  every later reader sees (the drain, the frame encoder, the broadcast history,
+  the browser) has no `cbom_document`, and the document rides on the event's
+  in-process `Document` field, which is never encoded. The drain takes it for
+  storage and clears it before the event is sent anywhere, so a CycloneDX
+  document never reaches an SSE frame, a replay, or the broadcast history's
+  byte count. `"cbom_document": null` (dropped for size, or never built) means
+  no document.
+* `pqc_readiness` stays in the snapshot for the live view and is stored on the
+  audit (`audits.pqc_readiness`), as sent, whatever its status (D8). It is
+  served by `GET /api/audits/{id}` and re-sent in the replay's synthesized
+  `cbom` snapshot. The document is stored in `audit_documents`, one row per
+  `(audit_id, agent_type, kind)`; a re-run overwrites it.
+* Order at the end of a run: store the document, set `pqc_readiness`, then the
+  terminal update. If the document cannot be stored, the audit still completes
+  with all its findings: the cause is logged, `pqc_readiness.document` becomes
+  `not_stored`, and `degraded_reason` gains `cbom document not stored`.
+* `GET /api/audits/{id}/cbom` serves the stored bytes as they are, as
+  `application/vnd.cyclonedx+json`; `?format=csv` renders them with
+  `backend/pkg/cbomcsv` as a `text/csv; charset=utf-8` download named
+  `vulture-cbom-<id>.csv`; any other `format` is a 400. With no document it
+  answers 404 `{"error":"no cbom document","reason":R}`, `R` one of
+  `not_requested` (cbom was not in the audit's types), `dropped_for_size`,
+  `not_stored`, or `not_built` (anything else: a failed or partial run, or a
+  result that never arrived). It has the authorization of `GET /api/audits/{id}`
+  and works on a read-only viewer.
+
 ### AST-tier fields (feature 0102, all optional)
 
 Feature 0102 adds the fields below for the shared AST layer

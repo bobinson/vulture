@@ -726,11 +726,13 @@ def is_minified_content(path: Path) -> bool:
     shared cached read, so the file is never read twice: any skill that goes on
     to analyse it hits the same cache entry. A file too large for the read cap
     is unreadable here and reported as not-minified — no skill can analyse it
-    either, so it produces no findings regardless.
+    either, so it produces no findings regardless. A shape probe, not a scan: it
+    reads past the ``record_reads()`` recorder, so an excluded bundle is never
+    counted as scanned.
     """
     if effective_suffix(path.name) not in _MINIFIABLE_SUFFIXES:
         return False
-    lines = read_file_lines(path)
+    lines = _splitlines_cached(str(path), MAX_FILE_SIZE)
     if not lines:
         return False
     long_chars, total = _long_line_chars(lines)
@@ -1518,6 +1520,19 @@ def read_file_uncached(path: Path, max_size: int = MAX_FILE_SIZE) -> str | None:
     content = _read_file_cached.__wrapped__(str(path), max_size)
     _note_read(path, content is not None)
     return content
+
+
+def read_bytes_safe(path: Path, max_size: int = MAX_FILE_SIZE) -> bytes | None:
+    """The raw bytes of ``path`` (a key, certificate or archive), under the same size cap
+    and read recorder as ``read_file_safe``; not cached, since binary files are read once.
+    None when the file is over ``max_size`` or cannot be read.
+    """
+    try:
+        data = path.read_bytes() if path.stat().st_size <= max_size else None
+    except OSError:
+        data = None
+    _note_read(path, data is not None)
+    return data
 
 
 @lru_cache(maxsize=1024)

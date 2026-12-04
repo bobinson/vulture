@@ -308,7 +308,7 @@ type ciFlags struct {
 	apiKey         string // --api-key: overrides stored JWT
 	server         string // --server: overrides defaultAPIURL
 	wait           bool   // --wait: block until audit completes
-	output         string // --output: "text" or "json"
+	output         string // --output: text, json, sarif, html, md (scan also cyclonedx, csv)
 	exitOn         string // --exit-on: exit non-zero at/above severity
 	webhook        string // --webhook: POST completion notification URL
 	ref            string // --ref: git ref (branch/tag/SHA)
@@ -337,7 +337,7 @@ func main() {
 		cmdCancel(apiURL, os.Args[2], parseCancelFlags(os.Args[3:]))
 	case "scan":
 		if len(os.Args) < 3 {
-			fmt.Fprintf(os.Stderr, "Usage: vulture scan <path-or-git-url> [--types %s] [--no-cache] [CI flags]\n", strings.Join(agentregistry.ScanAgentTypes(), ","))
+			fmt.Fprintf(os.Stderr, "Usage: vulture scan <path-or-git-url> [--types %s] [--no-cache] [CI flags]\n%s", strings.Join(agentregistry.ScanAgentTypes(), ","), optInUsageLine())
 			os.Exit(1)
 		}
 		sf := parseScanFlags(os.Args[3:])
@@ -350,7 +350,7 @@ func main() {
 		cmdDiscover(apiURL, df)
 	case "prove":
 		if len(os.Args) < 3 {
-			fmt.Fprintf(os.Stderr, "Usage: vulture prove <path-or-url> --staging-url <url> [--types %s] [--max-iterations 3] [--allow-local] [--no-cache] [CI flags]\n", strings.Join(agentregistry.ScanAgentTypes(), ","))
+			fmt.Fprintf(os.Stderr, "Usage: vulture prove <path-or-url> --staging-url <url> [--types %s] [--max-iterations 3] [--allow-local] [--no-cache] [CI flags]\n%s", strings.Join(agentregistry.ScanAgentTypes(), ","), optInUsageLine())
 			os.Exit(1)
 		}
 		pf := parseProveFlags(os.Args[3:])
@@ -358,6 +358,9 @@ func main() {
 			apiURL = pf.ci.server
 		}
 		cmdProve(apiURL, os.Args[2], pf)
+	case "check":
+		// Offline (feature 0110 D19): no apiURL, no token, no socket.
+		os.Exit(runCheck(os.Args[2:], realCheckEnv()))
 	case "api-key":
 		cmdAPIKey(apiURL, os.Args[2:])
 	case "localstart", "local-start", "local_start":
@@ -600,8 +603,16 @@ func parseCIFlag(args []string, i int, ci *ciFlags) int {
 	return 0
 }
 
+// optInUsageLine is the usage line naming the agents that run only when
+// named in --types (feature 0110: "opt-in: cbom"), as printUsage's
+// "Opt-in, run only when named" line does for the full help.
+func optInUsageLine() string {
+	return "       opt-in: " + strings.Join(agentregistry.ExplicitOnlyAgentTypes(), ",") + " (runs only when named in --types)\n"
+}
+
 func printUsage() {
 	scanTypes := strings.Join(agentregistry.ScanAgentTypes(), ",")
+	optIn := strings.Join(agentregistry.ExplicitOnlyAgentTypes(), ",")
 	fmt.Printf(`Vulture CLI - Compliance Audit Platform
 
 Usage:
@@ -610,6 +621,7 @@ Usage:
   vulture discover [path] [flags]        Discover endpoints and attack surface
   vulture prove <path-or-url> [flags]    Verify findings against a staging environment
   vulture api-key <create|list|revoke>   Manage API keys for CI/CD authentication
+  vulture check --types cbom [files]     Offline check of this repository (no server)
   vulture <path-or-url>                  Shorthand for scan
   vulture localstart                     Start all services locally (backend + agents + frontend)
   vulture localstop                      Stop all locally running services
@@ -618,6 +630,7 @@ Usage:
 
 Scan Options:
   --types %s  Comma-separated audit types (default: all)
+                                    Opt-in, run only when named: %s
   --no-cache                        Force fresh audit, skip cached results
   --fresh                           Clean-room scan: ignore prior-findings memory
                                     (implies --no-cache). For critical tests / new models.
@@ -640,12 +653,22 @@ CI/CD Flags (scan, prove):
   --api-key <key>               API key for machine auth (overrides stored JWT)
   --server <url>                Server URL (overrides VULTURE_API_URL / config.ini)
   --wait                        Block until audit completes; print result
-  --output <text|json>          Output format (default: text)
+  --output <format>             text (default), json, sarif, html, md;
+                                scan also cyclonedx, csv (need cbom in --types)
   --exit-on <severity>          Exit non-zero if findings at/above severity
                                 (critical, high, medium, low)
   --webhook <url>               POST completion notification to this URL
   --ref <ref>                   Git ref (branch/tag/SHA) for git URL sources
   --git-credentials <creds>     Git credentials (format: token:VALUE or ssh_key:VALUE)
+
+Check Options (offline; no --server, --api-key or --publish until 0111):
+  --types <list>                Engines to run (required; available: cbom)
+  --exit-on <severity>          Exit 1 on findings at/above severity (cbom alone never blocks)
+  --output FORMAT[=PATH]        text, json, sarif, html, md, cyclonedx, csv; repeatable,
+                                at most one to stdout
+  --changed                     Only the staged files (default: the whole repository)
+  --base <ref>                  Only files changed since the merge base with <ref>
+  --root <dir>                  Repository root (default: the git top level, else cwd)
 
 API Key Management:
   vulture api-key create <name>     Create a new API key
@@ -671,7 +694,7 @@ Examples:
   vulture /path/to/project
   vulture status
   vulture results abc123
-`, scanTypes, scanTypes)
+`, scanTypes, optIn, scanTypes)
 }
 
 type discoverFlags struct {
@@ -1312,6 +1335,9 @@ func cmdLogin(apiURL string) {
 
 func cmdScan(apiURL string, target string, f scanFlags) {
 	types, noCache, ci := f.types, f.noCache, f.ci
+	// Feature 0110 §5.13: --output is checked before any login or request; an
+	// unknown value warns and falls back to the text summary.
+	ci.output = requireScanOutput(ci.output, types, true)
 	token := resolveToken(ci.apiKey, apiURL)
 
 	// Determine source type
@@ -1349,8 +1375,7 @@ func cmdScan(apiURL string, target string, f scanFlags) {
 			fmt.Fprintf(os.Stderr, "  Completed: %s\n", cached.Audit.CompletedAt)
 			fmt.Fprintf(os.Stderr, "  Use --no-cache to force a fresh audit\n")
 			fmt.Fprintln(os.Stderr, strings.Repeat("-", 60))
-			outputResult(cached.Audit, ci, apiURL)
-			os.Exit(computeExitCode(cached.Audit, ci.exitOn))
+			finishScan(cached.Audit, ci, apiURL, token)
 		}
 	}
 
@@ -1368,8 +1393,7 @@ func cmdScan(apiURL string, target string, f scanFlags) {
 	if ci.wait {
 		fmt.Fprintf(os.Stderr, "  Waiting for audit to complete...\n")
 		final := pollUntilDone(apiURL, a.ID, token)
-		outputResult(final, ci, apiURL)
-		os.Exit(computeExitCode(final, ci.exitOn))
+		finishScan(final, ci, apiURL, token)
 	}
 
 	// Stream results
@@ -1395,8 +1419,7 @@ func cmdScan(apiURL string, target string, f scanFlags) {
 	// Fetch final results
 	fmt.Fprintln(os.Stderr, strings.Repeat("-", 60))
 	final := apiGet[audit](apiURL+"/api/audits/"+a.ID, token)
-	outputResult(final, ci, apiURL)
-	os.Exit(computeExitCode(final, ci.exitOn))
+	finishScan(final, ci, apiURL, token)
 }
 
 func cmdProve(apiURL string, target string, pf proveFlags) {
@@ -1404,6 +1427,7 @@ func cmdProve(apiURL string, target string, pf proveFlags) {
 		fatalf("--staging-url is required for prove command")
 	}
 
+	pf.ci.output = requireScanOutput(pf.ci.output, pf.types, false)
 	token := resolveToken(pf.ci.apiKey, apiURL)
 
 	// Determine source type
@@ -1480,8 +1504,7 @@ func cmdProve(apiURL string, target string, pf proveFlags) {
 	if pf.ci.wait {
 		fmt.Fprintf(os.Stderr, "  Waiting for prove session to complete...\n")
 		final := pollUntilDone(apiURL, a.ID, token)
-		outputResult(final, pf.ci, apiURL)
-		os.Exit(computeExitCode(final, pf.ci.exitOn))
+		finishScan(final, pf.ci, apiURL, token)
 	}
 
 	// Step 4: Stream verification results
@@ -1491,8 +1514,7 @@ func cmdProve(apiURL string, target string, pf proveFlags) {
 
 	// Fetch final results for exit code evaluation
 	final := apiGet[audit](apiURL+"/api/audits/"+a.ID, token)
-	outputResult(final, pf.ci, apiURL)
-	os.Exit(computeExitCode(final, pf.ci.exitOn))
+	finishScan(final, pf.ci, apiURL, token)
 }
 
 // proveGetFindings runs a scan (or uses cache) and returns the findings.
@@ -2278,12 +2300,18 @@ func colorSeverity(severity string) string {
 
 // --- API helpers ---
 
-// apiDo executes an HTTP request with auth, checks for errors, and returns the response body reader.
-func apiDo(req *http.Request, token string) *http.Response {
+// apiSend sends req with the Bearer token (when there is one) and returns
+// the answer or the transport error; apiDo and scan's fetch both use it.
+func apiSend(req *http.Request, token string) (*http.Response, error) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	return http.DefaultClient.Do(req)
+}
+
+// apiDo executes an HTTP request with auth, checks for errors, and returns the response body reader.
+func apiDo(req *http.Request, token string) *http.Response {
+	resp, err := apiSend(req, token)
 	if err != nil {
 		fatalf("Request failed: %v", err)
 	}
@@ -2371,8 +2399,14 @@ func truncateStr(s string, maxLen int) string {
 }
 
 func fatalf(format string, args ...interface{}) {
+	exitf(1, format, args...)
+}
+
+// exitf prints an error the way every CLI error is printed and exits with
+// code (fatalf: 1; usageExitf: 2).
+func exitf(code int, format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "\n  Error: "+format+"\n\n", args...)
-	os.Exit(1)
+	os.Exit(code)
 }
 
 // --- config.ini helpers ---

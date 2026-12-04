@@ -1,0 +1,64 @@
+{
+  "schema": "vulture-check/1",
+  "tool_version": "0.0.0-test",
+  "policy": {
+    "id": "nsa-pp-26-4956",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "verdict": "pass",
+  "exit_on": null,
+  "selection": {
+    "mode": "full"
+  },
+  "files_selected": 3,
+  "scanned": [
+    "crypto/keys.go",
+    "crypto/tls.go",
+    "svc/sign.py"
+  ],
+  "not_scanned": [
+    {
+      "path": "vendor/big.jar",
+      "reason": "too_large"
+    },
+    {
+      "path": "docs/old.md",
+      "reason": "unreadable"
+    }
+  ],
+  "engines": [
+    {
+      "type": "cbom",
+      "status": "complete",
+      "errors": [],
+      "inventory": {
+        "score": 100,
+        "pqc_readiness": {
+          "status": "complete",
+          "scope": "full",
+          "policy": {
+            "id": "nsa-pp-26-4956",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "in_scope_total": 0,
+          "ready": 0,
+          "not_ready": 0,
+          "counts": {},
+          "by_function": {},
+          "quantum": {
+            "shor_vulnerable": 0,
+            "pq": 0,
+            "symmetric": 0
+          },
+          "shor_vulnerable_key_establishment": 0,
+          "libraries": 2,
+          "incomplete_sources": [],
+          "incomplete_sources_total": 0,
+          "document": "not_built"
+        }
+      }
+    }
+  ],
+  "files_skipped": 0,
+  "findings": []
+}

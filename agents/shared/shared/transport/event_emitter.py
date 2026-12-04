@@ -6,6 +6,11 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Byte budget for an agent's own keys in one `result` frame (feature 0110, §5.11): half the
+# backend's per-line ceiling (`agentregistry.MaxAgentFrameBytes`, 16 MiB), so the runner's
+# extras fit in the other half. `json.dumps` keeps `ensure_ascii=True`, so chars == bytes.
+MAX_RESULT_FRAME_BYTES = 8 * 1024 * 1024
+
 
 class AgUiEventEmitter:
     """Emits SSE-formatted event strings per the agent protocol."""
