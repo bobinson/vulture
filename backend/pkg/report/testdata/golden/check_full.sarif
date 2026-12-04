@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "vulture",
+          "rules": [
+            {
+              "id": "cbom.key_establishment.rsa",
+              "shortDescription": {
+                "text": "RSA-2048 key generation"
+              },
+              "help": {
+                "text": "Move key establishment to ML-KEM-1024."
+              }
+            },
+            {
+              "id": "cbom.protocol.tls",
+              "shortDescription": {
+                "text": "TLS 1.0 enabled"
+              },
+              "help": {
+                "text": "Disable TLS below 1.2; rotate ***REDACTED***."
+              }
+            },
+            {
+              "id": "cbom.signature.ecdsa",
+              "shortDescription": {
+                "text": "ECDSA-P256 signature"
+              },
+              "help": {
+                "text": "Move signatures to ML-DSA-87."
+              }
+            },
+            {
+              "id": "cbom.certificate.rsa",
+              "shortDescription": {
+                "text": "\u003cscript\u003ealert(1)\u003c/script\u003e Certificate"
+              },
+              "help": {
+                "text": "Confirm the use."
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "cbom.key_establishment.rsa",
+          "level": "error",
+          "message": {
+            "text": "RSA-2048 key generation: Class not_approved. Seen next to ***REDACTED*** in the same file."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "crypto/keys.go",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "f2a9787cc66cf6284b2eb655a4a2a4fc",
+            "vultureFingerprint/v2line": "f2a9787cc66cf6284b2eb655a4a2a4fc:12"
+          }
+        },
+        {
+          "ruleId": "cbom.protocol.tls",
+          "level": "error",
+          "message": {
+            "text": "TLS 1.0 enabled: Class broken. Rotate the token ***REDACTED*** found nearby."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "crypto/tls.go",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 5
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "f2af483ab9663b9d4c215980e1f7a841",
+            "vultureFingerprint/v2line": "f2af483ab9663b9d4c215980e1f7a841:5"
+          }
+        },
+        {
+          "ruleId": "cbom.signature.ecdsa",
+          "level": "warning",
+          "message": {
+            "text": "ECDSA-P256 signature: Class cnsa1_interim."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "svc/sign.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 40
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "de38ff7397da5a2537da48c283d2ca55",
+            "vultureFingerprint/v2line": "de38ff7397da5a2537da48c283d2ca55:40"
+          }
+        },
+        {
+          "ruleId": "cbom.signature.ecdsa",
+          "level": "note",
+          "message": {
+            "text": "ECDSA-P384 signature: Class cnsa1_interim."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "svc/sign.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 88
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "de38ff7397da5a2537da48c283d2ca55",
+            "vultureFingerprint/v2line": "de38ff7397da5a2537da48c283d2ca55:88"
+          }
+        },
+        {
+          "ruleId": "cbom.certificate.rsa",
+          "level": "note",
+          "message": {
+            "text": "\u003cscript\u003ealert(1)\u003c/script\u003e Certificate: \u003cb\u003ebold\u003c/b\u003e description"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "certs/%3Cevil%3E.pem",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "a91fec64daadcfc6b539dabe6e1caa31",
+            "vultureFingerprint/v2line": "a91fec64daadcfc6b539dabe6e1caa31:1"
+          }
+        }
+      ],
+      "properties": {
+        "pqc_readiness_score": 43,
+        "scope": "full",
+        "verdict": "pass"
+      }
+    }
+  ]
+}

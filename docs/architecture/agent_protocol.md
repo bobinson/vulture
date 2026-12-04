@@ -439,6 +439,60 @@ The `cbom` agent's `result` carries two keys no other agent's does:
   result that never arrived). It has the authorization of `GET /api/audits/{id}`
   and works on a read-only viewer.
 
+**`pqc_readiness` keys.** Every key is present in every result, whatever the
+run's outcome:
+
+| Key | Value |
+|---|---|
+| `status` | `complete`, `partial` or `failed` |
+| `scope` | `full` (server audits, a default `vulture check`) or `changed-files` |
+| `policy` | `{id, sha256}` of the policy file (`sha256` of `pqc_policy.json`); `null` when the policy file failed to load |
+| `in_scope_total`, `ready`, `not_ready` | In-scope units (key establishment, signature, certificate, protocol); `in_scope_total = ready + not_ready` |
+| `counts` | `{<class>: n}` over every unit, in scope or not |
+| `by_function` | `{<function>: {<class>: n}}` over every unit |
+| `quantum` | `{shor_vulnerable, pq, symmetric}` |
+| `shor_vulnerable_key_establishment` | In-scope key-establishment and protocol units that are `shor_vulnerable` |
+| `libraries` | Number of distinct libraries |
+| `incomplete_sources` | `[{path, reason, detail?}]`, the first 50 |
+| `incomplete_sources_total` | The full count |
+| `document` | `included`, `dropped_for_size`, `not_built`; the backend sets `not_stored` when it cannot save the document |
+
+When the policy file fails to load, `policy` is `null`, `counts` and
+`by_function` are `{}`, and every other tally is 0. The score is not in this
+block: it is the result's `score` (stored as `scores.cbom`). It is 0 unless
+`status` is `complete`, and 100 with `in_scope_total: 0`; the UI shows that
+last case as "n/a", so a reader must check `in_scope_total` before reading a
+100 as "ready". A `failed` or `partial` result also sets `scan_truncated: true`
+and a `degraded_reason`, so lineage never closes a `cbom` row on absence from
+a run that did not finish.
+
+**How the agent adds these keys: three runner options.** The CBOM agent never
+sends its own `result` event. `run_combined_audit` takes three keyword-only
+options, all `None` by default; every other agent passes `None`, which changes
+nothing. Contracts in `agents/shared/shared/runner_options.py`:
+
+| Option | Called | Contract |
+|---|---|---|
+| `skill_output_sink(skill, output)` | Once per submitted skill, on the runner's thread, when the skill's future resolves or the skill phase stops | `output` is a frozen `SkillOutput(status, value, error_class)`, `status` one of `ok`, `error`, `timeout`, `cancelled`; `value` is the skill's whole return value, only when `ok` |
+| `score_override(findings) -> int` | Once, in place of `compute_score`, with the final finding list | Its value is the result's `score` |
+| `result_extra() -> dict` | Once, after `score_override`, just before the `result` event | Its keys join the runner's extras block. A key the runner owns (`findings`, `score`, `result_schema`, `pruned_dirs`, `lineage_checks`, ...) is refused, except `degraded_reason`, which is joined to the runner's with `; ` |
+
+A raising option never costs the audit its result: the runner logs it and
+sends the default score and none of the option's keys. For `cbom` the result
+then has the runner's default score and no `pqc_readiness`, so the backend
+stores none and the UI shows no readiness card.
+
+**Frame budget.** The backend reads each agent event as one line of at most
+`agentregistry.MaxAgentFrameBytes` (16 MiB, `backend/pkg/agentregistry`); a
+longer line loses the whole result. The agent keeps its own keys (the findings,
+`pqc_readiness` and `cbom_document`) under `MAX_RESULT_FRAME_BYTES` (8 MiB,
+`shared.transport.event_emitter`), half the ceiling, so the runner's own extras
+fit in the other half. Over budget it trims, in order: occurrences beyond the
+first 20 per asset, then non-crypto transitive libraries, then the whole
+document (`pqc_readiness.document = "dropped_for_size"`, `cbom_document:
+null`). Each step is a `thinking` note and a `compositions` entry; findings are
+never dropped.
+
 ### AST-tier fields (feature 0102, all optional)
 
 Feature 0102 adds the fields below for the shared AST layer

@@ -41,8 +41,14 @@ func runCheck() {
 // an error.
 func execCheck(args []string) error {
 	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("%w (%v)", errNoCI, err)
+	return execFrom(exe, err, args)
+}
+
+// execFrom execs the vulture-ci beside exe (os.Executable's result, passed in
+// so every path that returns can be tested; a working exec never returns).
+func execFrom(exe string, exeErr error, args []string) error {
+	if exeErr != nil {
+		return fmt.Errorf("%w (%v)", errNoCI, exeErr)
 	}
 	ci, err := checkTarget(exe)
 	if err != nil {
