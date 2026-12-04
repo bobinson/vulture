@@ -69,6 +69,32 @@ Python 3.12+ and re-run `install.sh` to add local agents instead. Skill-based
 scanning (deterministic pattern matching, 100% file coverage) runs without any
 LLM.
 
+## Offline check: `vulture check` and `vulture-ci`
+
+The release ships a second binary, `vulture-ci`, in `$VULTURE_HOME/bin`
+(`~/.vulture/bin/vulture-ci` by default) next to `vulture`. It is the CI
+client, and it runs the offline `check` command. The installer gives it mode
+755 but does **not** link it on your `PATH`: only `vulture` is linked in
+`~/.local/bin`.
+
+You do not call it yourself. `vulture check` resolves its own real path
+(following the `~/.local/bin/vulture` symlink) and hands over to the
+`vulture-ci` in the same folder, with the same arguments. Exit codes and
+signals pass through unchanged. It never looks `vulture-ci` up on `PATH`. If
+the file is missing, `vulture check` exits 2 and asks you to reinstall.
+
+```sh
+cd my-repo
+vulture check --types cbom          # same as ~/.vulture/bin/vulture-ci check --types cbom
+```
+
+`vulture check` needs no server, no API key and no network: you do not need
+`vulture start` first. It does need the agent runtime
+(`~/.vulture/runtime/python`), so a CLI-only install cannot run it; install
+Python 3.12+ and re-run `install.sh`. See
+[cli_usage.md](cli_usage.md#vulture-check) and
+[cbom_agent.md](cbom_agent.md).
+
 ## Enable an LLM (optional)
 
 By default scans run **skills-only** for **every** agent — CWE included — fast,
@@ -234,6 +260,8 @@ build is deterministic for your toolchain; a toolchain mismatch produces a WARN.
 | `VULTURE_HOME contains unsafe characters` | Special chars in the path | Use a path matching `[A-Za-z0-9_./-]+` |
 | `cosign verification failed` | Tampered release or wrong signing identity | Don't bypass; report via the security disclosure channel |
 | `doctor` reports Python WARN | CLI-only install (no local agent runtime) | Valid state; install Python 3.12+ and re-run `install.sh`, or use Docker (Mode A/B) for agents |
+| `vulture check` reports that `vulture-ci` is missing | The `vulture-ci` file is not in `~/.vulture/bin` (an older or damaged install) | Re-run `install.sh` |
+| `vulture check` says `vulture Python runtime not found` | CLI-only install (no `~/.vulture/runtime/python`) | Install Python 3.12+ and re-run `install.sh` |
 | `vulture start` says port in use | Another process on the backend port | `vulture stop` first, or set `VULTURE_PORT=…` in `config/.env` |
 | Gatekeeper warning on macOS | Browser-downloaded tarball (quarantine attr) | `xattr -dr com.apple.quarantine ~/.vulture` |
 

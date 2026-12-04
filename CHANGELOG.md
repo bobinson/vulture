@@ -23,6 +23,49 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Added
 
+- **Feature 0110 — CBOM agent: a cryptography inventory with post-quantum
+  readiness.** A new agent, `cbom`, lists the cryptography a repository uses
+  (libraries from lock files and manifests, algorithm uses in code, keys and
+  certificates, TLS settings in code and server config, owners from
+  `CODEOWNERS`) and classes each item against NSA advisory PP-26-4956 (CNSA
+  2.0 and CNSA 1.0): a class (`cnsa2`, `hybrid_approved`, `cnsa2_restricted`,
+  `cnsa1_interim`, `not_approved`, `broken`, `unknown`, `not_covered`) and a
+  quantum status (`shor_vulnerable`, `pq`, `symmetric`). Key establishment,
+  signature, certificate and protocol items raise findings with the id
+  `cbom.<function>.<family>`; symmetric and hash items are listed only. The
+  result carries a readiness score over the in-scope items and a
+  `pqc_readiness` block, and the agent writes a CycloneDX 1.6 document, stored
+  per audit and served by `GET /api/audits/{id}/cbom` (`?format=csv` for a CSV
+  download; a 404 names the reason: `not_requested`, `not_built`,
+  `dropped_for_size`, `not_stored`). Skills only: no LLM, no network. The
+  agent is **opt-in**: it runs only when `cbom` is named in `--types` or ticked
+  in the UI, and no default type list includes it (`/api/agents` sends
+  `explicit_only: true`; usage lines print `opt-in: cbom`). The results page
+  gains a post-quantum readiness card and "Download CycloneDX" / "Download
+  CSV" buttons, in all six locales; the Dashboard average leaves `cbom` out.
+  Storage: Postgres migration 032 adds `audit_documents` and
+  `audits.pqc_readiness` (SQLite gets the same at startup). The vendored
+  CycloneDX 1.6, JSF, SPDX and SARIF 2.1.0 schemas and the advisory text are
+  listed in `NOTICE` and `THIRD_PARTY_LICENSES.md`. See
+  [docs/guides/cbom_agent.md](docs/guides/cbom_agent.md).
+
+- **`vulture check`: an offline check of the current repository.** `vulture
+  check --types cbom` runs the CBOM engine on your machine with the bundled
+  Python runtime: no server, no API key, no network. It scans the whole
+  repository by default, with the same ignore rules as a server audit;
+  `--changed` (staged files), `--base REF` (changed since the merge base) or
+  file names check a change set instead. It alerts only: exit 0 whatever it
+  finds, unless you pass `--exit-on <severity>` (exit 1); exit 2 is a failed
+  check, never a pass. `--output FORMAT[=PATH]` is repeatable, at most one to
+  stdout, and writes `text`, `json` (`vulture-check/1`), `sarif`, `html`,
+  `md`, `cyclonedx` and `csv`. The release ships the CI client as
+  `vulture-ci` in `~/.vulture/bin` (signed and checksummed with the tarball,
+  not linked on `PATH`); the native `vulture check` hands over to it. The CLI
+  client's `vulture scan --output` gains `sarif`, `html` and `md`, plus
+  `cyclonedx` and `csv` when `cbom` is in `--types`. See
+  [docs/guides/cli_usage.md](docs/guides/cli_usage.md) and
+  [docs/guides/ci_integration.md](docs/guides/ci_integration.md).
+
 - **Feature 0102 — Shared AST layer (`shared.ast`).** A structural layer in the
   shared agent library: tree-sitter parse tree → normalised file model → scopes
   and def-use → data flow inside one file, for JavaScript, TypeScript, Python,
@@ -129,6 +172,19 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   the CWE agent's SKILLS.md lists what they do not reach.
 
 ### Changed
+
+- **An unknown `vulture scan --output` value now warns.** It still writes the
+  text summary with the usual exit code, so older CI jobs keep passing, but
+  stderr now says `Warning: unknown --output "<value>", writing the text
+  summary (want ...)`. The same holds for `vulture prove --output`. `vulture
+  check --output` is strict (exit 2). Before, the fallback was silent.
+
+- **The CBOM score ring reads "n/a" when there is nothing to score.** When a
+  `cbom` run completes and finds no key-establishment, signature, certificate
+  or TLS use (`pqc_readiness.status` is `complete` and `in_scope_total` is 0),
+  the results page shows "n/a" instead of a bare 100. A failed or partial run
+  keeps its 0. The stored score is unchanged (100), so API readers should
+  check `in_scope_total`.
 
 - **Callee names are resolved only at call sites where they can affect a finding
   (feature 0106.1), a follow-up to feature 0102.** On a file the AST layer parses, a
@@ -752,6 +808,23 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   copies every entry the release does not ship into the new install before
   the old one is removed; an aborted upgrade still restores the old install
   whole. Tested by `scripts/tests/test_install_upgrade_state.sh` (run in CI).
+
+- **A lineage row's severity now follows the latest scan.** A row kept the
+  severity of the scan that first raised it, so a finding accepted at medium
+  that later rose to high still showed medium. Now every row a scan touches
+  gets one severity per scan, for every agent. If a rule-based
+  (deterministic) finding resolves to the row, the row takes the worst
+  rule-based severity, up or down. If only LLM findings resolve to it, the
+  severity can only rise, never fall (lowering an LLM row is a human call).
+  When the dedup merged one of the agent's own rule findings into an LLM
+  finding, the row follows that rule finding, not the model; another agent's
+  merged rule finding never decides it. A row that existed before the scan
+  and changes severity gets one `severity_changed` lineage event (notes
+  `<old>-><new>`), shown in the finding's timeline as "Severity changed" with
+  the old and new severity (for example medium → high), in all six locales; a
+  row the scan creates takes its severity silently.
+  Status, title and category are never changed. Postgres migration 033 lets
+  `lineage_events` accept the new event type (SQLite needs nothing).
 
 - **The Apple Silicon release tarball builds again.** Its release job ran on the `macos-14`
   runner image, which GitHub retired on 2026-11-02, so the job was refused before it started

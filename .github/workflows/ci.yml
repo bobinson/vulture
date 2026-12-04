@@ -348,6 +348,55 @@ jobs:
       - name: Test
         run: cd frontend && npm test
 
+  # ── Feature 0110 (CBOM): coverage gate and browser specs ─────
+
+  coverage-0110:
+    runs-on: ubuntu-latest
+    needs: [test-backend, test-agents]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            backend/go.sum
+            cli/go.sum
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      # 100% line + branch of the new Python modules and 100% of the statements
+      # of the new Go packages and files (child processes merged via GOCOVERDIR).
+      - name: 0110 coverage (100%)
+        run: make coverage-0110
+
+  e2e-ui-0110:
+    runs-on: ubuntu-latest
+    needs: build-frontend
+    env:
+      VITE_DEV_PORT: "23000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+      - name: Install dependencies and browsers
+        run: cd frontend && npm ci && npx playwright install --with-deps chromium firefox webkit
+      # playwright.config.ts starts no web server when CI is set: start it here.
+      - name: Start the dev server
+        run: |
+          cd frontend
+          nohup npm run dev -- --port "$VITE_DEV_PORT" --strictPort > /tmp/vite.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS "http://localhost:$VITE_DEV_PORT/" >/dev/null && exit 0
+            sleep 1
+          done
+          cat /tmp/vite.log; exit 1
+      - name: CBOM browser specs
+        run: make e2e-ui-0110
+
   # ── Docker Build Verification ───────────────────────────────
 
   docker-build:

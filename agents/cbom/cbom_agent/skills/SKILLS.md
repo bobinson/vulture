@@ -169,7 +169,8 @@ The agent adds these keys to the runner's `result` event (through the runner's
 - `pqc_readiness`: status (`complete`, `partial`, `failed`), policy id and hash, counts by
   class, by function and by quantum exposure, the files not fully read
   (`incomplete_sources`, first 50, plus a total), and the document state (`included`,
-  `dropped_for_size`, `not_built`).
+  `dropped_for_size`, `not_built`; the backend sets `not_stored` when it could not save a
+  document the agent sent).
 - `cbom_document`: the CycloneDX 1.6 document, or `null`.
 - On a failed or partial inventory only: `scan_truncated: true` (so lineage never marks a
   finding fixed from a run that did not finish) and `degraded_reason`.

@@ -18,6 +18,8 @@ dependencies = [
     "httpx>=0.28.0",
     "tiktoken>=0.7.0",
     "pathspec>=0.12.0",
+    # Feature 0110: shared.sbom.yamlsafe parses YAML manifests (safe loader only).
+    "pyyaml>=6.0.1",
     # Feature 0102 (shared AST layer): tree-sitter core + nine v1 grammars, all MIT.
     # Ranges per D-A (newest) / D-D (Go, Java, Rust, PHP) / D-H (C, C++ own
     # CWE-22+78 only); the locked versions are fixed by the four-target wheel gate

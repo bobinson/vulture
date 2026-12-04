@@ -6,7 +6,7 @@
        verify verify-proofs verify-simulate verify-all \
        release-local install-local smoke-install smoke-negative freeze-deps check-lockfile \
        cwe-corpus cwe-corpus-full build-tools \
-       test-cli coverage-0110 coverage-0110-python coverage-0110-go install-matrix-0110
+       test-cli coverage-0110 coverage-0110-python coverage-0110-go e2e-ui-0110 install-matrix-0110
 
 # Build targets (parallel)
 build:
@@ -167,6 +167,12 @@ coverage-0110-go:
 		MISSING=$$(printf '%s\n' "$$ROWS" | awk '$$NF != "100.0%"'); \
 		if [ -n "$$MISSING" ]; then echo "$$MISSING"; echo "FAIL: 0110 Go statements not fully covered"; exit 1; fi; \
 		echo "0110 Go coverage OK (100% of statements in the new packages and files)"
+
+# UI (0110 §9): the CBOM browser specs. Every API call is mocked, so only the
+# dev server is needed; Playwright starts it locally (in CI the job starts it).
+# Runs chromium, firefox and webkit, plus Google Chrome when it is installed.
+e2e-ui-0110:
+	cd frontend && npx playwright test e2e/cbom-agent.spec.ts
 
 # Install matrix (0110 §7): build a release tarball that bundles CPython 3.12,
 # then install it and run `vulture check --types cbom` in bare distro images

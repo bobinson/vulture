@@ -82,7 +82,7 @@ vulture /path/to/project
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--types <list>` | Comma-separated audit types: `chaos`, `owasp`, `soc2`, `cwe`, `xss`, `ssdf` | all scan types |
+| `--types <list>` | Comma-separated audit types: `chaos`, `owasp`, `soc2`, `cwe`, `xss`, `ssdf`. Opt-in types such as `cbom` run only when named here | all scan types (never `cbom`) |
 | `--no-cache` | Ignore cached results; re-execute the audit | off |
 | `--fresh` | Clean-room scan: also ignore prior-findings memory. Implies `--no-cache` | off |
 | `--no-llm` | Skip the LLM generate phase; skills still run. Implies `--no-cache` | off |
@@ -98,11 +98,45 @@ vulture /path/to/project
 | `--server <url>` | Backend base URL; overrides `VULTURE_API_URL` | `http://localhost:28080` |
 | `--api-key <key>` | Authenticate with an API key instead of a stored token | - |
 | `--wait` | Block until the audit completes | off (returns after dispatch) |
-| `--output <path>` | Write the result as JSON to `<path>` | stdout only |
+| `--output <format>` | Output format on stdout: `text`, `json`, `sarif`, `html`, `md`; `scan` also `cyclonedx` and `csv` (need `cbom` in `--types`). See [Output formats](#output-formats-scan-and-prove) | `text` |
 | `--exit-on <sev>` | Exit non-zero if a finding at or above `<sev>` exists | never |
 | `--webhook <url>` | POST the result to `<url>` on completion | - |
 | `--ref <ref>` | Git ref (branch, tag or SHA) to check out | default branch |
 | `--git-credentials <spec>` | Credentials for a private repository | - |
+
+#### Output formats (`scan` and `prove`)
+
+`--output <format>` picks what the CLI prints to stdout when the audit ends:
+
+| Format | What you get |
+|--------|--------------|
+| `text` | The colour summary (the default) |
+| `json` | The audit result as JSON |
+| `sarif` | SARIF 2.1.0, for GitHub code scanning and other SARIF tools |
+| `html` | One self-contained HTML page (no script, no external fetch) |
+| `md` | Markdown, for a job summary or a pull-request comment |
+| `cyclonedx` | `scan` only: the audit's CycloneDX CBOM document, downloaded from `GET /api/audits/{id}/cbom` |
+| `csv` | `scan` only: the same document as CSV |
+
+`cyclonedx` and `csv` need `cbom` in `--types`. Without it the CLI stops with
+exit 2 before it logs in or sends anything. `prove` does not take them.
+
+An unknown value is not an error: the CLI prints a warning on stderr and
+writes the text summary, with the usual exit code. This keeps older CI jobs
+passing while the log tells you:
+
+```
+  Warning: unknown --output "xml", writing the text summary (want text, json, sarif, html, md, cyclonedx or csv)
+```
+
+`--output` writes to stdout only; redirect it to save a file. Use `--wait`
+with a redirect: without it the CLI streams live progress to stdout first,
+and the file would hold both.
+
+```bash
+vulture scan . --types cwe,cbom --wait --output sarif > vulture.sarif
+vulture scan . --types cbom --wait --output cyclonedx > cbom.cdx.json
+```
 
 Flags are validated per subcommand. `scan` rejects an unknown flag rather
 than ignoring it, and names the subcommand that owns it:
@@ -224,6 +258,102 @@ vulture prove /path/to/project --staging-url https://staging.example.com --max-i
 | `--rate-limit` | Max requests per second to the staging URL | Unlimited |
 | `--no-cache` | Skip cached results | Off |
 
+### `vulture check`
+
+Check the current repository **offline**: no server, no API key, no network.
+It runs an engine on your machine with the bundled Python runtime and reads
+the working tree. Today the one engine is `cbom` (see
+[cbom_agent.md](cbom_agent.md)).
+
+```bash
+# Whole repository (the default)
+vulture check --types cbom
+
+# Only the staged files (a pre-commit hook)
+vulture check --types cbom --changed
+
+# Only the files changed since the merge base with main (CI)
+vulture check --types cbom --base origin/main
+
+# Exactly these files
+vulture check --types cbom src/crypto.go deploy/nginx.conf
+
+# Several outputs at once: text on stdout, the rest to files
+vulture check --types cbom --output text \
+  --output sarif=cbom.sarif --output cyclonedx=cbom.cdx.json --output csv=cbom.csv
+```
+
+**What it checks.** With no file names and no `--changed` / `--base`, it
+checks **the whole repository**: every file under the root that a server
+audit would read, with the same `.vultureignore`, `.gitignore` and default
+ignore rules. The change-set modes are opt-in, and you can use only one of
+them at a time:
+
+- `--changed`: the staged files.
+- `--base REF`: the files changed between the merge base of `HEAD` and `REF`,
+  and `HEAD`. In CI this needs enough history (`fetch-depth: 0` with
+  `actions/checkout`).
+- File names: exactly those files.
+
+Deleted files are always dropped. A file the walk would not reach (ignored,
+or outside the root) is listed as not scanned, with the reason. In a change
+set the readiness is "of the N changed files", not a repository score, and
+the CycloneDX file says `vulture:scope=changed-files`.
+
+**Flags:**
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--types <list>` | Engines to run. Required; available: `cbom` | - |
+| `--exit-on <sev>` | Exit 1 if a finding is at or above `<sev>` (`info`, `low`, `medium`, `high`, `critical`) | no gate: `cbom` alone never blocks |
+| `--output FORMAT[=PATH]` | `text`, `json`, `sarif`, `html`, `md`, `cyclonedx`, `csv`. Without `=PATH`, stdout. Repeatable; at most one may go to stdout | `text` on stdout |
+| `--changed` | Check only the staged files | whole repository |
+| `--base <ref>` | Check only the files changed since the merge base with `<ref>` | whole repository |
+| `--root <dir>` | Repository root | the git top level, else the current directory |
+
+`check` refuses `--server`, `--api-key` and `--publish` (exit 2): it makes
+no network call. `cyclonedx` and `csv` need `cbom` in `--types`. An unknown
+`--output` format is an error here (exit 2), unlike `scan`. An existing
+output path that is a symlink, a folder or another non-regular file is
+refused before the engine runs. Each file is written to a temporary file and
+then renamed into place.
+
+**Output formats:**
+
+| Format | What you get |
+|--------|--------------|
+| `text` | A short report: verdict, readiness, findings with their fix |
+| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`), `findings` |
+| `sarif` | SARIF 2.1.0. One rule per `check_id`; `critical`/`high` are `error`, `medium` is `warning`, `low`/`info` are `note`. No code snippet is uploaded |
+| `html` | One self-contained page |
+| `md` | Markdown for `$GITHUB_STEP_SUMMARY` or a PR comment |
+| `cyclonedx` | The CycloneDX 1.6 CBOM document |
+| `csv` | The CBOM as CSV, one row per use |
+
+The exit code is decided from the full finding list before anything is
+rendered. A SARIF or Markdown output that would pass GitHub's limits (25,000
+SARIF results; 1 MiB step summary) is cut, most severe findings first, with
+a note.
+
+**Exit codes:**
+
+| Code | Meaning |
+|------|---------|
+| 0 | Pass, or no files to check. Always 0 without `--exit-on`, whatever was found |
+| 1 | Blocked: a finding is at or above `--exit-on` |
+| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed, or an output could not be written. Never a pass |
+
+A file the engine could only partly read (for example lines over 400
+characters) is reported as `partly scanned: <path> (n long lines skipped)`
+and does not change the exit code.
+
+**Which binary.** In a native install, `vulture check` hands over to
+`vulture-ci`, which sits next to `vulture` in `~/.vulture/bin` (see
+[native_installation.md](native_installation.md)). `vulture-ci` needs the
+Python runtime the installer builds; without it, it exits 2 and says how to
+install it. A `cli/` binary built in a checkout uses the checkout's
+`agents/.venv` or `agents/.venv-dev` (`make build-agents-dev`).
+
 ### `vulture help`
 
 Print usage information.
@@ -310,12 +440,31 @@ vulture scan /path/to/project --types owasp
 vulture scan /path/to/project --types owasp,soc2,cwe
 ```
 
+### Opt-in types (run only when named)
+
+These work with this CLI's `--types`. The native install's `vulture scan`
+(`~/.vulture/bin/vulture`) takes no `--types` and runs the default set only.
+
+| Type | Description |
+|------|-------------|
+| `cbom` | Cryptography inventory (CycloneDX CBOM) and post-quantum readiness against NSA CNSA 2.0 / 1.0. See [cbom_agent.md](cbom_agent.md) |
+
+An opt-in type is never part of a default list. Name it in `--types`:
+
+```bash
+vulture scan /path/to/project --types cbom
+vulture scan /path/to/project --types cwe,cbom
+```
+
+The usage lines print these types as `opt-in: cbom`.
+
 ### Additional Commands
 
 | Command | Description |
 |---------|-------------|
 | `vulture discover` | Endpoint discovery — maps API endpoints and infrastructure configuration |
 | `vulture prove` | Formal verification — attempts to prove or disprove findings with evidence |
+| `vulture check` | Offline check of the current repository, no server (see [`vulture check`](#vulture-check)) |
 
 ## Model Selection
 
@@ -485,7 +634,11 @@ Any server that implements the OpenAI `/v1/chat/completions` and `/v1/embeddings
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Error (connection failure, API error, missing arguments, auth failure) |
+| 1 | Error (connection failure, API error, missing arguments, auth failure), or a finding at or above `--exit-on` |
+| 2 | The audit failed, or a usage error such as `--output cyclonedx` without `cbom` in `--types` |
+
+`vulture check` has its own codes: see [`vulture check`](#vulture-check).
+See also [ci_integration.md](ci_integration.md#exit-codes).
 
 ## Examples
 
