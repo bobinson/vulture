@@ -144,7 +144,7 @@ make build  # Build all components
 make test  # Run all tests (Go + Python + Frontend)
 make e2e  # Run E2E test suites
 make coverage  # Measure + report test coverage
-make complexity  # Report cyclomatic-complexity outliers (target < 5)
+make complexity  # Enforce cyclomatic complexity < 5 on product code (ratchet; see rule 4)
 make lint  # Lint all components
 make docker-up  # Start full stack via docker compose
 make docker-down  # Stop all services
@@ -218,7 +218,7 @@ These rules are mandatory for all code in this project:
 1. **E2E tests first**: E2E business logic tests must be written first, then the code. Code must be verified against the business logic after every change.
 2. **NEVER modify E2E business logic tests**: These tests are the source of truth for business requirements. Changing them to make code pass is forbidden.
 3. **DRY**: No duplicated logic. Extract shared code into appropriate shared modules.
-4. **Low cyclomatic complexity (target < 5)**: Keep functions under ~5 independent code paths where practical — use early returns, strategy pattern, and delegation. `make complexity` reports `gocyclo`/`radon` outliers; it's a monitored target, not a hard gate (a known tail of older functions still exceeds it).
+4. **Cyclomatic complexity < 5 (enforced)**: Every product function (Go in `backend/` and `cli/`, Python in `agents/`; tests excluded) must have complexity below 5 — use early returns, strategy pattern, and delegation. `make complexity` (`scripts/complexity_gate.py`, gocyclo v0.6.0 + radon) gates it in CI as a ratchet: the functions already at 5+ when the rule began are listed in `scripts/complexity_baseline.txt`, and the gate fails on any other function at 5+, on a listed one whose complexity grew, and on a listed one now below 5 (run `make complexity-update` and commit the shrunk list). Never add a line to the list: refactor instead. `main()` in `backend/cmd/vulture/main.go` carries `//gocyclo:ignore`, because 0078's docs test reads its command switch.
 5. **High test coverage (target: comprehensive)**: New code should ship with tests; aim to cover every meaningful path. Coverage is measured and reported in CI, not gated at a fixed percentage.
 6. **NO NEW ENVIRONMENT FLAGS.** Fixing a defect by adding a switch institutionalises it: the honest behaviour becomes opt-in, and every operator
    has to discover the interaction to get it. Correct the behaviour instead, and make the DEFAULT the value that is right — derive it from

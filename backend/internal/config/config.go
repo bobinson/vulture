@@ -339,6 +339,19 @@ func DefaultBrokerURL(listen string) string {
 // RFC1918 private host — the "the operator means local egress" signal used
 // only when the broker auto-enables (loadBrokerConfig).
 func isLocalURL(raw string) bool {
+	return isLocalHost(urlHost(raw))
+}
+
+// urlHost returns the host part of raw: no scheme, path, query, fragment,
+// port or IPv6 brackets.
+func urlHost(raw string) string {
+	host := stripPort(urlAuthority(raw))
+	return strings.Trim(host, "[]")
+}
+
+// urlAuthority drops the "scheme://" prefix and anything from the first
+// "/", "?" or "#" on.
+func urlAuthority(raw string) string {
 	s := raw
 	if i := strings.Index(s, "://"); i >= 0 {
 		s = s[i+3:]
@@ -346,24 +359,35 @@ func isLocalURL(raw string) bool {
 	if i := strings.IndexAny(s, "/?#"); i >= 0 {
 		s = s[:i]
 	}
-	host := s
+	return s
+}
+
+// stripPort drops a trailing ":port" (but not an IPv6 group).
+func stripPort(host string) string {
 	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.Contains(host[i+1:], ":") {
-		host = host[:i] // strip :port (not an IPv6 group)
+		return host[:i]
 	}
-	host = strings.Trim(host, "[]")
+	return host
+}
+
+// isLocalHost reports whether host is loopback or a private IPv4 range.
+func isLocalHost(host string) bool {
 	switch {
 	case host == "localhost", host == "127.0.0.1", host == "::1", strings.HasPrefix(host, "127."):
 		return true
 	case strings.HasPrefix(host, "10."), strings.HasPrefix(host, "192.168."):
 		return true
 	case strings.HasPrefix(host, "172."):
-		// 172.16.0.0 – 172.31.255.255
-		var a, b int
-		if n, _ := fmt.Sscanf(host, "172.%d.%d", &a, &b); n >= 1 && a >= 16 && a <= 31 {
-			return true
-		}
+		return isPrivate172(host)
 	}
 	return false
+}
+
+// isPrivate172 reports whether a "172." host is in 172.16.0.0 – 172.31.255.255.
+func isPrivate172(host string) bool {
+	var a, b int
+	n, _ := fmt.Sscanf(host, "172.%d.%d", &a, &b)
+	return n >= 1 && a >= 16 && a <= 31
 }
 
 // isTruthy reports whether s enables a flag. §26/M9: the accepted set

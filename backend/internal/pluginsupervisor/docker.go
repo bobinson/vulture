@@ -31,12 +31,14 @@ type DockerClient interface {
 	Info(ctx context.Context) error
 }
 
-// RunningContainer is the (Name, Image, Status) tuple returned by
-// `docker ps --filter name=vulture-agent-`.
+// RunningContainer is the (Name, Image, Status, Owner) tuple returned by
+// `docker ps --filter name=vulture-agent-`. Owner is the container's
+// OwnerLabel, "" when it has none.
 type RunningContainer struct {
 	Name   string
 	Image  string
 	Status string
+	Owner  string
 }
 
 // DockerOptions configures the exec-based docker client.
@@ -169,7 +171,7 @@ func (d *dockerExec) PS(ctx context.Context) ([]RunningContainer, error) {
 	argv := []string{
 		"ps",
 		"--filter", "name=vulture-agent-",
-		"--format", "{{.Names}}\t{{.Image}}\t{{.Status}}",
+		"--format", "{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Label \"" + OwnerLabel + "\"}}",
 	}
 	stdout, _, err := d.run(ctx, argv, nil)
 	if err != nil {
@@ -204,6 +206,9 @@ func parsePSOutput(raw string) []RunningContainer {
 		}
 		if len(fields) > 2 {
 			rc.Status = fields[2]
+		}
+		if len(fields) > 3 {
+			rc.Owner = fields[3]
 		}
 		out = append(out, rc)
 	}

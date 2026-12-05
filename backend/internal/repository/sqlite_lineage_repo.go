@@ -27,6 +27,22 @@ func NewSQLiteLineageRepo(db *sql.DB) *SQLiteLineageRepo {
 }
 
 func (r *SQLiteLineageRepo) UpsertLineage(l *model.FindingLineage) error {
+	now := stampLineageDefaults(l)
+
+	// Check if lineage already exists
+	existing, err := r.GetLineageByFingerprint(l.Fingerprint, l.SourcePath, l.AgentType)
+	if err != nil {
+		return fmt.Errorf("upsert lineage check: %w", err)
+	}
+	if existing != nil {
+		return r.updateLineageRow(l, existing.ID, existing.RefNumber, now)
+	}
+	return r.insertLineage(l, now)
+}
+
+// stampLineageDefaults fills a missing id and missing created/updated times,
+// and returns the "now" it used.
+func stampLineageDefaults(l *model.FindingLineage) time.Time {
 	if l.ID == "" {
 		l.ID = generateLineageUUID()
 	}
@@ -37,24 +53,21 @@ func (r *SQLiteLineageRepo) UpsertLineage(l *model.FindingLineage) error {
 	if l.UpdatedAt.IsZero() {
 		l.UpdatedAt = now
 	}
+	return now
+}
 
-	// Check if lineage already exists
-	existing, err := r.GetLineageByFingerprint(l.Fingerprint, l.SourcePath, l.AgentType)
-	if err != nil {
-		return fmt.Errorf("upsert lineage check: %w", err)
+// rfc3339OrEmpty formats t as RFC 3339, or gives "" when t is nil.
+func rfc3339OrEmpty(t *time.Time) string {
+	if t == nil {
+		return ""
 	}
-	if existing != nil {
-		return r.updateLineageRow(l, existing.ID, existing.RefNumber, now)
-	}
+	return t.Format(time.RFC3339)
+}
 
-	// Insert new
-	var latestFoundAt, fixedAt string
-	if l.LatestFoundAt != nil {
-		latestFoundAt = l.LatestFoundAt.Format(time.RFC3339)
-	}
-	if l.FixedAt != nil {
-		fixedAt = l.FixedAt.Format(time.RFC3339)
-	}
+// insertLineage writes a new lineage row with the next ref_number.
+func (r *SQLiteLineageRepo) insertLineage(l *model.FindingLineage, now time.Time) error {
+	latestFoundAt := rfc3339OrEmpty(l.LatestFoundAt)
+	fixedAt := rfc3339OrEmpty(l.FixedAt)
 
 	// Assign next ref_number atomically within a transaction.
 	// SQLite serializes writes, but the SELECT+INSERT must be in the same
@@ -72,7 +85,7 @@ func (r *SQLiteLineageRepo) UpsertLineage(l *model.FindingLineage) error {
 	l.RefNumber = nextRef
 	l.Ref = l.FormatRef()
 
-	_, err = tx.Exec(`
+	_, err := tx.Exec(`
 		INSERT INTO finding_lineage (
 			id, fingerprint, source_path, agent_type, current_status,
 			notes, ticket_url, first_audit_id, first_found_at, first_commit,
@@ -97,7 +110,7 @@ func (r *SQLiteLineageRepo) UpsertLineage(l *model.FindingLineage) error {
 	)
 	if isTargetIdentityConflict(err) {
 		// The row already exists under this target's OTHER identity key. See
-		// lineage_target_conflict.go: the read above is keyed on
+		// lineage_target_conflict.go: UpsertLineage's read is keyed on
 		// (fingerprint, source_path, agent_type) and cannot see it, and
 		// without this the finding would silently end the scan with no
 		// lineage row at all. Roll the insert back first — the transaction is

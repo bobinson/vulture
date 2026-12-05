@@ -173,6 +173,16 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Changed
 
+- **Cyclomatic complexity below 5 is now enforced in CI.** `make complexity`
+  (`scripts/complexity_gate.py`) measures every product function in
+  `backend/`, `cli/` and `agents/` (tests excluded) with gocyclo v0.6.0 and
+  radon, and a new `complexity` CI job runs it; the old report-only steps,
+  which always passed, are gone. The 1,129 functions already at 5 or more are
+  listed in `scripts/complexity_baseline.txt`: any other function at 5+, a
+  listed one that grew, or a listed one now fixed but still listed fails the
+  gate, so the list only shrinks (`make complexity-update`). 44 older Go
+  functions over 10 were refactored below 10 first.
+
 - **An unknown `vulture scan --output` value now warns.** It still writes the
   text summary with the usual exit code, so older CI jobs keep passing, but
   stderr now says `Warning: unknown --output "<value>", writing the text
@@ -799,6 +809,38 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   `cwe.next_middleware_matcher.bypass` must filter on that check id instead.
 
 ### Fixed
+
+- **A project kept under a folder named `tests`, `build`, `data`, `.cache`
+  and the like is no longer treated as test or build code.** Two path checks
+  read the whole absolute path, so the folders above the project counted: a
+  project at `~/tests/app` had every file skipped as a test by the skills and
+  the LLM tier, and one at `/srv/data/app` or `~/.cache/x` had every finding
+  demoted by L1. Both now read only the part of the path below the scan root.
+  Other path classifiers (fixture, generated, docs) still read the whole path;
+  `vulture check` already avoids them by choosing a neutral temp folder.
+
+- **One install no longer stops another install's plugin containers.** Plugin
+  containers are named `vulture-agent-<plugin>` by every install, and two
+  installs on one machine share one docker daemon, so at start the plugin
+  supervisor stopped any such container its own install did not use, including
+  another install's running plugin; with that plugin enabled it would have
+  force-removed it. The supervisor now labels each container it starts with
+  its install's owner id (`vulture.owner`, a hash of the database location),
+  and never stops or removes a running container without its own label. Upgrade
+  note: a plugin with `restart: always` or `unless-stopped` keeps running
+  through a restart, unlabelled, so after upgrading it is reported as held by
+  another install; free it once with `docker rm -f vulture-agent-<plugin>`.
+  Scope: this covers native installs, which keep their data in different
+  places. Two docker compose stacks would get the same id (both backends see
+  the same DSN), but the compose backend has no docker CLI or socket and runs
+  no plugins.
+
+- **A finding report page no longer sorts a target's whole lineage.** A new
+  index (migration 034 on Postgres; created at start on SQLite) holds one
+  target's unmerged rows in the page's order, so a page is read in index
+  order instead of sorting every row of the target first.
+  `TestPGTargetPageUsesIndex` and `TestSQLiteTargetPageUsesIndex` fail
+  without it.
 
 - **Upgrading the native install no longer deletes your data.** Re-running
   `install.sh` over an existing `~/.vulture` swapped in the new release and

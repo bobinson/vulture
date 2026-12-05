@@ -54,31 +54,54 @@ func ValidateCloneURL(ctx context.Context, rawURL string, creds *model.GitCreden
 	if err := ValidateGitURL(rawURL, creds); err != nil {
 		return err
 	}
-	resolver := p.Resolver
-	if resolver == nil {
-		resolver = netguard.DefaultResolver
-	}
 	host, scheme := cloneHostScheme(rawURL)
 	if host == "" {
 		return nil
 	}
+	if err := checkClonePolicy(host, scheme, p); err != nil {
+		return err
+	}
+	return checkClonePublic(ctx, host, p.resolverOrDefault())
+}
+
+// resolverOrDefault is the policy's resolver, or the system one when unset.
+func (p CloneURLPolicy) resolverOrDefault() netguard.Resolver {
+	if p.Resolver == nil {
+		return netguard.DefaultResolver
+	}
+	return p.Resolver
+}
+
+// checkClonePolicy refuses plain http (unless allowed), then a host missing
+// from the allowlist.
+func checkClonePolicy(host, scheme string, p CloneURLPolicy) error {
 	if !p.AllowPlainHTTP && scheme == "http" {
 		return notAllowed(fmt.Errorf("plain http:// git URLs are not allowed in this deployment; use https://, or set VULTURE_LOCAL_MODE=true for a trusted local host"))
 	}
-	if len(p.HostAllowlist) > 0 && !p.HostAllowlist[strings.ToLower(host)] {
+	return checkHostAllowlist(host, p.HostAllowlist)
+}
+
+// checkHostAllowlist refuses a host missing from a non-empty allowlist. The
+// match ignores case.
+func checkHostAllowlist(host string, allow map[string]bool) error {
+	if len(allow) > 0 && !allow[strings.ToLower(host)] {
 		return notAllowed(fmt.Errorf("git host %q is not in VULTURE_GIT_HOST_ALLOWLIST", host))
 	}
-	if err := netguard.ValidateHostPublic(ctx, host, resolver); err != nil {
-		var be *netguard.BlockedError
-		if errors.As(err, &be) {
-			// Alert (0065): tell the operator what was blocked, and that the
-			// allowlist is no remedy. Also logged for operator visibility.
-			log.Printf("WARN gitutil: %v — clone blocked; %s", be, allowlistNoExemption)
-			return fmt.Errorf("%w; %s", err, allowlistNoExemption)
-		}
+	return nil
+}
+
+// checkClonePublic refuses a host that is, or resolves to, a non-public
+// address. A block gets the allowlist hint; any other refusal is returned as is.
+func checkClonePublic(ctx context.Context, host string, resolver netguard.Resolver) error {
+	err := netguard.ValidateHostPublic(ctx, host, resolver)
+	var be *netguard.BlockedError
+	if err == nil || !errors.As(err, &be) {
 		return err
 	}
-	return nil
+	// Alert (0065): tell the operator what was blocked, and that the
+	// allowlist is no remedy. Also logged for operator visibility.
+	log.Printf("WARN gitutil: %v — clone blocked; %s", be, allowlistNoExemption)
+	return fmt.Errorf("%w; %s", err, allowlistNoExemption)
 }
 
 // allowlistNoExemption is the hint on an internal git host's refusal: the
@@ -86,7 +109,7 @@ func ValidateCloneURL(ctx context.Context, rawURL string, creds *model.GitCreden
 const allowlistNoExemption = "VULTURE_GIT_HOST_ALLOWLIST only limits which git hosts a clone may use; it does not exempt a host that resolves to a non-public address"
 
 func cloneHostScheme(rawURL string) (host, scheme string) {
-	if !strings.Contains(rawURL, "://") && strings.Contains(rawURL, "@") { // user@host:path
+	if isSSHShorthand(rawURL) { // user@host:path
 		rest := rawURL[strings.Index(rawURL, "@")+1:]
 		if c := strings.IndexAny(rest, ":/"); c >= 0 {
 			return rest[:c], "ssh"
@@ -141,23 +164,39 @@ func ValidateGitURL(rawURL string, creds *model.GitCredentials) error {
 	sshAllowed := creds != nil && creds.Type == "ssh_key"
 
 	// Block SSH shorthand (user@host:path) unless SSH key provided
-	if !strings.Contains(rawURL, "://") && strings.Contains(rawURL, "@") {
-		if !sshAllowed {
-			return notAllowed(fmt.Errorf("SSH shorthand URLs are not allowed; use https://"))
-		}
-		return nil
+	if isSSHShorthand(rawURL) {
+		return checkSSHShorthand(sshAllowed)
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return notAllowed(fmt.Errorf("invalid URL: %w", err))
 	}
+	return checkGitScheme(u.Scheme, sshAllowed)
+}
 
-	if sshAllowed && strings.ToLower(u.Scheme) == "ssh" {
+// isSSHShorthand reports whether rawURL has the user@host:path form: no
+// scheme, but a user part.
+func isSSHShorthand(rawURL string) bool {
+	return !strings.Contains(rawURL, "://") && strings.Contains(rawURL, "@")
+}
+
+// checkSSHShorthand allows the SSH shorthand only with an SSH key.
+func checkSSHShorthand(sshAllowed bool) error {
+	if !sshAllowed {
+		return notAllowed(fmt.Errorf("SSH shorthand URLs are not allowed; use https://"))
+	}
+	return nil
+}
+
+// checkGitScheme allows ssh:// with an SSH key, and https:// or http://
+// always. The scheme match ignores case.
+func checkGitScheme(scheme string, sshAllowed bool) error {
+	lower := strings.ToLower(scheme)
+	if sshAllowed && lower == "ssh" {
 		return nil
 	}
-
-	if !allowedSchemes[strings.ToLower(u.Scheme)] {
-		return notAllowed(fmt.Errorf("URL scheme %q is not allowed; only https:// and http:// are supported", u.Scheme))
+	if !allowedSchemes[lower] {
+		return notAllowed(fmt.Errorf("URL scheme %q is not allowed; only https:// and http:// are supported", scheme))
 	}
 	return nil
 }

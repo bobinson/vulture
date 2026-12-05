@@ -78,33 +78,7 @@ func (s *memoryService) embedAndLink(mem *model.AuditMemory) {
 		log.Printf("[memory] embed error id=%s: %v", mem.ID, err)
 		return
 	}
-	if err := s.repo.StoreEmbedding(mem.ID, vec); err != nil {
-		log.Printf("[memory] store embedding error id=%s: %v", mem.ID, err)
-		return
-	}
-	// Auto-link: find top 3 similar memories and create edges
-	similar, err := s.repo.FindSimilarByVector(mem.ID, vec, 3)
-	if err != nil {
-		log.Printf("[memory] find similar error id=%s: %v", mem.ID, err)
-		return
-	}
-	for _, sim := range similar {
-		if sim.Similarity < autoLinkThreshold {
-			continue
-		}
-		relType := inferRelationType(mem, &sim)
-		edge := &model.MemoryEdge{
-			SourceID:      mem.ID,
-			TargetID:      sim.ID,
-			RelationType:  relType,
-			Strength:      sim.Similarity,
-			Bidirectional: true,
-			CreatedBy:     "auto-embed",
-		}
-		if err := s.repo.StoreEdge(edge); err != nil {
-			log.Printf("[memory] store edge error: %v", err)
-		}
-	}
+	s.storeAndLinkVector(mem, vec)
 }
 
 // batchEmbedAndLink generates embeddings for all memories in a single API call
@@ -114,20 +88,10 @@ func (s *memoryService) batchEmbedAndLink(memories []*model.AuditMemory) {
 		return
 	}
 
-	texts := make([]string, len(memories))
-	for i, mem := range memories {
-		texts[i] = buildEmbeddingText(mem)
-	}
-
-	vectors, err := s.embedder.EmbedBatch(texts)
+	vectors, err := s.embedder.EmbedBatch(embeddingTexts(memories))
 	if err != nil {
 		log.Printf("[memory] batch embed error: %v", err)
-		// Fall back to individual embedding with semaphore
-		for _, mem := range memories {
-			embedSem <- struct{}{}
-			s.embedAndLink(mem)
-			<-embedSem
-		}
+		s.embedEachLimited(memories)
 		return
 	}
 
@@ -135,32 +99,62 @@ func (s *memoryService) batchEmbedAndLink(memories []*model.AuditMemory) {
 		if i >= len(vectors) {
 			break
 		}
-		vec := vectors[i]
-		if err := s.repo.StoreEmbedding(mem.ID, vec); err != nil {
-			log.Printf("[memory] store embedding error id=%s: %v", mem.ID, err)
+		s.storeAndLinkVector(mem, vectors[i])
+	}
+}
+
+// embeddingTexts builds the embedding input text for each memory, in order.
+func embeddingTexts(memories []*model.AuditMemory) []string {
+	texts := make([]string, len(memories))
+	for i, mem := range memories {
+		texts[i] = buildEmbeddingText(mem)
+	}
+	return texts
+}
+
+// embedEachLimited is the fallback when the batch call fails: it embeds the
+// memories one by one, holding the shared semaphore for each.
+func (s *memoryService) embedEachLimited(memories []*model.AuditMemory) {
+	for _, mem := range memories {
+		embedSem <- struct{}{}
+		s.embedAndLink(mem)
+		<-embedSem
+	}
+}
+
+// storeAndLinkVector stores one memory's vector and links it to its top 3
+// similar memories. Errors are logged and end the work for this memory.
+func (s *memoryService) storeAndLinkVector(mem *model.AuditMemory, vec []float32) {
+	if err := s.repo.StoreEmbedding(mem.ID, vec); err != nil {
+		log.Printf("[memory] store embedding error id=%s: %v", mem.ID, err)
+		return
+	}
+	// Auto-link: find top 3 similar memories
+	similar, err := s.repo.FindSimilarByVector(mem.ID, vec, 3)
+	if err != nil {
+		log.Printf("[memory] find similar error id=%s: %v", mem.ID, err)
+		return
+	}
+	s.linkSimilar(mem, similar)
+}
+
+// linkSimilar stores an auto-embed edge to every similar memory at or above
+// the auto-link threshold.
+func (s *memoryService) linkSimilar(mem *model.AuditMemory, similar []model.AuditMemory) {
+	for _, sim := range similar {
+		if sim.Similarity < autoLinkThreshold {
 			continue
 		}
-		// Auto-link: find top 3 similar memories
-		similar, err := s.repo.FindSimilarByVector(mem.ID, vec, 3)
-		if err != nil {
-			log.Printf("[memory] find similar error id=%s: %v", mem.ID, err)
-			continue
+		edge := &model.MemoryEdge{
+			SourceID:      mem.ID,
+			TargetID:      sim.ID,
+			RelationType:  inferRelationType(mem, &sim),
+			Strength:      sim.Similarity,
+			Bidirectional: true,
+			CreatedBy:     "auto-embed",
 		}
-		for _, sim := range similar {
-			if sim.Similarity < autoLinkThreshold {
-				continue
-			}
-			edge := &model.MemoryEdge{
-				SourceID:      mem.ID,
-				TargetID:      sim.ID,
-				RelationType:  inferRelationType(mem, &sim),
-				Strength:      sim.Similarity,
-				Bidirectional: true,
-				CreatedBy:     "auto-embed",
-			}
-			if err := s.repo.StoreEdge(edge); err != nil {
-				log.Printf("[memory] store edge error: %v", err)
-			}
+		if err := s.repo.StoreEdge(edge); err != nil {
+			log.Printf("[memory] store edge error: %v", err)
 		}
 	}
 }

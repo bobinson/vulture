@@ -243,6 +243,31 @@ func (s *agentProxyService) RunAgentWithContext(ctx context.Context, agentURL st
 	ctx, cancel := context.WithTimeout(ctx, s.auditTimeout)
 	defer cancel()
 
+	payload := buildRunPayload(agentType, runID, sourcePath, config, priorFindings, lineageChecks)
+	s.injectBroker(payload, runID, agentType)
+	req, err := s.newRunRequest(ctx, agentURL, agentType, payload)
+	if err != nil {
+		return err
+	}
+
+	// 0065 §L5: quote the manifest/config-derived agent URL against log injection.
+	log.Printf("[agent-proxy] calling agent=%s url=%s/run", agentType, strconv.Quote(agentURL))
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("agent request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	log.Printf("[agent-proxy] agent=%s status=%d", agentType, resp.StatusCode)
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("agent returned status %d", resp.StatusCode)
+	}
+
+	return s.readSSEStream(ctx, agentType, resp, eventCh)
+}
+
+// buildRunPayload builds the /run request body, before any broker fields.
+func buildRunPayload(agentType, runID, sourcePath string, config json.RawMessage, priorFindings []model.PriorFinding, lineageChecks *model.LineageChecksRequest) map[string]interface{} {
 	payload := map[string]interface{}{
 		"run_id":      runID,
 		"source_path": sourcePath,
@@ -264,35 +289,25 @@ func (s *agentProxyService) RunAgentWithContext(ctx context.Context, agentURL st
 	if lineageChecks != nil && len(lineageChecks.Rows) > 0 {
 		payload["lineage_checks_requested"] = lineageChecks
 	}
-	s.injectBroker(payload, runID, agentType)
+	return payload
+}
+
+// newRunRequest encodes the payload into a POST to the agent's /run, with the
+// agent's run token when it has one.
+func (s *agentProxyService) newRunRequest(ctx context.Context, agentURL, agentType string, payload map[string]interface{}) (*http.Request, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
+		return nil, fmt.Errorf("marshal request: %w", err)
 	}
-
 	req, err := http.NewRequestWithContext(ctx, "POST", agentURL+"/run", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token := s.tokens.For(agentType); token != "" {
 		req.Header.Set(pluginregistry.AgentTokenHeader, token)
 	}
-
-	// 0065 §L5: quote the manifest/config-derived agent URL against log injection.
-	log.Printf("[agent-proxy] calling agent=%s url=%s/run", agentType, strconv.Quote(agentURL))
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("agent request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	log.Printf("[agent-proxy] agent=%s status=%d", agentType, resp.StatusCode)
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("agent returned status %d", resp.StatusCode)
-	}
-
-	return s.readSSEStream(ctx, agentType, resp, eventCh)
+	return req, nil
 }
 
 // injectBroker implements feature 0064 §25.2: when the broker is enabled, mint

@@ -53,6 +53,10 @@ type Options struct {
 	// derived token (RunTokens.ForPlugin), never the shared agent token. The
 	// zero value gives none, so no token flag is emitted.
 	RunTokens pluginregistry.RunTokens
+	// Owner is this install's owner id (OwnerFor). Every container the
+	// supervisor starts carries it as a label, and the supervisor stops or
+	// removes only running containers that carry it. "" labels nothing.
+	Owner string
 }
 
 // HostNetworkIsVM reports whether docker's "host" network on a backend
@@ -85,6 +89,7 @@ func BuildDockerRunArgv(plug pluginregistry.Plugin, opts Options) ([]string, err
 	}
 	alias := pluginregistry.SanitiseDNSName(plug.Name())
 	argv := []string{"run", "-d", "--name", "vulture-agent-" + alias}
+	argv = append(argv, buildOwnerArgs(opts)...)
 	if opts.LocalMode {
 		// Native launcher: the source is bind-mounted from the host user's
 		// tree, often under a 0750 home dir the image's default `nobody`
@@ -333,31 +338,61 @@ func buildEnvArgs(plug pluginregistry.Plugin, opts Options) ([]string, error) {
 	if r.Network == "host" && !bridgedHostNetwork(plug, opts) {
 		out = append(out, "-e", "VULTURE_BIND_HOST=127.0.0.1")
 	}
-	for _, name := range required {
-		if pluginregistry.IsBackendSecret(name) {
-			return nil, fmt.Errorf("plugin %s: env %s is a protected backend secret and cannot be forwarded", plug.Name(), name)
+	out, err := appendRequiredEnv(plug, required, out)
+	if err != nil {
+		return nil, err
+	}
+	return appendOptionalEnv(plug, optional, out), nil
+}
+
+// appendRequiredEnv adds `-e NAME` for each required env var. It stops at
+// the first name that is a protected backend secret or is not set on the
+// host.
+func appendRequiredEnv(plug pluginregistry.Plugin, names, out []string) ([]string, error) {
+	for _, name := range names {
+		if err := checkRequiredEnv(plug, name); err != nil {
+			return nil, err
 		}
-		if _, ok := os.LookupEnv(name); !ok {
-			return nil, fmt.Errorf("plugin %s: required env %s not set", plug.Name(), name)
-		}
-		if pluginregistry.LooksLikeSecret(name) {
-			log.Printf("WARN plugin %s: forwarding credential-shaped env %s", plug.Name(), name)
-		}
+		warnIfCredential(plug, name)
 		out = append(out, "-e", name)
 	}
-	for _, name := range optional {
+	return out, nil
+}
+
+// checkRequiredEnv refuses a required env var that is a protected backend
+// secret or is missing from the host env.
+func checkRequiredEnv(plug pluginregistry.Plugin, name string) error {
+	if pluginregistry.IsBackendSecret(name) {
+		return fmt.Errorf("plugin %s: env %s is a protected backend secret and cannot be forwarded", plug.Name(), name)
+	}
+	if _, ok := os.LookupEnv(name); !ok {
+		return fmt.Errorf("plugin %s: required env %s not set", plug.Name(), name)
+	}
+	return nil
+}
+
+// appendOptionalEnv adds `-e NAME` for each optional env var that is set on
+// the host. A protected backend secret is skipped with a warning.
+func appendOptionalEnv(plug pluginregistry.Plugin, names, out []string) []string {
+	for _, name := range names {
 		if pluginregistry.IsBackendSecret(name) {
 			log.Printf("WARN plugin %s: refusing to forward protected backend secret %s", plug.Name(), name)
 			continue
 		}
 		if _, ok := os.LookupEnv(name); ok {
-			if pluginregistry.LooksLikeSecret(name) {
-				log.Printf("WARN plugin %s: forwarding credential-shaped env %s", plug.Name(), name)
-			}
+			warnIfCredential(plug, name)
 			out = append(out, "-e", name)
 		}
 	}
-	return out, nil
+	return out
+}
+
+// warnIfCredential logs a warning when a forwarded env var name looks like
+// a credential.
+func warnIfCredential(plug pluginregistry.Plugin, name string) {
+	if pluginregistry.LooksLikeSecret(name) {
+		log.Printf("WARN plugin %s: forwarding credential-shaped env %s", plug.Name(), name)
+	}
 }
 
 // toStringSlice coerces an `interface{}`-typed TOML list to []string.

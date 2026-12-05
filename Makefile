@@ -1,6 +1,6 @@
 .PHONY: build build-backend build-agents build-agents-dev build-frontend \
        test test-backend test-race test-agents test-frontend test-mcp \
-       e2e coverage complexity lint \
+       e2e coverage complexity complexity-update lint \
        docker-up docker-down \
        gen-env config-check \
        verify verify-proofs verify-simulate verify-all \
@@ -184,10 +184,17 @@ install-matrix-0110:
 	bash -c 'tb=$$(ls dist/vulture-$(MATRIX_0110_VERSION)-linux-*.tar.gz | head -1); \
 	         scripts/tests/docker/cbom-check-matrix.sh "$$tb"'
 
-# Complexity verification (< 10)
-complexity:
-	@cd backend && RESULT=$$(gocyclo -over 9 .); if [ -n "$$RESULT" ]; then echo "$$RESULT"; echo "FAIL: functions exceed cyclomatic complexity 10"; exit 1; fi; echo "Go complexity OK"
-	cd agents && radon cc . -a -nc && echo "Python complexity OK"
+# Complexity ratchet: product functions (Go in backend/ and cli/, Python in
+# agents/; tests left out) must be below 5. The functions already at 5+ when
+# the rule began are listed in scripts/complexity_baseline.txt; the gate fails
+# on any other, on a listed one that grew, and on a listed one now fixed (run
+# complexity-update to drop it). Needs gocyclo v0.6.0 on PATH (or ~/go/bin)
+# and the agents' dev venv for radon.
+complexity: build-agents-dev
+	agents/.venv-dev/bin/python scripts/complexity_gate.py
+
+complexity-update: build-agents-dev
+	agents/.venv-dev/bin/python scripts/complexity_gate.py --update
 
 # Lint
 lint: build-tools

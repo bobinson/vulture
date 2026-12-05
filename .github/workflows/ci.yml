@@ -175,12 +175,6 @@ jobs:
           cd backend
           COVERAGE=$(go tool cover -func=coverage.out | grep total | awk '{print $3}')
           echo "Backend coverage: ${COVERAGE} — target is high; monitored, not gated (see CONTRIBUTING.md)"
-      - name: Complexity report (target < 10; informational, not gated)
-        run: |
-          go install github.com/fzipp/gocyclo/cmd/gocyclo@latest
-          echo "Functions over cyclomatic complexity 9 (target < 10; monitored, not gated):"
-          (cd backend && gocyclo -over 9 .) || true
-          echo "--- top 10 ---"; (cd backend && gocyclo -top 10 .) || true
 
   # ── Python Agents ───────────────────────────────────────────
 
@@ -232,10 +226,32 @@ jobs:
             .venv-dev/bin/python -m pytest "$pkg/tests/" -v || exit 1
             echo "::endgroup::"
           done
-      - name: Complexity report (target < C; informational, not gated)
-        run: |
-          echo "Functions at complexity grade C or worse (target < C; monitored, not gated):"
-          (cd agents && .venv-dev/bin/python -m radon cc . -nc --exclude=".venv/*,.venv-dev/*") || true
+
+  # Complexity ratchet (enforced): product functions in backend/, cli/ and
+  # agents/ (tests left out) must be below 5. Functions already at 5+ when the
+  # rule began are listed in scripts/complexity_baseline.txt; any other at 5+,
+  # a listed one that grew, or a listed one now fixed but still listed fails
+  # this job. gocyclo is pinned: another version may count differently.
+  complexity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            backend/go.sum
+            cli/go.sum
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      - name: Install gocyclo
+        run: go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
+      - name: Test the gate
+        run: make build-agents-dev && agents/.venv-dev/bin/python -m pytest scripts/tests/test_complexity_gate.py -q
+      - name: Complexity gate (product code below 5)
+        run: make complexity
 
   test-mcp:
     # The MCP server (mcp/) has its own dependency set (the mcp SDK 1.x, respx):

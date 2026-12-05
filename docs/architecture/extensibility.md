@@ -284,4 +284,4 @@ New agents must include:
 1. **E2E tests** (`tests/e2e/`): Test the full `/run` endpoint with sample source code
 2. **Unit tests** (`tests/unit/`): Test each skill function independently
 3. **Comprehensive coverage**: cover every meaningful code path (high coverage is the target)
-4. **Low complexity**: keep functions under cyclomatic complexity ~10 where practical
+4. **Low complexity**: every function below cyclomatic complexity 5 (`make complexity` enforces it)

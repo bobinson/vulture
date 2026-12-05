@@ -68,14 +68,8 @@ func New(cfg *config.Config) (*Server, error) {
 // registry. Used by tests to inject a deterministic registry and to
 // avoid sharing global state across t.Run iterations.
 func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, error) {
-	// 0036 Phase 3 (M9) — JWT secret must be set AND long enough.
-	if err := validateJWTSecret(cfg.JWTSecret, cfg.LocalMode); err != nil {
+	if err := validateStartConfig(cfg); err != nil {
 		return nil, err
-	}
-
-	// 0065 F2: honor X-Forwarded-For only from configured trusted proxies.
-	if err := ConfigureTrustedProxies(cfg.TrustedProxies); err != nil {
-		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
 
 	repo, pgDB, sqliteDB, err := openRepo(cfg)
@@ -91,39 +85,12 @@ func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, 
 		return nil, err
 	}
 
-	// Feature 0064 §25.2/§29: assemble the LLM broker when enabled, on whichever
-	// store the deployment uses — Postgres (Mode B, multi-replica) OR SQLite
-	// (Mode A / native Mode E). Off → an inert Disabled() broker, so callers need
-	// no nil checks and Mode A default (broker off) is completely unchanged.
-	broker := brokerserve.Disabled()
-	if cfg.Broker.Enabled {
-		var brokerDB *sql.DB
-		var brokerDialect dialect.Kind
-		switch {
-		case pgDB != nil:
-			brokerDB, brokerDialect = pgDB, dialect.Postgres
-		case sqliteDB != nil:
-			brokerDB, brokerDialect = sqliteDB, dialect.SQLite
-		}
-		if brokerDB != nil {
-			b, berr := brokerserve.Build(cfg.Broker, cfg.LLMModel, brokerDB, brokerDialect)
-			if berr != nil {
-				return nil, fmt.Errorf("build llm broker: %w", berr)
-			}
-			broker = b
-		}
+	broker, err := buildBroker(cfg, pgDB, sqliteDB)
+	if err != nil {
+		return nil, err
 	}
 
-	// The staging root is a plugin bind-mount source. Create it as the
-	// backend user BEFORE the supervisor starts containers, or Docker creates
-	// it as root and a non-root backend can never stage into it. Local mode
-	// only: the only mode that stages into the root (see the sweep below).
-	auditsDir := staging.AuditsDirFromEnv()
-	if cfg.LocalMode {
-		if err := staging.EnsureRoot(auditsDir); err != nil {
-			log.Printf("[staging] %v", err)
-		}
-	}
+	auditsDir := prepareStagingRoot(cfg.LocalMode)
 
 	// Feature 0102: the /run credentials, built once and shared by the agent
 	// proxy and the plugin supervisor. In-tree agents get the shared token;
@@ -131,56 +98,8 @@ func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, 
 	// without one, by a per-process random key, so a supervised plugin always
 	// enforces. The registry decides what is in-tree; reg may be nil.
 	runTokens := pluginregistry.NewRunTokens(cfg.AgentToken, reg)
-
-	var supervisor *pluginsupervisor.Supervisor
-	if reg != nil {
-		all := reg.All()
-		enabled := reg.Enabled()
-		log.Printf("plugin registry: %d plugins (%d enabled)", len(all), len(enabled))
-
-		// Feature 0052: wire the runtime supervisor for container
-		// plugins. Disabled via VULTURE_DISABLE_SUPERVISOR=true so
-		// operators on docker-less hosts (mode E native install)
-		// can run the in-tree agents without docker.
-		if os.Getenv("VULTURE_DISABLE_SUPERVISOR") != "true" {
-			supervisor = pluginsupervisor.New(reg, pluginsupervisor.Options{
-				Network: envOrDefault("VULTURE_SUPERVISOR_NETWORK", "vulture"),
-				// Single source of truth shared with the stream dispatch
-				// staging, so the mount source and the staging destination
-				// can never drift (feature 0058 R11).
-				AuditsDir: auditsDir,
-				LocalMode: cfg.LocalMode,
-				// On macOS docker's host network is its VM's, so a
-				// host-network plugin is bridged and published on loopback.
-				HostNetworkIsVM: pluginsupervisor.HostNetworkIsVM(runtime.GOOS),
-				RunTokens:       runTokens,
-			})
-			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-			defer cancel()
-			if acts, err := supervisor.Reconcile(ctx); err != nil {
-				log.Printf("[supervisor] initial reconcile error (continuing in degraded mode): %v", err)
-			} else if len(acts) > 0 {
-				log.Printf("[supervisor] reconcile complete: %d actions", len(acts))
-			}
-		}
-	}
-
-	// Feature 0058 P0d: startup sweep of crash-orphaned staged source
-	// trees. Local mode only — the only mode that stages into the
-	// staging root (compose agents read the shared source-cache volume).
-	// No audits are active at boot, so every entry is an orphan.
-	// Best-effort: a sweep failure never blocks startup.
-	if cfg.LocalMode {
-		// Backgrounded: RemoveAll over many crash-orphaned trees can take
-		// minutes on slow disks and must never delay serving (simplify
-		// review E6). New audits use fresh audit-id dirs, so the sweep
-		// cannot race them.
-		go func() {
-			if err := staging.Sweep(auditsDir, func(string) bool { return false }); err != nil {
-				log.Printf("[staging] startup sweep error (continuing): %v", err)
-			}
-		}()
-	}
+	supervisor := startSupervisor(cfg, reg, auditsDir, runTokens)
+	sweepStagingRoot(cfg.LocalMode, auditsDir)
 
 	// 0102: local ingest follows the server's local-path policy, the same
 	// value browse and dispatch use; a key-based git clone keeps its SSH
@@ -191,24 +110,187 @@ func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, 
 	})
 	auditSvc := service.NewAuditService(repo)
 	proxyService := service.NewAgentProxyServiceWithTokens(broker, runTokens)
-	// Feature 0049: stream service consults the plugin registry via
-	// stagerouter for capability-based dispatch. When the registry
-	// built successfully, the router is wired and used for every
-	// audit. The VULTURE_STAGE_ROUTER feature flag was removed once
-	// the router shipped cleanly through 0050-0053. The nil-router
-	// fallback in NewStreamService remains for degraded-mode startup.
-	var streamSvc service.StreamService
-	if reg != nil {
-		// Feature 0050: stream service consults the CWE normalisation
-		// layer when matching prove-stage capabilities. The legacy
-		// constructors set a passthrough layer, so existing 0049
-		// behaviour is preserved for non-prove stages.
-		router := stagerouter.NewWithLayer(reg, cfg.Agents, cwe.New(reg))
-		streamSvc = service.NewStreamServiceWithRouter(proxyService, router)
-	} else {
-		streamSvc = service.NewStreamService(proxyService)
-	}
+	streamSvc := newStreamService(cfg, reg, proxyService)
 
+	h := buildHandlers(cfg, reg, broker, sourceSvc, auditSvc, streamSvc)
+	mux := http.NewServeMux()
+	mux.Handle("/health", h.health)
+	registerAllRoutes(mux, cfg, reg, pgDB, sqliteDB, auditSvc, h)
+
+	edge, err := buildEdge(cfg, mux)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		mux:        edge,
+		plugins:    reg,
+		supervisor: supervisor,
+		broker:     broker,
+	}, nil
+}
+
+// validateStartConfig runs the checks that need no database: the JWT
+// secret and the trusted-proxy list.
+func validateStartConfig(cfg *config.Config) error {
+	// 0036 Phase 3 (M9) — JWT secret must be set AND long enough.
+	if err := validateJWTSecret(cfg.JWTSecret, cfg.LocalMode); err != nil {
+		return err
+	}
+	// 0065 F2: honor X-Forwarded-For only from configured trusted proxies.
+	if err := ConfigureTrustedProxies(cfg.TrustedProxies); err != nil {
+		return fmt.Errorf("configure trusted proxies: %w", err)
+	}
+	return nil
+}
+
+// buildBroker assembles the LLM broker (feature 0064 §25.2/§29) when it is
+// enabled, on whichever store the deployment uses — Postgres (Mode B,
+// multi-replica) OR SQLite (Mode A / native Mode E). Off, or no store, gives
+// an inert Disabled() broker, so callers need no nil checks and Mode A
+// default (broker off) is completely unchanged.
+func buildBroker(cfg *config.Config, pgDB, sqliteDB *sql.DB) (*brokerserve.Broker, error) {
+	if !cfg.Broker.Enabled {
+		return brokerserve.Disabled(), nil
+	}
+	brokerDB, brokerDialect := brokerStore(pgDB, sqliteDB)
+	if brokerDB == nil {
+		return brokerserve.Disabled(), nil
+	}
+	b, err := brokerserve.Build(cfg.Broker, cfg.LLMModel, brokerDB, brokerDialect)
+	if err != nil {
+		return nil, fmt.Errorf("build llm broker: %w", err)
+	}
+	return b, nil
+}
+
+// brokerStore picks the broker's database: Postgres first, then SQLite.
+// It returns a nil database when there is neither.
+func brokerStore(pgDB, sqliteDB *sql.DB) (*sql.DB, dialect.Kind) {
+	if pgDB != nil {
+		return pgDB, dialect.Postgres
+	}
+	if sqliteDB != nil {
+		return sqliteDB, dialect.SQLite
+	}
+	var none dialect.Kind
+	return nil, none
+}
+
+// prepareStagingRoot returns the staging root. The staging root is a plugin
+// bind-mount source. Create it as the backend user BEFORE the supervisor
+// starts containers, or Docker creates it as root and a non-root backend can
+// never stage into it. Local mode only: the only mode that stages into the
+// root (see sweepStagingRoot).
+func prepareStagingRoot(localMode bool) string {
+	auditsDir := staging.AuditsDirFromEnv()
+	if localMode {
+		if err := staging.EnsureRoot(auditsDir); err != nil {
+			log.Printf("[staging] %v", err)
+		}
+	}
+	return auditsDir
+}
+
+// startSupervisor logs the registry size and starts the runtime supervisor
+// for container plugins (feature 0052). It returns nil when there is no
+// registry, or when VULTURE_DISABLE_SUPERVISOR=true so operators on
+// docker-less hosts (mode E native install) can run the in-tree agents
+// without docker.
+func startSupervisor(cfg *config.Config, reg pluginregistry.Registry, auditsDir string, runTokens pluginregistry.RunTokens) *pluginsupervisor.Supervisor {
+	if reg == nil {
+		return nil
+	}
+	all := reg.All()
+	enabled := reg.Enabled()
+	log.Printf("plugin registry: %d plugins (%d enabled)", len(all), len(enabled))
+	if os.Getenv("VULTURE_DISABLE_SUPERVISOR") == "true" {
+		return nil
+	}
+	supervisor := pluginsupervisor.New(reg, pluginsupervisor.Options{
+		Network: envOrDefault("VULTURE_SUPERVISOR_NETWORK", "vulture"),
+		// Single source of truth shared with the stream dispatch
+		// staging, so the mount source and the staging destination
+		// can never drift (feature 0058 R11).
+		AuditsDir: auditsDir,
+		LocalMode: cfg.LocalMode,
+		// On macOS docker's host network is its VM's, so a
+		// host-network plugin is bridged and published on loopback.
+		HostNetworkIsVM: pluginsupervisor.HostNetworkIsVM(runtime.GOOS),
+		RunTokens:       runTokens,
+		// Two installs share one docker daemon: the supervisor acts only on
+		// containers labelled with this install's owner id.
+		Owner: pluginsupervisor.OwnerFor(cfg.DBDSN, cfg.DBPath),
+	})
+	reconcileSupervisor(supervisor)
+	return supervisor
+}
+
+// reconcileSupervisor runs the first reconcile, bounded to 120 seconds.
+// An error only degrades the supervisor; start goes on.
+func reconcileSupervisor(supervisor *pluginsupervisor.Supervisor) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if acts, err := supervisor.Reconcile(ctx); err != nil {
+		log.Printf("[supervisor] initial reconcile error (continuing in degraded mode): %v", err)
+	} else if len(acts) > 0 {
+		log.Printf("[supervisor] reconcile complete: %d actions", len(acts))
+	}
+}
+
+// sweepStagingRoot is the feature 0058 P0d startup sweep of crash-orphaned
+// staged source trees. Local mode only — the only mode that stages into the
+// staging root (compose agents read the shared source-cache volume). No
+// audits are active at boot, so every entry is an orphan. Best-effort: a
+// sweep failure never blocks startup.
+func sweepStagingRoot(localMode bool, auditsDir string) {
+	if !localMode {
+		return
+	}
+	// Backgrounded: RemoveAll over many crash-orphaned trees can take
+	// minutes on slow disks and must never delay serving (simplify
+	// review E6). New audits use fresh audit-id dirs, so the sweep
+	// cannot race them.
+	go func() {
+		if err := staging.Sweep(auditsDir, func(string) bool { return false }); err != nil {
+			log.Printf("[staging] startup sweep error (continuing): %v", err)
+		}
+	}()
+}
+
+// newStreamService builds the stream service. Feature 0049: it consults the
+// plugin registry via stagerouter for capability-based dispatch. When the
+// registry built successfully, the router is wired and used for every
+// audit. The VULTURE_STAGE_ROUTER feature flag was removed once the router
+// shipped cleanly through 0050-0053. The nil-router fallback in
+// NewStreamService remains for degraded-mode startup.
+func newStreamService(cfg *config.Config, reg pluginregistry.Registry, proxy service.AgentProxyService) service.StreamService {
+	if reg == nil {
+		return service.NewStreamService(proxy)
+	}
+	// Feature 0050: stream service consults the CWE normalisation
+	// layer when matching prove-stage capabilities. The legacy
+	// constructors set a passthrough layer, so existing 0049
+	// behaviour is preserved for non-prove stages.
+	router := stagerouter.NewWithLayer(reg, cfg.Agents, cwe.New(reg))
+	return service.NewStreamServiceWithRouter(proxy, router)
+}
+
+// serverHandlers holds the HTTP handlers NewWithRegistry wires into the mux.
+type serverHandlers struct {
+	health    *handler.HealthHandler
+	source    *handler.SourceHandler
+	audit     *handler.AuditHandler
+	stream    *handler.StreamHandler
+	agent     *handler.AgentHandler
+	llmHealth *handler.LLMHealthHandler
+	fs        *handler.FilesystemHandler
+}
+
+// buildHandlers makes the HTTP handlers and wires them to each other.
+func buildHandlers(
+	cfg *config.Config, reg pluginregistry.Registry, broker *brokerserve.Broker,
+	sourceSvc service.SourceService, auditSvc service.AuditService, streamSvc service.StreamService,
+) serverHandlers {
 	healthH := handler.NewHealthHandler()
 	sourceH := handler.NewSourceHandler(sourceSvc)
 	auditH := handler.NewAuditHandler(auditSvc)
@@ -241,22 +323,30 @@ func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, 
 	// named once here, by its setting; each request still fails closed on it.
 	// The check is bounded, so a root on a hung mount cannot hold up start.
 	logSourceRootFault(cfg.LocalSources().CheckRoot, sourceRootProbeTimeout)
+	return serverHandlers{
+		health: healthH, source: sourceH, audit: auditH, stream: streamH,
+		agent: agentH, llmHealth: llmHealthH, fs: fsH,
+	}
+}
 
-	mux := http.NewServeMux()
-	mux.Handle("/health", healthH)
-
+// registerAllRoutes registers every API route on mux, then the embedded SPA
+// in install mode.
+func registerAllRoutes(
+	mux *http.ServeMux, cfg *config.Config, reg pluginregistry.Registry,
+	pgDB, sqliteDB *sql.DB, auditSvc service.AuditService, h serverHandlers,
+) {
 	// Build route handler functions
-	auditsHandler := auditsRouter(auditH)
-	auditDetailHandler := auditDetailRouter(auditH, streamH)
+	auditsHandler := auditsRouter(h.audit)
+	auditDetailHandler := auditDetailRouter(h.audit, h.stream)
 
 	readOnly := cfg.ReadOnly
-	authMW := registerAPIRoutes(mux, pgDB, sqliteDB, cfg, sourceH, auditH, auditsHandler, auditDetailHandler, agentH, llmHealthH, fsH, streamH, readOnly)
-	registerWebhookService(pgDB, sqliteDB, streamH)
-	registerMemoryRoutes(mux, pgDB, sqliteDB, streamH, authMW, readOnly)
-	registerLineageRoutes(mux, pgDB, sqliteDB, streamH, auditH, authMW, readOnly)
-	registerProveRoutes(mux, pgDB, sqliteDB, streamH, auditH, authMW, readOnly)
-	registerDiscoverRoutes(mux, pgDB, sqliteDB, streamH, authMW, readOnly)
-	registerPipelineRoutes(mux, pgDB, sqliteDB, auditSvc, streamH.DiscoverService(), streamH, reg, authMW, readOnly)
+	authMW := registerAPIRoutes(mux, pgDB, sqliteDB, cfg, h.source, h.audit, auditsHandler, auditDetailHandler, h.agent, h.llmHealth, h.fs, h.stream, readOnly)
+	registerWebhookService(pgDB, sqliteDB, h.stream)
+	registerMemoryRoutes(mux, pgDB, sqliteDB, h.stream, authMW, readOnly)
+	registerLineageRoutes(mux, pgDB, sqliteDB, h.stream, h.audit, authMW, readOnly)
+	registerProveRoutes(mux, pgDB, sqliteDB, h.stream, h.audit, authMW, readOnly)
+	registerDiscoverRoutes(mux, pgDB, sqliteDB, h.stream, authMW, readOnly)
+	registerPipelineRoutes(mux, pgDB, sqliteDB, auditSvc, h.stream.DiscoverService(), h.stream, reg, authMW, readOnly)
 
 	// Install-mode-only: register the embedded SPA last so any
 	// unrecognized GET falls through to the static handler with the
@@ -265,7 +355,11 @@ func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, 
 	if localdev.DetectMode() == localdev.ModeInstall {
 		registerStaticHandler(mux)
 	}
+}
 
+// buildEdge runs the last start checks and wraps mux in the outer
+// middleware: CORS, the local-only guard, request ids and request logs.
+func buildEdge(cfg *config.Config, mux *http.ServeMux) (http.Handler, error) {
 	// 0036 Phase 3 (H9): refuse to start in LocalMode unless we're
 	// binding to a loopback interface. Wiring lives here so it covers
 	// every entry point that calls server.New (CLI, daemon, tests).
@@ -289,12 +383,7 @@ func NewWithRegistry(cfg *config.Config, reg pluginregistry.Registry) (*Server, 
 		// Passwordless local mode serves this machine only — see locality.go.
 		edge = localOnly(edge)
 	}
-	return &Server{
-		mux:        addRequestLogging(addRequestID(edge)),
-		plugins:    reg,
-		supervisor: supervisor,
-		broker:     broker,
-	}, nil
+	return addRequestLogging(addRequestID(edge)), nil
 }
 
 // envOrDefault returns the value of `key` from the environment, or
@@ -335,72 +424,77 @@ func auditDetailRouter(auditH *handler.AuditHandler, streamH *handler.StreamHand
 	// 0074 item 1b: masked-value verification re-reads source files, so it is
 	// rate-limited per principal on top of the route's auth.
 	maskedValuesH := RateLimitByKey(30, handler.MaskedValuesRateKey, auditH.MaskedValues)
+	routes := auditDetailRoutes(auditH, streamH, maskedValuesH)
 	return func(w http.ResponseWriter, r *http.Request) {
-		if handler.IsMaskedValuesPath(r.URL.Path) && r.Method == http.MethodGet {
-			maskedValuesH(w, r)
-			return
-		}
-		if isStreamTokenPath(r.URL.Path) {
-			streamH.CreateStreamToken(w, r)
-			return
-		}
-		if isStreamPath(r.URL.Path) {
-			streamH.ServeHTTP(w, r)
-			return
-		}
-		if isLineagePath(r.URL.Path) && r.Method == http.MethodGet {
-			if lh := streamH.LineageHandler(); lh != nil {
-				lh.GetByAudit(w, r)
+		for _, rt := range routes {
+			if rt.match(r) {
+				rt.serve(w, r)
 				return
 			}
-			writeNotFound(w)
-			return
 		}
-		if isProveResultsPath(r.URL.Path) && r.Method == http.MethodGet {
-			if ph := streamH.ProveHandler(); ph != nil {
-				ph.GetResults(w, r)
-				return
-			}
-			writeNotFound(w)
-			return
-		}
-		if isProveSummaryPath(r.URL.Path) && r.Method == http.MethodGet {
-			if ph := streamH.ProveHandler(); ph != nil {
-				ph.GetSummary(w, r)
-				return
-			}
-			writeNotFound(w)
-			return
-		}
-		if isDiscoverResultPath(r.URL.Path) && r.Method == http.MethodGet {
-			if dh := streamH.DiscoverHandler(); dh != nil {
-				dh.GetByAudit(w, r)
-				return
-			}
-			writeNotFound(w)
-			return
-		}
+		writeNotFound(w)
+	}
+}
+
+// detailRoute is one sub-route of /api/audits/{id}/...: the first route
+// whose match is true serves the request.
+type detailRoute struct {
+	match func(*http.Request) bool
+	serve http.HandlerFunc
+}
+
+// auditDetailRoutes lists the sub-routes in the order they are tried. The
+// order matters: a path that two checks match goes to the first one.
+func auditDetailRoutes(auditH *handler.AuditHandler, streamH *handler.StreamHandler, maskedValuesH http.HandlerFunc) []detailRoute {
+	return []detailRoute{
+		{getOn(handler.IsMaskedValuesPath), maskedValuesH},
+		{anyMethodOn(isStreamTokenPath), streamH.CreateStreamToken},
+		{anyMethodOn(isStreamPath), streamH.ServeHTTP},
+		{getOn(isLineagePath), whenSet(streamH.LineageHandler, (*handler.LineageHandler).GetByAudit)},
+		{getOn(isProveResultsPath), whenSet(streamH.ProveHandler, (*handler.ProveHandler).GetResults)},
+		{getOn(isProveSummaryPath), whenSet(streamH.ProveHandler, (*handler.ProveHandler).GetSummary)},
+		{getOn(isDiscoverResultPath), whenSet(streamH.DiscoverHandler, (*handler.DiscoverHandler).GetByAudit)},
 		// Feature 0080. Routed HERE, not registered as its own mux pattern,
 		// because /api/audits/ is registered from two mutually exclusive
 		// branches (registerAuthRoutes vs the local-mode fallback) and both
 		// install this same handler value -- so one edit covers both and cannot
 		// 404 in one mode. The method check lives inside CancelRun.
-		if isCancelPath(r.URL.Path) {
-			streamH.CancelRun(w, r)
-			return
-		}
-		if isComparisonPath(r.URL.Path) && r.Method == http.MethodGet {
-			auditH.Compare(w, r)
-			return
-		}
+		{anyMethodOn(isCancelPath), streamH.CancelRun},
+		{getOn(isComparisonPath), auditH.Compare},
 		// Feature 0110: the stored CBOM document, here for the same reason as
 		// cancel above (both auth branches, read-only mode included).
-		if isCbomPath(r.URL.Path) && r.Method == http.MethodGet {
-			auditH.GetCBOM(w, r)
-			return
-		}
-		if r.Method == http.MethodGet {
-			auditH.Get(w, r)
+		{isCbomGet, auditH.GetCBOM},
+		{getOn(anyPath), auditH.Get},
+	}
+}
+
+// anyMethodOn matches a request whose path passes isPath, whatever its method.
+func anyMethodOn(isPath func(string) bool) func(*http.Request) bool {
+	return func(r *http.Request) bool { return isPath(r.URL.Path) }
+}
+
+// getOn matches a GET request whose path passes isPath.
+func getOn(isPath func(string) bool) func(*http.Request) bool {
+	return func(r *http.Request) bool { return isPath(r.URL.Path) && r.Method == http.MethodGet }
+}
+
+// isCbomGet matches GET /api/audits/{id}/cbom. It is spelled out, not built
+// with getOn, because cbom_route_0110_test.go looks for the text
+// isCbomPath(r.URL.Path) in this file.
+func isCbomGet(r *http.Request) bool {
+	return isCbomPath(r.URL.Path) && r.Method == http.MethodGet
+}
+
+// anyPath accepts every path.
+func anyPath(string) bool { return true }
+
+// whenSet serves with the handler get returns, looked up on each request
+// because it may be set after the router is built. When it is nil the
+// request gets a 404.
+func whenSet[H any](get func() *H, serve func(*H, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h := get(); h != nil {
+			serve(h, w, r)
 			return
 		}
 		writeNotFound(w)
@@ -637,12 +731,7 @@ func registerAuthRoutes(
 	streamH.SetStreamTokenStore(streamTokenStore)
 
 	if cfg.LocalMode {
-		authH.SetLocalMode(true)
-		authMW.SetLocalMode(true)
-		// 0036 Phase 3 (H7): defence-in-depth Host check on the
-		// passwordless /api/auth/local-session endpoint.
-		handler.SetLoopbackHostCheck(isLoopbackHost)
-		log.Println("Local mode enabled — auth bypass active")
+		enableLocalModeAuth(authH, authMW)
 	}
 
 	// Feature 0031: API keys for machine-to-machine auth (gated by env flag)
@@ -650,19 +739,7 @@ func registerAuthRoutes(
 		registerAPIKeyRoutes(mux, pgDB, sqliteDB, authMW, readOnly)
 	}
 
-	// 0065 §H7/§M1/§R7: open self-registration is on by default only in
-	// local mode; in Mode B it is closed unless explicitly enabled. When
-	// closed, the endpoint returns a JSON 403 (the server package has no
-	// access to handler.writeError, so it writes the body directly).
-	if cfg.AllowOpenRegistration {
-		mux.HandleFunc("/api/auth/register", RateLimit(5, time.Minute, authH.Register))
-	} else {
-		mux.HandleFunc("/api/auth/register", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"open registration disabled; contact an administrator"}`))
-		})
-	}
+	mux.HandleFunc("/api/auth/register", registerHandler(cfg.AllowOpenRegistration, authH))
 	// 0065 §H7: admin-gated user provisioning so default-off Mode B can
 	// still add users. Reuses Register hashing but never self-authenticates
 	// the created user. 0102: a Bearer credential only, never the session
@@ -680,12 +757,7 @@ func registerAuthRoutes(
 	mux.HandleFunc("/api/stats", authMW.Require(auditH.Stats))
 
 	// Per-principal rate limiting on audit creation (Feature 0031 Task 9).
-	apiKeyRPM := 60
-	if v := os.Getenv("VULTURE_APIKEY_RPM"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			apiKeyRPM = n
-		}
-	}
+	apiKeyRPM := apiKeyRPMFromEnv()
 	// 0065 §H1: method-gated RequireWrite lets viewers GET/list while POST
 	// (create) requires member/admin. Sits inside Require, outside ReadOnlyGuard.
 	mux.HandleFunc("/api/audits", authMW.Require(RateLimitByKey(apiKeyRPM, handler.PrincipalRateKey, handler.RequireWrite(ReadOnlyGuard(readOnly, auditsH)))))
@@ -697,28 +769,75 @@ func registerAuthRoutes(
 	// consumer. The handler itself refuses when local paths are disabled.
 	mux.HandleFunc("/api/filesystem/browse", authMW.Require(handler.RequireHumanWriter(ReadOnlyGuard(readOnly, fsH.Browse))))
 
-	// Feature 0045: finding label endpoint (writes audit_memories.user_label).
-	// SH2 rate-limit: 60 POST/min/user via RateLimitByKey.
-	var rawDB *sql.DB
-	dialect := "sqlite"
-	if pgDB != nil {
-		rawDB = pgDB
-		dialect = "postgres"
-	} else if sqliteDB != nil {
-		rawDB = sqliteDB
-	}
-	if rawDB != nil {
-		labelH := handler.NewFindingLabelHandler(rawDB, dialect)
-		mux.HandleFunc("/api/findings/", authMW.Require(
-			RateLimitByKey(60, handler.PrincipalRateKey, handler.RequireWrite(ReadOnlyGuard(readOnly, labelH.Handle)))))
-
-		// L4 memory_prior lookup — runs in the stream handler's drain
-		// path; nil-safe when DB not configured.
-		handler.SetMemoryLookup(service.NewMemoryPriorLookup(rawDB, dialect))
-	}
+	registerFindingLabelRoutes(mux, pgDB, sqliteDB, authMW, readOnly)
 
 	log.Println("Auth endpoints enabled")
 	return authMW.Require
+}
+
+// enableLocalModeAuth turns on the passwordless local-mode auth bypass.
+func enableLocalModeAuth(authH *handler.AuthHandler, authMW *handler.AuthMiddleware) {
+	authH.SetLocalMode(true)
+	authMW.SetLocalMode(true)
+	// 0036 Phase 3 (H7): defence-in-depth Host check on the
+	// passwordless /api/auth/local-session endpoint.
+	handler.SetLoopbackHostCheck(isLoopbackHost)
+	log.Println("Local mode enabled — auth bypass active")
+}
+
+// registerHandler is the /api/auth/register handler. 0065 §H7/§M1/§R7: open
+// self-registration is on by default only in local mode; in Mode B it is
+// closed unless explicitly enabled. When closed, the endpoint returns a JSON
+// 403 (the server package has no access to handler.writeError, so it writes
+// the body directly).
+func registerHandler(open bool, authH *handler.AuthHandler) http.HandlerFunc {
+	if open {
+		return RateLimit(5, time.Minute, authH.Register)
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"open registration disabled; contact an administrator"}`))
+	}
+}
+
+// apiKeyRPMFromEnv reads VULTURE_APIKEY_RPM, the per-principal audit-create
+// rate per minute. A missing, non-number or non-positive value gives 60.
+func apiKeyRPMFromEnv() int {
+	apiKeyRPM := 60
+	if v := os.Getenv("VULTURE_APIKEY_RPM"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			apiKeyRPM = n
+		}
+	}
+	return apiKeyRPM
+}
+
+// registerFindingLabelRoutes wires the routes that need the raw database:
+// feature 0045's finding label endpoint (writes audit_memories.user_label;
+// SH2 rate-limit: 60 POST/min/user via RateLimitByKey) and the L4
+// memory_prior lookup. Without a database it does nothing.
+func registerFindingLabelRoutes(mux *http.ServeMux, pgDB *sql.DB, sqliteDB *sql.DB, authMW *handler.AuthMiddleware, readOnly bool) {
+	rawDB, dialect := labelStore(pgDB, sqliteDB)
+	if rawDB == nil {
+		return
+	}
+	labelH := handler.NewFindingLabelHandler(rawDB, dialect)
+	mux.HandleFunc("/api/findings/", authMW.Require(
+		RateLimitByKey(60, handler.PrincipalRateKey, handler.RequireWrite(ReadOnlyGuard(readOnly, labelH.Handle)))))
+
+	// L4 memory_prior lookup — runs in the stream handler's drain
+	// path; nil-safe when DB not configured.
+	handler.SetMemoryLookup(service.NewMemoryPriorLookup(rawDB, dialect))
+}
+
+// labelStore picks the label database and its dialect name: Postgres
+// first, then SQLite. It returns a nil database when there is neither.
+func labelStore(pgDB *sql.DB, sqliteDB *sql.DB) (*sql.DB, string) {
+	if pgDB != nil {
+		return pgDB, "postgres"
+	}
+	return sqliteDB, "sqlite"
 }
 
 func registerMemoryRoutes(mux *http.ServeMux, pgDB *sql.DB, sqliteDB *sql.DB, streamH *handler.StreamHandler, protect authWrapper, readOnly bool) {

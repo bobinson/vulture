@@ -540,6 +540,7 @@ def scan_code_files(
     Returns:
         List of Path objects for code files found.
     """
+    _bind_scan_root(source_path)
     exts = extensions or default_extensions()
     # Canonical extensionless files (Dockerfile, Makefile, .npmrc) are folded
     # into the caller's extras so a skill gets them without opting in.
@@ -847,6 +848,7 @@ def scan_all_files(source_path: str, max_files: int = MAX_FILES) -> list[Path]:
     SKIP_DIRS and the ignore spec still apply, so vendored and ignored trees are
     excluded as usual. The same cached walk answers :func:`tree_files`.
     """
+    _bind_scan_root(source_path)
     return list(_scan_all_files_cached(source_path, max_files))
 
 
@@ -925,6 +927,7 @@ def tree_files(
             A file matching either ``names`` or ``globs`` is kept; with neither,
             every file is.
     """
+    _bind_scan_root(source_path)
     entries = _query_entries(str(Path(source_path)), under, depth, want_dirs=False)
     return _select(entries, under, depth, _basename_test(names, globs))
 
@@ -1619,6 +1622,31 @@ _TEST_SUFFIXES = frozenset({
 })
 _TEST_DIRS = frozenset({"e2e", "tests", "__tests__", "test-utils"})
 
+# The root of the walk this context last made. The folders ABOVE it are where
+# the user keeps the project, not part of it, so a path classifier reads only
+# the part below it. Bound by every walk entry point; each skill runs in its
+# own copied context, so concurrent audits of different roots never mix.
+_SCAN_ROOT: contextvars.ContextVar[str] = contextvars.ContextVar("vulture_scan_root", default="")
+
+
+def _bind_scan_root(source_path: str | Path) -> None:
+    """Record ``source_path`` as this context's scan root."""
+    _SCAN_ROOT.set(os.path.normpath(str(source_path)))
+
+
+def path_below_root(path_str: str, root: str) -> str:
+    """The part of *path_str* below *root*, as a POSIX path.
+
+    A relative path, a path outside *root*, or an empty *root* gives
+    *path_str* unchanged.
+    """
+    if not root or not os.path.isabs(path_str):
+        return path_str
+    try:
+        return Path(path_str).relative_to(root).as_posix()
+    except ValueError:
+        return path_str
+
 
 def is_test_file(path: Path) -> bool:
     """Check if a file is a test file.
@@ -1629,7 +1657,8 @@ def is_test_file(path: Path) -> bool:
     Returns:
         True if the path looks like a test file.
     """
-    return _is_test_file_cached(str(path), path.name.lower(), path.stem.lower())
+    inner = path_below_root(str(path), _SCAN_ROOT.get())
+    return _is_test_file_cached(inner, path.name.lower(), path.stem.lower())
 
 
 @lru_cache(maxsize=2048)

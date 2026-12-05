@@ -33,42 +33,52 @@ import (
 func matchCapability(req *RouteRequest, p *pluginregistry.Plugin, c *pluginregistry.Capability, layer cwe.Layer) ([]model.PriorFinding, bool) {
 	switch req.Stage {
 	case StageScan:
-		if !overlapOrAny(c.Languages, req.Languages) {
-			return nil, false
-		}
-		return nil, true
+		return nil, overlapOrAny(c.Languages, req.Languages)
 	case StageDiscover:
-		if len(c.TechStacks) == 0 {
-			return nil, true
-		}
-		if len(req.TechStacks) == 0 {
-			return nil, true
-		}
-		if !sliceOverlap(c.TechStacks, req.TechStacks) {
-			return nil, false
-		}
-		return nil, true
+		return nil, matchDiscover(req, c)
 	case StageProve:
-		matched := matchPriorFindings(c, req.PriorFindings, layer)
-		emptyMatchers := len(c.MatchesCWE) == 0 && !hasNonEmptyPrefix(c.MatchesCheckIDPrefix)
-		if emptyMatchers {
-			// Catch-all is in-tree only. A third-party plugin that
-			// "forgets" filters does not silently inherit the
-			// entire findings corpus — it gets zero dispatch.
-			if p.Manifest.Trust.Tier == pluginregistry.TierInTree {
-				return req.PriorFindings, true
-			}
-			return nil, false
-		}
-		if len(matched) == 0 {
-			return nil, false
-		}
-		return matched, true
+		return matchProve(req, p, c, layer)
 	case StageValidate:
-		if !req.ValidateEnabled {
-			return nil, false
-		}
-		return nil, true
+		return nil, req.ValidateEnabled
+	}
+	return nil, false
+}
+
+// matchDiscover dispatches when the capability names no tech stack,
+// when the request has no tech stack yet (cold discover), or when
+// the two lists share a stack.
+func matchDiscover(req *RouteRequest, c *pluginregistry.Capability) bool {
+	if len(c.TechStacks) == 0 || len(req.TechStacks) == 0 {
+		return true
+	}
+	return sliceOverlap(c.TechStacks, req.TechStacks)
+}
+
+// matchProve returns the prior findings the capability claims. A
+// capability with no matchers falls back to the catch-all rule.
+func matchProve(req *RouteRequest, p *pluginregistry.Plugin, c *pluginregistry.Capability, layer cwe.Layer) ([]model.PriorFinding, bool) {
+	matched := matchPriorFindings(c, req.PriorFindings, layer)
+	if !hasProveMatchers(c) {
+		return proveCatchAll(req, p)
+	}
+	if len(matched) == 0 {
+		return nil, false
+	}
+	return matched, true
+}
+
+// hasProveMatchers reports whether the capability names at least
+// one CWE or one non-empty check_id prefix.
+func hasProveMatchers(c *pluginregistry.Capability) bool {
+	return len(c.MatchesCWE) > 0 || hasNonEmptyPrefix(c.MatchesCheckIDPrefix)
+}
+
+// proveCatchAll gives every prior finding to an in-tree plugin.
+// A third-party plugin that "forgets" filters does not silently
+// inherit the entire findings corpus — it gets zero dispatch.
+func proveCatchAll(req *RouteRequest, p *pluginregistry.Plugin) ([]model.PriorFinding, bool) {
+	if p.Manifest.Trust.Tier == pluginregistry.TierInTree {
+		return req.PriorFindings, true
 	}
 	return nil, false
 }

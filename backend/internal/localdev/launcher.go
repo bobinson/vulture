@@ -190,46 +190,51 @@ func (l *Launcher) setupOllama(ctx context.Context) {
 
 	// Auto-pull embedding model (always, even with cloud key — embeddings use Ollama locally)
 	if !hasExplicitEmbedding {
-		embeddingReady := OllamaHasModel("nomic-embed-text")
-		if !embeddingReady {
-			log.Println("  Pulling nomic-embed-text embedding model...")
-			if err := OllamaPullModel(ctx, "nomic-embed-text"); err != nil {
-				log.Printf("  warning: failed to pull nomic-embed-text: %v", err)
-			} else {
-				embeddingReady = true
-				log.Println("  nomic-embed-text ready")
-			}
-		} else {
-			log.Println("  nomic-embed-text embedding model available")
-		}
-		// Only set env vars if model is actually available
-		if embeddingReady {
-			os.Setenv("VULTURE_EMBEDDING_URL", ollamaBaseURL()+"/v1")
-			os.Setenv("VULTURE_EMBEDDING_MODEL", "nomic-embed-text")
-		}
+		setupOllamaEmbedding(ctx)
 	}
 
 	// Auto-pull LLM model for agents if no cloud key
 	if !hasCloudKey && !hasExplicitModel {
-		llmModel := "qwen3:1.7b"
-		llmReady := OllamaHasModel(llmModel)
-		if !llmReady {
-			log.Printf("  Pulling %s LLM model...", llmModel)
-			if err := OllamaPullModel(ctx, llmModel); err != nil {
-				log.Printf("  warning: failed to pull %s: %v", llmModel, err)
-			} else {
-				llmReady = true
-				log.Printf("  %s ready", llmModel)
-			}
-		} else {
-			log.Printf("  %s LLM model available", llmModel)
-		}
-		// Only configure LLM if model is actually available
-		if llmReady {
-			os.Setenv("VULTURE_LLM_MODEL", llmModel)
-			os.Setenv("VULTURE_USE_LLM", "true")
-		}
+		setupOllamaLLM(ctx)
 	}
+}
+
+// setupOllamaEmbedding makes sure the local embedding model is there and,
+// only when it is, points the embedding settings at Ollama.
+func setupOllamaEmbedding(ctx context.Context) {
+	const model = "nomic-embed-text"
+	// Only set env vars if model is actually available
+	if ollamaModelReady(ctx, model, "embedding") {
+		os.Setenv("VULTURE_EMBEDDING_URL", ollamaBaseURL()+"/v1")
+		os.Setenv("VULTURE_EMBEDDING_MODEL", model)
+	}
+}
+
+// setupOllamaLLM makes sure the local LLM model is there and, only when it
+// is, turns the LLM phase on with that model.
+func setupOllamaLLM(ctx context.Context) {
+	const llmModel = "qwen3:1.7b"
+	// Only configure LLM if model is actually available
+	if ollamaModelReady(ctx, llmModel, "LLM") {
+		os.Setenv("VULTURE_LLM_MODEL", llmModel)
+		os.Setenv("VULTURE_USE_LLM", "true")
+	}
+}
+
+// ollamaModelReady reports whether Ollama has the model, pulling it first
+// when it is missing. kind ("embedding" or "LLM") only shapes the log lines.
+func ollamaModelReady(ctx context.Context, model, kind string) bool {
+	if OllamaHasModel(model) {
+		log.Printf("  %s %s model available", model, kind)
+		return true
+	}
+	log.Printf("  Pulling %s %s model...", model, kind)
+	if err := OllamaPullModel(ctx, model); err != nil {
+		log.Printf("  warning: failed to pull %s: %v", model, err)
+		return false
+	}
+	log.Printf("  %s ready", model)
+	return true
 }
 
 // Manager returns the process manager for status/shutdown.
@@ -385,123 +390,165 @@ func (l *Launcher) startAgents(ctx context.Context) error {
 			log.Printf("skipping agent %s: directory not found", entry.Type)
 			continue
 		}
-		// Build PYTHONPATH: shared + agent dir + any cross-agent deps
-		pythonPath := agentsDir + "/shared:" + agentDir
-		pythonPath += extraPythonPath(agentsDir, entry.Type)
-
-		env := []string{
-			"VULTURE_AGENT_PORT=" + port,
-			"VULTURE_BACKEND_URL=http://localhost:" + l.cfg.BackendPort,
-			"PYTHONPATH=" + pythonPath,
-			// Hermetic interpreter: ignore the host user-site
-			// (~/.local/lib/pythonX/site-packages). Otherwise the bundled
-			// PBS runtime (and venvs) pick up conflicting host packages —
-			// e.g. a host `griffe` that needs `colorama` shadowed the
-			// bundled `griffelib`, crashing agents on startup so only 2/10
-			// came up. Mirrors the hermetic build-release pip step (0055).
-			"PYTHONNOUSERSITE=1",
-		}
-		// Cross-agent URL: prove → discover. Defaults to the docker
-		// hostname `http://agent-discover:28008` (compose mode), which
-		// can't be resolved in bare-metal mode and produced
-		//   "Discover agent call failed: Name or service not known"
-		// in the prove agent's logs. Override with localhost when the
-		// discover port is known.
-		if discoverPort, ok := l.cfg.AgentPorts["discover"]; ok && discoverPort != "" {
-			env = append(env, "VULTURE_DISCOVER_URL=http://localhost:"+discoverPort)
-		}
-		// Feature 0064: in broker mode the agent gets the broker URL (+ a
-		// per-run token at dispatch) and NO raw provider key — the backend is
-		// the sole key holder (N1). Broker off ⇒ withholdKey=false and keys
-		// pass through exactly as before (Mode A default unchanged).
-		//
-		// Feature 0073: these two conditionals used to be the WHOLE control,
-		// and they never worked — declining to append is not withholding while
-		// the base is os.Environ(). The removal now happens in spawnBase; these
-		// remain as the positive half (adding the key when it is allowed).
-		if apiKey := os.Getenv("OPENAI_API_KEY"); apiKey != "" && !withholdKey {
-			env = append(env, "OPENAI_API_KEY="+apiKey)
-		}
-		// §30: in broker mode the agent talks ONLY to the broker (via
-		// VULTURE_LLM_BROKER_URL); a custom OPENAI_BASE_URL must NOT leak to the
-		// agent, or provider.get_model() would litellm-wrap the model and bypass
-		// the broker's per-run token (→ 401). The broker holds the real gateway
-		// URL (VULTURE_LLM_BROKER_PROVIDER_BASE_URL). Broker off ⇒ unchanged.
-		if baseURL := os.Getenv("OPENAI_BASE_URL"); baseURL != "" && !withholdKey {
-			env = append(env, "OPENAI_BASE_URL="+baseURL)
-		} else if baseURL != "" && withholdKey {
-			// 0073 P2: the agent can no longer SEE the custom endpoint, but it
-			// still needs to know it is talking to one — supports_structured_output
-			// and the 0070-P5 gateway context clamp both key off that shape.
-			// Carry the shape without the URL or the key.
-			env = append(env, "VULTURE_LLM_ENDPOINT_KIND=openai-compatible")
-		}
-		if model := os.Getenv("VULTURE_LLM_MODEL"); model != "" {
-			env = append(env, "VULTURE_LLM_MODEL="+model)
-		}
-		if useLLM := os.Getenv("VULTURE_USE_LLM"); useLLM != "" {
-			env = append(env, "VULTURE_USE_LLM="+useLLM)
-		}
-		// Pass Ollama host for LiteLLM's Ollama provider.
-		// LiteLLM expects OLLAMA_API_BASE, not OLLAMA_HOST.
-		ollamaHost := os.Getenv("OLLAMA_HOST")
-		if ollamaHost == "" {
-			ollamaHost = ollamaBaseURL()
-		}
-		if l.detect.OllamaOK {
-			env = append(env, "OLLAMA_API_BASE="+ollamaHost)
-		}
-		// Pass Anthropic API key for Claude models via LiteLLM (withheld in
-		// broker mode — N1 key isolation).
-		if anthropicKey := os.Getenv("ANTHROPIC_API_KEY"); anthropicKey != "" && !withholdKey {
-			env = append(env, "ANTHROPIC_API_KEY="+anthropicKey)
-		}
-		// Pass Gemini API key for Google models via LiteLLM.
-		if geminiKey := os.Getenv("GEMINI_API_KEY"); geminiKey != "" && !withholdKey {
-			env = append(env, "GEMINI_API_KEY="+geminiKey)
-		}
-		// Pass token efficiency configuration.
-		if ctxSize := os.Getenv("VULTURE_LLM_CTX_SIZE"); ctxSize != "" {
-			env = append(env, "VULTURE_LLM_CTX_SIZE="+ctxSize)
-		}
-		if maxOutput := os.Getenv("VULTURE_LLM_MAX_OUTPUT_TOKENS"); maxOutput != "" {
-			env = append(env, "VULTURE_LLM_MAX_OUTPUT_TOKENS="+maxOutput)
-		}
-		if loopLimit := os.Getenv("VULTURE_LOOP_GLOBAL_LIMIT"); loopLimit != "" {
-			env = append(env, "VULTURE_LOOP_GLOBAL_LIMIT="+loopLimit)
-		}
+		env := l.agentEnv(entry.Type, agentsDir, agentDir, port, withholdKey)
 		// Feature 0064: broker on ⇒ point the agent at the backend's broker
 		// (empty in Mode A default).
 		env = append(env, brokerEnv...)
 		// Disable OpenAI Agents SDK tracing (avoids 400 errors from unsupported fields).
 		env = append(env, "OPENAI_AGENTS_DISABLE_TRACING=1")
 
-		// Feature 0069: a port already in use means someone else's agent will
-		// answer our requests. Refuse rather than silently scan with foreign
-		// code — the observed failure was a 5-day-old dev-tree agent serving
-		// an install-mode audit.
-		if err := ensurePortFree(port); err != nil {
-			return fmt.Errorf("agent %s: %w", entry.Type, err)
-		}
-
-		name := "agent-" + entry.Type
-		// slices.Concat, never append(spawnBase, env...): append would hand
-		// every agent a slice over ONE shared backing array, so the second
-		// agent's entries could overwrite the first's in place.
-		full := slices.Concat(spawnBase, env)
-		// Loopback only: /run scans any path the user can read and streams it
-		// back, so no other machine may reach it. The backend dials localhost.
-		err := l.mgr.StartWithEnv(ctx, name, agentDir, full,
-			pythonBin, "-m", "uvicorn", entry.Module,
-			"--host", "127.0.0.1", "--port", port,
-		)
+		agent, err := l.spawnAgent(ctx, entry, agentDir, port, pythonBin, spawnBase, env)
 		if err != nil {
-			return fmt.Errorf("start agent %s: %w", entry.Type, err)
+			return err
 		}
-		started = append(started, startedAgent{name: name, agentType: entry.Type, port: port})
+		started = append(started, agent)
 	}
 
 	return l.awaitAgents(started)
+}
+
+// agentEnv builds the entries the launcher adds on top of the filtered base
+// for one agent, in a fixed order. The broker entries and the tracing switch
+// are added by the caller.
+func (l *Launcher) agentEnv(agentType, agentsDir, agentDir, port string, withholdKey bool) []string {
+	env := l.agentBaseEnv(agentType, agentsDir, agentDir, port)
+	// Feature 0064: in broker mode the agent gets the broker URL (+ a
+	// per-run token at dispatch) and NO raw provider key — the backend is
+	// the sole key holder (N1). Broker off ⇒ withholdKey=false and keys
+	// pass through exactly as before (Mode A default unchanged).
+	//
+	// Feature 0073: these two conditionals used to be the WHOLE control,
+	// and they never worked — declining to append is not withholding while
+	// the base is os.Environ(). The removal now happens in spawnBase; these
+	// remain as the positive half (adding the key when it is allowed).
+	env = appendProviderKeys(env, withholdKey, "OPENAI_API_KEY")
+	env = appendBaseURLEnv(env, withholdKey)
+	env = appendSetEnv(env, "VULTURE_LLM_MODEL", "VULTURE_USE_LLM")
+	env = l.appendOllamaEnv(env)
+	// Pass Anthropic API key for Claude models via LiteLLM (withheld in
+	// broker mode — N1 key isolation), and the Gemini API key for Google
+	// models via LiteLLM.
+	env = appendProviderKeys(env, withholdKey, "ANTHROPIC_API_KEY", "GEMINI_API_KEY")
+	// Pass token efficiency configuration.
+	return appendSetEnv(env,
+		"VULTURE_LLM_CTX_SIZE",
+		"VULTURE_LLM_MAX_OUTPUT_TOKENS",
+		"VULTURE_LOOP_GLOBAL_LIMIT",
+	)
+}
+
+// agentBaseEnv returns the entries every agent gets: its port, the backend
+// URL, its PYTHONPATH and, when known, the discover agent's URL.
+func (l *Launcher) agentBaseEnv(agentType, agentsDir, agentDir, port string) []string {
+	// Build PYTHONPATH: shared + agent dir + any cross-agent deps
+	pythonPath := agentsDir + "/shared:" + agentDir
+	pythonPath += extraPythonPath(agentsDir, agentType)
+
+	env := []string{
+		"VULTURE_AGENT_PORT=" + port,
+		"VULTURE_BACKEND_URL=http://localhost:" + l.cfg.BackendPort,
+		"PYTHONPATH=" + pythonPath,
+		// Hermetic interpreter: ignore the host user-site
+		// (~/.local/lib/pythonX/site-packages). Otherwise the bundled
+		// PBS runtime (and venvs) pick up conflicting host packages —
+		// e.g. a host `griffe` that needs `colorama` shadowed the
+		// bundled `griffelib`, crashing agents on startup so only 2/10
+		// came up. Mirrors the hermetic build-release pip step (0055).
+		"PYTHONNOUSERSITE=1",
+	}
+	// Cross-agent URL: prove → discover. Defaults to the docker
+	// hostname `http://agent-discover:28008` (compose mode), which
+	// can't be resolved in bare-metal mode and produced
+	//   "Discover agent call failed: Name or service not known"
+	// in the prove agent's logs. Override with localhost when the
+	// discover port is known.
+	if discoverPort, ok := l.cfg.AgentPorts["discover"]; ok && discoverPort != "" {
+		env = append(env, "VULTURE_DISCOVER_URL=http://localhost:"+discoverPort)
+	}
+	return env
+}
+
+// appendSetEnv appends KEY=value for each key that is set to a non-empty
+// value in the process environment, in the order given.
+func appendSetEnv(env []string, keys ...string) []string {
+	for _, key := range keys {
+		if v := os.Getenv(key); v != "" {
+			env = append(env, key+"="+v)
+		}
+	}
+	return env
+}
+
+// appendProviderKeys is appendSetEnv for provider API keys: in broker mode
+// (withholdKey) none of them is added.
+func appendProviderKeys(env []string, withholdKey bool, keys ...string) []string {
+	if withholdKey {
+		return env
+	}
+	return appendSetEnv(env, keys...)
+}
+
+// appendBaseURLEnv passes a custom OPENAI_BASE_URL to the agent.
+//
+// §30: in broker mode the agent talks ONLY to the broker (via
+// VULTURE_LLM_BROKER_URL); a custom OPENAI_BASE_URL must NOT leak to the
+// agent, or provider.get_model() would litellm-wrap the model and bypass
+// the broker's per-run token (→ 401). The broker holds the real gateway
+// URL (VULTURE_LLM_BROKER_PROVIDER_BASE_URL). Broker off ⇒ unchanged.
+func appendBaseURLEnv(env []string, withholdKey bool) []string {
+	baseURL := os.Getenv("OPENAI_BASE_URL")
+	if baseURL == "" {
+		return env
+	}
+	if withholdKey {
+		// 0073 P2: the agent can no longer SEE the custom endpoint, but it
+		// still needs to know it is talking to one — supports_structured_output
+		// and the 0070-P5 gateway context clamp both key off that shape.
+		// Carry the shape without the URL or the key.
+		return append(env, "VULTURE_LLM_ENDPOINT_KIND=openai-compatible")
+	}
+	return append(env, "OPENAI_BASE_URL="+baseURL)
+}
+
+// appendOllamaEnv passes the Ollama host for LiteLLM's Ollama provider when
+// Ollama is running. LiteLLM expects OLLAMA_API_BASE, not OLLAMA_HOST.
+func (l *Launcher) appendOllamaEnv(env []string) []string {
+	ollamaHost := os.Getenv("OLLAMA_HOST")
+	if ollamaHost == "" {
+		ollamaHost = ollamaBaseURL()
+	}
+	if l.detect.OllamaOK {
+		env = append(env, "OLLAMA_API_BASE="+ollamaHost)
+	}
+	return env
+}
+
+// spawnAgent starts one agent on its port, with the filtered base plus the
+// launcher's own entries as its whole environment.
+func (l *Launcher) spawnAgent(ctx context.Context, entry config.AgentRegistryEntry, agentDir, port, pythonBin string, spawnBase, env []string) (startedAgent, error) {
+	// Feature 0069: a port already in use means someone else's agent will
+	// answer our requests. Refuse rather than silently scan with foreign
+	// code — the observed failure was a 5-day-old dev-tree agent serving
+	// an install-mode audit.
+	if err := ensurePortFree(port); err != nil {
+		return startedAgent{}, fmt.Errorf("agent %s: %w", entry.Type, err)
+	}
+
+	name := "agent-" + entry.Type
+	// slices.Concat, never append(spawnBase, env...): append would hand
+	// every agent a slice over ONE shared backing array, so the second
+	// agent's entries could overwrite the first's in place.
+	full := slices.Concat(spawnBase, env)
+	// Loopback only: /run scans any path the user can read and streams it
+	// back, so no other machine may reach it. The backend dials localhost.
+	err := l.mgr.StartWithEnv(ctx, name, agentDir, full,
+		pythonBin, "-m", "uvicorn", entry.Module,
+		"--host", "127.0.0.1", "--port", port,
+	)
+	if err != nil {
+		return startedAgent{}, fmt.Errorf("start agent %s: %w", entry.Type, err)
+	}
+	return startedAgent{name: name, agentType: entry.Type, port: port}, nil
 }
 
 // startedAgent tracks an agent awaiting its readiness check.
@@ -556,67 +603,11 @@ func (l *Launcher) startBackend(ctx context.Context) error {
 	dbPath := filepath.Join(l.cfg.DataDir, "vulture.db")
 	// If VULTURE_DB_DSN is set (e.g. Neon), use Postgres; otherwise SQLite.
 	dbDSN := os.Getenv("VULTURE_DB_DSN")
-	env := []string{
-		"VULTURE_PORT=" + l.cfg.BackendPort,
-		"VULTURE_DB_PATH=" + dbPath,
-		"VULTURE_DB_DSN=" + dbDSN,
-		"VULTURE_LOCAL_MODE=true",
-	}
-	// Set agent URL env vars from the registry
-	for _, entry := range config.AllAgents {
-		env = append(env, entry.EnvURLKey()+"=http://localhost:"+l.cfg.AgentPorts[entry.Type])
-	}
-	if apiKey := os.Getenv("OPENAI_API_KEY"); apiKey != "" {
-		env = append(env, "OPENAI_API_KEY="+apiKey)
-	}
-	// Pass Ollama embedding configuration to backend
-	if embURL := os.Getenv("VULTURE_EMBEDDING_URL"); embURL != "" {
-		env = append(env, "VULTURE_EMBEDDING_URL="+embURL)
-	}
-	if embModel := os.Getenv("VULTURE_EMBEDDING_MODEL"); embModel != "" {
-		env = append(env, "VULTURE_EMBEDDING_MODEL="+embModel)
-	}
-	// Pass through optional feature flags
-	for _, key := range []string{
-		"VULTURE_JWT_SECRET",
-		"VULTURE_API_KEYS_ENABLED",
-		"VULTURE_READONLY",
-		"VULTURE_WEBHOOK_SECRET",
-		"ANTHROPIC_API_KEY",
-		"GEMINI_API_KEY",
-		"OPENAI_BASE_URL",
-	} {
-		if v := os.Getenv(key); v != "" {
-			env = append(env, key+"="+v)
-		}
-	}
+	env := l.backendEnv(dbPath, dbDSN)
 
-	var bin, wd string
-	var args []string
-	if DetectMode() == ModeInstall {
-		// Install mode: the prebuilt installed binary serves the API + embedded
-		// SPA. Run it via `serve` (no go build, no project tree).
-		exe, exeErr := os.Executable()
-		if exeErr != nil {
-			return fmt.Errorf("locate vulture binary: %w", exeErr)
-		}
-		bin, wd, args = exe, ResolveHome(), []string{"serve"}
-	} else {
-		backendDir := filepath.Join(l.cfg.ProjectRoot, "backend")
-		bin, wd = filepath.Join(backendDir, "bin", "vulture"), backendDir
-		// Build if the binary is missing OR older than any build input.
-		// Existence alone is not enough: it made the first binary ever built
-		// permanent, so every later source change was invisible at runtime
-		// while the supervisor still reported a healthy start.
-		if backendNeedsRebuild(bin, backendDir) {
-			log.Println("building backend binary...")
-			buildCmd := fmt.Sprintf("cd %s && %s build -o bin/vulture ./cmd/vulture/", backendDir, l.detect.GoPath)
-			buildProc := NewManager()
-			if err := buildProc.Start(ctx, "go-build", backendDir, nil, "sh", "-c", buildCmd); err != nil {
-				return fmt.Errorf("build backend: %w", err)
-			}
-			buildProc.WaitAll()
-		}
+	bin, wd, args, err := l.backendCommand(ctx)
+	if err != nil {
+		return err
 	}
 
 	// Feature 0069: refuse to start onto an occupied port. Previously the
@@ -628,7 +619,7 @@ func (l *Launcher) startBackend(ctx context.Context) error {
 	}
 
 	cmdline := append([]string{bin}, args...)
-	err := l.mgr.Start(ctx, "backend", wd, env, cmdline...)
+	err = l.mgr.Start(ctx, "backend", wd, env, cmdline...)
 	if err != nil {
 		return fmt.Errorf("start backend: %w", err)
 	}
@@ -639,14 +630,85 @@ func (l *Launcher) startBackend(ctx context.Context) error {
 		return fmt.Errorf("backend did not come up: %w", err)
 	}
 
+	l.logBackendStarted(dbPath, dbDSN)
+	return nil
+}
+
+// backendEnv builds the env the backend child gets on top of the launcher's
+// own environment.
+func (l *Launcher) backendEnv(dbPath, dbDSN string) []string {
+	env := []string{
+		"VULTURE_PORT=" + l.cfg.BackendPort,
+		"VULTURE_DB_PATH=" + dbPath,
+		"VULTURE_DB_DSN=" + dbDSN,
+		"VULTURE_LOCAL_MODE=true",
+	}
+	// Set agent URL env vars from the registry
+	for _, entry := range config.AllAgents {
+		env = append(env, entry.EnvURLKey()+"=http://localhost:"+l.cfg.AgentPorts[entry.Type])
+	}
+	env = appendSetEnv(env, "OPENAI_API_KEY")
+	// Pass Ollama embedding configuration to backend
+	env = appendSetEnv(env, "VULTURE_EMBEDDING_URL", "VULTURE_EMBEDDING_MODEL")
+	// Pass through optional feature flags
+	return appendSetEnv(env,
+		"VULTURE_JWT_SECRET",
+		"VULTURE_API_KEYS_ENABLED",
+		"VULTURE_READONLY",
+		"VULTURE_WEBHOOK_SECRET",
+		"ANTHROPIC_API_KEY",
+		"GEMINI_API_KEY",
+		"OPENAI_BASE_URL",
+	)
+}
+
+// backendCommand returns the binary, working directory and arguments the
+// backend runs with in the current mode.
+func (l *Launcher) backendCommand(ctx context.Context) (bin, wd string, args []string, err error) {
+	if DetectMode() == ModeInstall {
+		// Install mode: the prebuilt installed binary serves the API + embedded
+		// SPA. Run it via `serve` (no go build, no project tree).
+		exe, exeErr := os.Executable()
+		if exeErr != nil {
+			return "", "", nil, fmt.Errorf("locate vulture binary: %w", exeErr)
+		}
+		return exe, ResolveHome(), []string{"serve"}, nil
+	}
+	backendDir := filepath.Join(l.cfg.ProjectRoot, "backend")
+	bin = filepath.Join(backendDir, "bin", "vulture")
+	if err := l.buildBackendIfStale(ctx, bin, backendDir); err != nil {
+		return "", "", nil, err
+	}
+	return bin, backendDir, nil, nil
+}
+
+// buildBackendIfStale builds bin if the binary is missing OR older than any
+// build input. Existence alone is not enough: it made the first binary ever
+// built permanent, so every later source change was invisible at runtime
+// while the supervisor still reported a healthy start.
+func (l *Launcher) buildBackendIfStale(ctx context.Context, bin, backendDir string) error {
+	if !backendNeedsRebuild(bin, backendDir) {
+		return nil
+	}
+	log.Println("building backend binary...")
+	buildCmd := fmt.Sprintf("cd %s && %s build -o bin/vulture ./cmd/vulture/", backendDir, l.detect.GoPath)
+	buildProc := NewManager()
+	if err := buildProc.Start(ctx, "go-build", backendDir, nil, "sh", "-c", buildCmd); err != nil {
+		return fmt.Errorf("build backend: %w", err)
+	}
+	buildProc.WaitAll()
+	return nil
+}
+
+// logBackendStarted prints the success line, naming the database in use.
+func (l *Launcher) logBackendStarted(dbPath, dbDSN string) {
 	if dbDSN != "" {
 		// Mask the password in the log line for safety.
 		masked := maskDSNPassword(dbDSN)
 		log.Printf("started backend on port %s (Postgres: %s)", l.cfg.BackendPort, masked)
-	} else {
-		log.Printf("started backend on port %s (SQLite: %s)", l.cfg.BackendPort, dbPath)
+		return
 	}
-	return nil
+	log.Printf("started backend on port %s (SQLite: %s)", l.cfg.BackendPort, dbPath)
 }
 
 // maskDSNPassword returns the DSN with the password component replaced by

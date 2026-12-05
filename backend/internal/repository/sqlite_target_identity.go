@@ -115,6 +115,20 @@ func ensureTargetIdentityIndexes(db *sql.DB) {
 		WHERE merged_into IS NULL`); err != nil {
 		log.Printf("[sqlite] uq_lineage_target not created (duplicate lineage rows remain?): %v", err)
 	}
+	ensureTargetPageIndex(db)
+}
+
+// ensureTargetPageIndex is migration 034 for SQLite: one target's unmerged
+// rows in the finding report's page order, so a page is read in index order
+// instead of sorting the target. The CASE must stay the same text as
+// severityRankSQL: an expression index is used only for an identical one.
+func ensureTargetPageIndex(db *sql.DB) {
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_lineage_target_page
+		ON finding_lineage (target_key, ` + severityRankSQL + `,
+			COALESCE(latest_found_at, first_found_at) DESC, id)
+		WHERE merged_into IS NULL`); err != nil {
+		log.Printf("[sqlite] idx_lineage_target_page: %v", err)
+	}
 }
 
 // backfillLineageFingerprintV2 copies the 0079 identity from `findings`, which

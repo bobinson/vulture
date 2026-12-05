@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -115,23 +116,14 @@ func (h *AuditHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Feature 0039: per-audit LLM-health preflight. Best-effort — if the
-	// aggregator cannot reach any agent, proceed without populating
-	// degraded_reason rather than failing audit creation.
-	var degradedMsg string
-	if h.llmHealth != nil {
-		if hr, err := h.llmHealth.Get(r.Context()); err == nil {
-			if hr.Provider != "disabled" && !hr.Reachable {
-				degradedMsg = hr.Message
-				if os.Getenv("VULTURE_REQUIRE_LLM") == "true" {
-					writeError(w, http.StatusServiceUnavailable, hr.Message)
-					return
-				}
-			}
-		}
+	// Feature 0039: per-audit LLM-health preflight.
+	hr, degraded := h.degradedLLM(r.Context())
+	if degraded && os.Getenv("VULTURE_REQUIRE_LLM") == "true" {
+		writeError(w, http.StatusServiceUnavailable, hr.Message)
+		return
 	}
 
-	req.DegradedReason = degradedMsg
+	req.DegradedReason = hr.Message // "" unless degraded
 	audit, err := h.svc.Create(&req)
 	if errors.Is(err, service.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "source not found")
@@ -153,11 +145,38 @@ func (h *AuditHandler) Create(w http.ResponseWriter, r *http.Request) {
 	//
 	// The response body is unaffected: it is serialised from the local `audit`
 	// value, which the run goroutine never touches (it re-reads its own copy).
-	if h.dispatcher != nil && autoDispatchEnabled() {
-		h.dispatcher.DispatchAudit(audit.ID)
-	}
+	h.autoDispatch(audit.ID)
 
 	writeJSON(w, http.StatusCreated, audit)
+}
+
+// degradedLLM reads the cached LLM health (feature 0039). It returns the
+// health and true only when the LLM is degraded; otherwise an empty health
+// (so its Message is "") and false. Best-effort: if the health check cannot
+// reach any agent, the audit goes ahead with no degraded reason rather than
+// failing.
+func (h *AuditHandler) degradedLLM(ctx context.Context) (LLMHealthResponse, bool) {
+	if h.llmHealth == nil {
+		return LLMHealthResponse{}, false
+	}
+	hr, err := h.llmHealth.Get(ctx)
+	if err != nil || !llmDegraded(hr) {
+		return LLMHealthResponse{}, false
+	}
+	return hr, true
+}
+
+// llmDegraded reports whether the LLM is turned on but cannot be reached.
+func llmDegraded(hr LLMHealthResponse) bool {
+	return hr.Provider != "disabled" && !hr.Reachable
+}
+
+// autoDispatch starts the created audit's run when a dispatcher is wired and
+// dispatch-on-create is on (feature 0071).
+func (h *AuditHandler) autoDispatch(auditID string) {
+	if h.dispatcher != nil && autoDispatchEnabled() {
+		h.dispatcher.DispatchAudit(auditID)
+	}
 }
 
 // autoDispatchEnabled gates feature 0071's dispatch-on-create. Default on;
@@ -352,22 +371,7 @@ func (h *AuditHandler) enrichComparisonRefs(sourcePath string, comp *model.Audit
 	if h.lineageRepo == nil || sourcePath == "" {
 		return
 	}
-	fps := make([]string, 0, len(comp.NewFindings)+len(comp.FixedFindings)+len(comp.ChangedFindings))
-	for _, f := range comp.NewFindings {
-		if f.Fingerprint != "" {
-			fps = append(fps, f.Fingerprint)
-		}
-	}
-	for _, f := range comp.FixedFindings {
-		if f.Fingerprint != "" {
-			fps = append(fps, f.Fingerprint)
-		}
-	}
-	for _, f := range comp.ChangedFindings {
-		if f.Fingerprint != "" {
-			fps = append(fps, f.Fingerprint)
-		}
-	}
+	fps := comparisonFingerprints(comp)
 	if len(fps) == 0 {
 		return
 	}
@@ -375,24 +379,59 @@ func (h *AuditHandler) enrichComparisonRefs(sourcePath string, comp *model.Audit
 	if err != nil || len(lin) == 0 {
 		return
 	}
-	// GetLineageByFingerprints returns a map keyed by "fingerprint|agent_type"
-	// (because the lineage table has unique (fingerprint, source_path,
-	// agent_type) — the same fingerprint can map to different agents).
-	apply := func(fp, agent string) (string, int) {
-		if l, ok := lin[fp+"|"+agent]; ok && l != nil {
-			return l.FormatRef(), l.RefNumber
-		}
-		return "", 0
+	applyComparisonRefs(comp, lin)
+}
+
+// comparisonFingerprints lists the non-empty fingerprints of the new, fixed
+// and changed entries, in that order.
+func comparisonFingerprints(comp *model.AuditComparison) []string {
+	fps := make([]string, 0, len(comp.NewFindings)+len(comp.FixedFindings)+len(comp.ChangedFindings))
+	for _, f := range comp.NewFindings {
+		fps = appendNonEmpty(fps, f.Fingerprint)
 	}
+	for _, f := range comp.FixedFindings {
+		fps = appendNonEmpty(fps, f.Fingerprint)
+	}
+	for _, f := range comp.ChangedFindings {
+		fps = appendNonEmpty(fps, f.Fingerprint)
+	}
+	return fps
+}
+
+// appendNonEmpty appends s to ss unless s is empty.
+func appendNonEmpty(ss []string, s string) []string {
+	if s == "" {
+		return ss
+	}
+	return append(ss, s)
+}
+
+// applyComparisonRefs sets Ref / RefNumber on every entry from lin. An entry
+// with no lineage row gets an empty ref.
+func applyComparisonRefs(comp *model.AuditComparison, lin map[string]*model.FindingLineage) {
 	for i := range comp.NewFindings {
-		comp.NewFindings[i].Ref, comp.NewFindings[i].RefNumber = apply(comp.NewFindings[i].Fingerprint, comp.NewFindings[i].AgentType)
+		f := &comp.NewFindings[i]
+		f.Ref, f.RefNumber = lineageRef(lin, f.Fingerprint, f.AgentType)
 	}
 	for i := range comp.FixedFindings {
-		comp.FixedFindings[i].Ref, comp.FixedFindings[i].RefNumber = apply(comp.FixedFindings[i].Fingerprint, comp.FixedFindings[i].AgentType)
+		f := &comp.FixedFindings[i]
+		f.Ref, f.RefNumber = lineageRef(lin, f.Fingerprint, f.AgentType)
 	}
 	for i := range comp.ChangedFindings {
-		comp.ChangedFindings[i].Ref, comp.ChangedFindings[i].RefNumber = apply(comp.ChangedFindings[i].Fingerprint, comp.ChangedFindings[i].AgentType)
+		f := &comp.ChangedFindings[i]
+		f.Ref, f.RefNumber = lineageRef(lin, f.Fingerprint, f.AgentType)
 	}
+}
+
+// lineageRef looks up one entry's ref. GetLineageByFingerprints returns a map
+// keyed by "fingerprint|agent_type" (because the lineage table has unique
+// (fingerprint, source_path, agent_type) — the same fingerprint can map to
+// different agents).
+func lineageRef(lin map[string]*model.FindingLineage, fp, agent string) (string, int) {
+	if l, ok := lin[fp+"|"+agent]; ok && l != nil {
+		return l.FormatRef(), l.RefNumber
+	}
+	return "", 0
 }
 
 func buildComparison(current, previous *model.Audit) model.AuditComparison {

@@ -76,11 +76,16 @@ test_separate_workflow() {
 test_separate_workflow
 
 # ---------------------------------------------------------------------------
-# TEST 2 — triggered on pull_request (NOT pull_request_target) with an
-# on.pull_request.paths gate that INCLUDES the generator inputs.
+# TEST 2 — triggered on pull_request (NOT pull_request_target), and scoped by a
+# STEP, not by on.pull_request.paths (0065 superseded 0056's paths filter: this
+# gate is a REQUIRED status check, and a workflow skipped by a path filter
+# reports no status, so path-filtered PRs wait forever). The scope step's diff
+# must still include the GENERATOR INPUTS, so a PR editing only the generator,
+# with no agents/** file, is still checked, and the check steps must be gated
+# on that step's output.
 # ---------------------------------------------------------------------------
 test_path_gate_includes_generator_inputs() {
-    name="c1-on-pull_request-paths-includes-generator-inputs"
+    name="c1-scope-step-includes-generator-inputs"
     require_file_or_bail "$name" "$LOCKFILE_YML"
     detail=""
     # pull_request, never pull_request_target (the fork-secret exfil foot-gun).
@@ -88,21 +93,21 @@ test_path_gate_includes_generator_inputs() {
         || detail="$detail no on.pull_request trigger;"
     noncomment "$LOCKFILE_YML" | grep -Eq 'pull_request_target' \
         && detail="$detail uses pull_request_target (fork-PR foot-gun; must be pull_request);"
-    # A workflow-level paths filter must exist (NOT a job-level contains()).
-    grep -Eq '^[[:space:]]*paths:' "$LOCKFILE_YML" \
-        || detail="$detail no on.pull_request.paths filter;"
-    noncomment "$LOCKFILE_YML" | grep -Eq 'contains\(' \
-        && detail="$detail uses a job-level contains() filter (must be on.paths);"
-    # The paths MUST include the generator inputs (a PR editing only the
-    # generator, with no agents/** file, must still be gated).
-    grep -q 'gen-lockfile.sh' "$LOCKFILE_YML" \
-        || detail="$detail paths omit scripts/gen-lockfile.sh;"
-    grep -q 'check-lockfile.sh' "$LOCKFILE_YML" \
-        || detail="$detail paths omit scripts/check-lockfile.sh;"
-    grep -q 'lockfile-constraints.txt' "$LOCKFILE_YML" \
-        || detail="$detail paths omit agents/lockfile-constraints.txt;"
-    grep -Eq "agents/\\*\\*|'agents/" "$LOCKFILE_YML" \
-        || detail="$detail paths omit agents/**;"
+    # No workflow-level paths filter: a skipped required check never reports.
+    noncomment "$LOCKFILE_YML" | grep -Eq '^[[:space:]]*paths:' \
+        && detail="$detail has an on.pull_request.paths filter (a skipped required check never reports a status);"
+    # The scope is a step whose output gates the checks.
+    noncomment "$LOCKFILE_YML" | grep -Eq 'id:[[:space:]]*scope' \
+        || detail="$detail no scope step (id: scope);"
+    noncomment "$LOCKFILE_YML" | grep -q "steps.scope.outputs.relevant == 'true'" \
+        || detail="$detail the check steps are not gated on the scope step;"
+    # The scope step's diff MUST include the generator inputs and agents.
+    for path in scripts/gen-lockfile.sh scripts/check-lockfile.sh scripts/uv-version.sh; do
+        noncomment "$LOCKFILE_YML" | grep -q "$path" \
+            || detail="$detail scope omits $path;"
+    done
+    noncomment "$LOCKFILE_YML" | grep -Eq 'git diff --name-only .*-- *\\?$|[[:space:]]agents[[:space:]]' \
+        || detail="$detail scope omits agents (covers the dep declarations and lockfile-constraints.txt);"
     if [ -z "$detail" ]; then pass "$name"; else fail "$name" "$detail"; fi
 }
 test_path_gate_includes_generator_inputs
@@ -146,20 +151,20 @@ test_least_priv_and_sha_pins() {
 test_least_priv_and_sha_pins
 
 # ---------------------------------------------------------------------------
-# TEST 5 — shipped ADVISORY first (continue-on-error: true) per LLD §7 step 1,
-# with a TODO to flip to enforcing after the soak.
+# TEST 5 — ENFORCING (0065 ended 0056's advisory soak): a stale lockfile fails
+# the PR, so the job carries no continue-on-error, and a comment says so.
 # ---------------------------------------------------------------------------
-test_advisory_first() {
-    name="c1-ships-advisory-continue-on-error"
+test_enforcing() {
+    name="c1-enforcing-no-continue-on-error"
     require_file_or_bail "$name" "$LOCKFILE_YML"
     detail=""
-    grep -Eq 'continue-on-error:[[:space:]]*true' "$LOCKFILE_YML" \
-        || detail="$detail no continue-on-error: true (must ship advisory first);"
-    grep -Eqi 'TODO|soak|flip|enforc' "$LOCKFILE_YML" \
-        || detail="$detail no TODO/soak comment to flip advisory->enforcing;"
+    noncomment "$LOCKFILE_YML" | grep -Eq 'continue-on-error:[[:space:]]*true' \
+        && detail="$detail continue-on-error: true makes the gate advisory (0065 made it enforcing);"
+    grep -Eq '#.*ENFORCING' "$LOCKFILE_YML" \
+        || detail="$detail no comment stating the gate is enforcing;"
     if [ -z "$detail" ]; then pass "$name"; else fail "$name" "$detail"; fi
 }
-test_advisory_first
+test_enforcing
 
 # ---------------------------------------------------------------------------
 # TEST 6 — the setup-pinned-uv COMPOSITE ACTION exists and reads the pin from

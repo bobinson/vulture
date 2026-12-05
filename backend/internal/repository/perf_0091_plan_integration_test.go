@@ -65,12 +65,21 @@ func TestPGAggregatePlanAtScale(t *testing.T) {
 	severities := []string{"critical", "high", "medium", "low", "info"}
 	provenances := []string{"skill", "llm", "llm_l5_verified", "catalog_rollup", "", "signature_trusted"}
 
-	sizes := []struct {
+	type targetSize struct {
 		name string
 		rows int
-	}{
+	}
+	sizes := []targetSize{
 		{"blu-simulator", 4200}, {"openclaw", 2600}, {"vulture", 1600},
 		{"authportal", 1150}, {"magicrouter", 700},
+	}
+	// Many smaller targets, as in a real deployment: the largest target is
+	// then a small share of the table (about 6%). With five targets it was
+	// 41%, and for its LAST page Postgres rightly preferred one pass over the
+	// whole table to walking the target's index, which is the plan this test
+	// exists to keep out of production, where one target is never that share.
+	for n := range 20 {
+		sizes = append(sizes, targetSize{fmt.Sprintf("filler-%02d", n), 3000})
 	}
 	ref := 1
 	var biggest string
