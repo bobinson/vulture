@@ -563,8 +563,11 @@ def _max_turns() -> int:
     unbounded number of model calls — measured at ~16 per attempt, none of it
     visible to `retry_llm_call`'s budget. The tool-loop guard does not cover this:
     it counts TOOL calls, and a turn that produces no tool call is invisible to it.
+
+    Default 50 (0110): at 12 a reasoning model that reads files with tools hit
+    the cap on every batch and a default run added no LLM findings.
     """
-    return max(1, _safe_int_env("VULTURE_LLM_MAX_TURNS", 12))
+    return max(1, _safe_int_env("VULTURE_LLM_MAX_TURNS", 50))
 
 
 _RETRIES_PINNED = False

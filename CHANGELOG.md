@@ -846,9 +846,10 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
     agents `VULTURE_L5_CACHE_PATH=<VULTURE_HOME>/l5_cache.db` (unless set).
     The default install keeps the file it has, so its stored evidence quotes
     are kept; any other install stops sharing that file. Dev mode is unchanged.
-  - Not changed: `VULTURE_LLM_MAX_TURNS` (default 12). A reasoning model that
-    uses many tool calls may still end a batch at that limit; raise it for
-    such a model.
+  - **The default turn limit per LLM call is now 50** (was 12). At 12, every
+    batch on a local reasoning model stopped with `MaxTurnsExceeded`, so a
+    default run added no LLM findings; with the limit raised, the same chaos
+    scan of juice-shop added 43. `VULTURE_LLM_MAX_TURNS` still overrides it.
 
 - **A project kept under a folder named `tests`, `build`, `data`, `.cache`
   and the like is no longer treated as test or build code.** Two path checks

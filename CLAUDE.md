@@ -390,7 +390,7 @@ VULTURE_MAX_SOURCE_CHARS=400000  # Pre-existing per-batch character budget for i
 VULTURE_LLM_GATEWAY_GUESS_CTX=32000  # Window ceiling trusted when the resolved context window is a GUESS (family inference or the bare default) AND a custom OPENAI_BASE_URL is set.
 VULTURE_REQUIRE_LOOP_GUARD=false  # Refuse the LLM phase outright when the tool-loop guard cannot be attached, instead of degrading. The guard raises at VULTURE_LOOP_GLOBAL_LIMIT tool calls; without it the only bound on a runaway loop is VULTURE_AGENT_MAX_AUDIT_SECONDS
 VULTURE_LLM_MAX_CONSECUTIVE_FAILURES=3  # Abort the batch sweep after N CONSECUTIVE failing batches (a success resets the counter, so one blip never ends the phase).
-VULTURE_LLM_MAX_TURNS=12  # Cap on agent turns per LLM call (passed to Runner.run). Bounds a model that keeps calling tools without ever producing a final answer; complements the tool-call loop guard, which counts calls rather than turns
+VULTURE_LLM_MAX_TURNS=50  # Cap on agent turns per LLM call (passed to Runner.run). Bounds a model that keeps calling tools without ever producing a final answer; complements the tool-call loop guard, which counts calls rather than turns
 
 # What the LLM tier actually SEES. The prompt is the input to every
 # LLM-citing agent — cwe, asvs, do178c, chaos, soc2, ssdf, xss, owasp all reach the
