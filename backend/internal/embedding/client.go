@@ -110,6 +110,32 @@ func New() *Client {
 //
 // Backoff is `retryBaseDelay * 2^(attempt-1)` (e.g. 100ms, 200ms, 400ms).
 func (c *Client) doWithRetry(url string, body []byte) (*http.Response, error) {
+	maxAttempts, baseDelay := c.retrySettings()
+
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if attempt > 1 {
+			time.Sleep(baseDelay << (attempt - 2)) // 100, 200, 400ms
+		}
+
+		req, err := c.newRequest(url, body)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.tryOnce(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		// Success or non-retryable client error: return as-is for caller to handle.
+		return resp, nil
+	}
+	return nil, fmt.Errorf("after %d attempts: %w", maxAttempts, lastErr)
+}
+
+// retrySettings returns the attempt count and base delay, falling back
+// to the defaults when a value is zero or negative.
+func (c *Client) retrySettings() (int, time.Duration) {
 	maxAttempts := c.retryMaxAttempts
 	if maxAttempts <= 0 {
 		maxAttempts = defaultRetryMaxAttempts
@@ -118,41 +144,51 @@ func (c *Client) doWithRetry(url string, body []byte) (*http.Response, error) {
 	if baseDelay <= 0 {
 		baseDelay = defaultRetryBaseDelay
 	}
+	return maxAttempts, baseDelay
+}
 
-	var lastErr error
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		if attempt > 1 {
-			time.Sleep(baseDelay << (attempt - 2)) // 100, 200, 400ms
-		}
+// newRequest builds a fresh POST request so the body can be sent again
+// on each attempt.
+func (c *Client) newRequest(url string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.sendsKey() {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	return req, nil
+}
 
-		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-		if err != nil {
-			return nil, fmt.Errorf("create request: %w", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		// 0065 §2.2 (F10): sink guard — never send the key over an
-		// insecure remote endpoint unless allowKeyTransport was granted
-		// in New().
-		if c.apiKey != "" && !c.local && c.allowKeyTransport {
-			req.Header.Set("Authorization", "Bearer "+c.apiKey)
-		}
+// sendsKey reports whether the API key may go on the request.
+// 0065 §2.2 (F10): sink guard — never send the key over an insecure
+// remote endpoint unless allowKeyTransport was granted in New().
+func (c *Client) sendsKey() bool {
+	return c.apiKey != "" && !c.local && c.allowKeyTransport
+}
 
-		resp, err := c.http.Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		// Retryable status: drain & close, record reason, loop.
-		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-			_ = resp.Body.Close()
-			lastErr = fmt.Errorf("status %d: %s", resp.StatusCode, string(respBody))
-			continue
-		}
-		// Success or non-retryable client error: return as-is for caller to handle.
+// tryOnce sends one request. It returns the response when the caller
+// should stop retrying, or an error saying why the attempt should be
+// retried (a network error, or a 5xx / 429 status).
+func (c *Client) tryOnce(req *http.Request) (*http.Response, error) {
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if !isRetryableStatus(resp.StatusCode) {
 		return resp, nil
 	}
-	return nil, fmt.Errorf("after %d attempts: %w", maxAttempts, lastErr)
+	// Retryable status: drain & close, record reason.
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	_ = resp.Body.Close()
+	return nil, fmt.Errorf("status %d: %s", resp.StatusCode, string(respBody))
+}
+
+// isRetryableStatus reports whether a status code is worth another try:
+// any 5xx, or 429 Too Many Requests.
+func isRetryableStatus(code int) bool {
+	return code >= 500 || code == http.StatusTooManyRequests
 }
 
 // Available reports whether the embedding client is configured and ready.

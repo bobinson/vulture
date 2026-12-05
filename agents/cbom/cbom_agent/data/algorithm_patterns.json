@@ -1,0 +1,2178 @@
+{
+ "_comment": "Algorithm detection rows (design \u00a75.5). One row schema shared with tls_patterns.json, checked by cbom_agent.core.detect at load time: bounded quantifiers only (D26), every declared capture names a group. Optional keys: `family_map` (the lower-cased `alg` group -> family, for one row covering several algorithms of one function), `parameter` (a fixed parameter), `mode` (a fixed cipher mode), `provider` (who provides the match, \u00a75.11: a catalog library name of the row's ecosystems, `stdlib` for a language built-in, never linked, or `jca` for a Java JCA call, linked to a catalog JCA provider in the inventory; absent = never linked, as for a JWT algorithm name that any JWT library may consume), `not_on_line` (words that stop the row matching a line). A parameter is captured only when its literal is on the matched line. `use_not_seen` (true for a row that only makes or loads a key: its use is inferred from the uses seen nearby, D34). A `curve` capture is looked up in the policy alias table, so it also reads an OpenSSL signature name (`sha256WithRSAEncryption`, `RSA-SHA256`, `ecdsa-with-SHA384`), whose alias gives the family (D35). A match that starts on the name a line defines, or inside a string literal, is not a use (D33). `label` (true for a row that reads a bare quoted algorithm name, as a JWT `alg`: an item of it is a label, not a call, unless its line calls a JWT sign / verify / encode / decode method; a label counts for a key's use only where no call is in reach, D34). `signer` (the regex group holding the variable a certificate is signed with: the hit is kept only when an earlier line of the same file assigns that name from a row that only makes or loads a key, and takes that key's family, never its parameter, D34). `call_signer` (true for a row whose match ends at a call's opening parenthesis: the variable the certificate is signed with is the call's last argument, read forward to the parenthesis that closes the call, within 20 lines; the hit is then kept and resolved as for `signer`, round 3d). A resolved signer's item is an occurrence of its key's asset, not a finding of its own.",
+ "rows": [
+  {
+   "id": "py-rsa-generate",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "rsa.generate_private_key("
+   ],
+   "regex": "rsa\\.generate_private_key\\((?:[^)\\n]{0,200}key_size\\s{0,4}=\\s{0,4}(?P<bits>\\d{1,6})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "cryptography",
+   "use_not_seen": true
+  },
+  {
+   "id": "py-rsa-pycryptodome",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "RSA.generate("
+   ],
+   "regex": "RSA\\.generate\\((?:\\s{0,4}(?P<bits>\\d{1,6})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "pycryptodome",
+   "use_not_seen": true
+  },
+  {
+   "id": "py-ec-generate",
+   "kind": "algorithm",
+   "family": "ecdh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "ec.generate_private_key("
+   ],
+   "regex": "ec\\.generate_private_key\\((?:\\s{0,4}(?:ec\\.)?(?P<curve>SEC[PT]\\d{3}[RK]1|BrainpoolP\\d{3}R1)\\(\\)|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-dh-parameters",
+   "kind": "algorithm",
+   "family": "dh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "dh.generate_parameters("
+   ],
+   "regex": "dh\\.generate_parameters\\((?:[^)\\n]{0,200}key_size\\s{0,4}=\\s{0,4}(?P<bits>\\d{1,6})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-dsa-generate",
+   "kind": "algorithm",
+   "family": "dsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "dsa.generate_private_key("
+   ],
+   "regex": "dsa\\.generate_private_key\\((?:[^)\\n]{0,200}key_size\\s{0,4}=\\s{0,4}(?P<bits>\\d{1,6})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-eddsa-generate",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "PrivateKey.generate("
+   ],
+   "regex": "(?P<curve>Ed25519|Ed448)PrivateKey\\.generate\\(",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-xdh-generate",
+   "kind": "algorithm",
+   "family": "x25519",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "PrivateKey.generate("
+   ],
+   "regex": "(?P<curve>X25519|X448)PrivateKey\\.generate\\(",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-hashlib",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "hashlib."
+   ],
+   "regex": "hashlib\\.(?P<alg>md5|sha1|sha224|sha256|sha384|sha512|sha3_224|sha3_256|sha3_384|sha3_512|blake2b|blake2s)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha224": "sha-224",
+    "sha256": "sha-256",
+    "sha384": "sha-384",
+    "sha512": "sha-512",
+    "sha3_224": "sha3-224",
+    "sha3_256": "sha3-256",
+    "sha3_384": "sha3-384",
+    "sha3_512": "sha3-512",
+    "blake2b": "blake2b",
+    "blake2s": "blake2s"
+   },
+   "provider": "stdlib",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "py-aesgcm-key",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "AESGCM.generate_key("
+   ],
+   "regex": "AESGCM\\.generate_key\\((?:\\s{0,4}bit_length\\s{0,4}=\\s{0,4}(?P<bits>\\d{3})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "mode": "gcm",
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-cipher-algorithm",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "block-cipher",
+   "function": "symmetric",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "algorithms."
+   ],
+   "regex": "algorithms\\.(?P<alg>AES|AES128|AES256|TripleDES|ChaCha20|Camellia|Blowfish|ARC4|SM4|CAST5|IDEA|SEED)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "aes": "aes",
+    "aes128": "aes",
+    "aes256": "aes",
+    "tripledes": "3des",
+    "chacha20": "chacha20",
+    "camellia": "camellia",
+    "blowfish": "blowfish",
+    "arc4": "rc4",
+    "sm4": "sm4",
+    "cast5": "cast5",
+    "idea": "idea",
+    "seed": "seed"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-kdf",
+   "kind": "algorithm",
+   "family": "kdf",
+   "primitive": "kdf",
+   "function": "kdf",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "PBKDF2HMAC(",
+    "HKDF(",
+    "Scrypt("
+   ],
+   "regex": "(?P<alg>PBKDF2HMAC|HKDF|Scrypt)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "pbkdf2hmac": "pbkdf2",
+    "hkdf": "hkdf",
+    "scrypt": "scrypt"
+   },
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-kdf-hashlib",
+   "kind": "algorithm",
+   "family": "kdf",
+   "primitive": "kdf",
+   "function": "kdf",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "pbkdf2_hmac(",
+    "hashlib.scrypt("
+   ],
+   "regex": "(?P<alg>pbkdf2_hmac|scrypt)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "pbkdf2_hmac": "pbkdf2",
+    "scrypt": "scrypt"
+   }
+  },
+  {
+   "id": "py-hmac",
+   "kind": "algorithm",
+   "family": "hmac",
+   "primitive": "mac",
+   "function": "mac",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "hmac.new(",
+    "hmac.HMAC(",
+    "hmac.digest("
+   ],
+   "regex": "hmac\\.(?:new|HMAC|digest)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "py-pycryptodome-aes",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "block-cipher",
+   "function": "symmetric",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "AES.new("
+   ],
+   "regex": "AES\\.new\\([^)\\n]{0,200}AES\\.MODE_(?P<mode>[A-Z]{2,4})",
+   "ignore_case": false,
+   "captures": {
+    "mode": "mode"
+   },
+   "provider": "pycryptodome"
+  },
+  {
+   "id": "py-ecdsa-sign",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "ec.ECDSA("
+   ],
+   "regex": "ec\\.ECDSA\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-rsa-padding-sign",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "sign(",
+    "verify("
+   ],
+   "regex": "(?:sign|verify)\\([^\\n]{0,300}padding\\.(?:PSS|PKCS1v15)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "cryptography"
+  },
+  {
+   "id": "py-certificate-sign",
+   "kind": "algorithm",
+   "family": "unknown",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    ".sign("
+   ],
+   "regex": "(?<=\\.)sign\\(\\s{0,4}(?P<signer>[A-Za-z_]\\w{0,63})\\s{0,4},\\s{0,4}hashes\\.",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "cryptography",
+   "signer": "signer"
+  },
+  {
+   "id": "py-ecdh-exchange",
+   "kind": "algorithm",
+   "family": "ecdh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "ec.ECDH("
+   ],
+   "regex": "ec\\.ECDH\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "cryptography"
+  },
+  {
+   "id": "go-rsa-generate",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "rsa.GenerateKey("
+   ],
+   "regex": "rsa\\.GenerateKey\\((?:[^,)\\n]{0,100},\\s{0,4}(?P<bits>\\d{1,6})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "stdlib",
+   "use_not_seen": true
+  },
+  {
+   "id": "go-rsa-sign",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "rsa.SignP",
+    "rsa.VerifyP"
+   ],
+   "regex": "rsa\\.(?:SignPKCS1v15|SignPSS|VerifyPKCS1v15|VerifyPSS)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-x509-create-certificate",
+   "kind": "algorithm",
+   "family": "unknown",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "x509.CreateCertificate("
+   ],
+   "regex": "x509\\.CreateCertificate\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "call_signer": true
+  },
+  {
+   "id": "go-rsa-encrypt",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "rsa.EncryptOAEP(",
+    "rsa.EncryptPKCS1v15(",
+    "rsa.DecryptOAEP(",
+    "rsa.DecryptPKCS1v15("
+   ],
+   "regex": "rsa\\.(?:EncryptOAEP|EncryptPKCS1v15|DecryptOAEP|DecryptPKCS1v15)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-x509-rsa-key",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "x509.ParsePKCS1PrivateKey("
+   ],
+   "regex": "x509\\.ParsePKCS1PrivateKey\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "use_not_seen": true
+  },
+  {
+   "id": "go-ecdsa-generate",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "ecdsa.GenerateKey("
+   ],
+   "regex": "ecdsa\\.GenerateKey\\((?:\\s{0,4}elliptic\\.(?P<curve>P\\d{3})\\(\\)|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-ecdsa-use",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "ecdsa.Sign",
+    "ecdsa.Verify"
+   ],
+   "regex": "ecdsa\\.(?:SignASN1|Sign|VerifyASN1|Verify)\\((?:[^\\n]{0,200}elliptic\\.(?P<curve>P\\d{3})\\(\\)|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-elliptic-curve",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "elliptic.P"
+   ],
+   "regex": "elliptic\\.(?P<curve>P224|P256|P384|P521)\\(\\)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "stdlib",
+   "not_on_line": [
+    "ecdh.",
+    "ecdsa.GenerateKey(",
+    "ecdsa.Sign",
+    "ecdsa.Verify"
+   ]
+  },
+  {
+   "id": "go-x509-ec-key",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "x509.ParseECPrivateKey("
+   ],
+   "regex": "x509\\.ParseECPrivateKey\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-hmac",
+   "kind": "algorithm",
+   "family": "hmac",
+   "primitive": "mac",
+   "function": "mac",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "hmac.New("
+   ],
+   "regex": "hmac\\.New\\((?!\\s{0,4}(?:md5|sha1|sha256|sha512)\\.New(?![A-Za-z0-9_]))",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-hmac-md5",
+   "kind": "algorithm",
+   "family": "hmac",
+   "primitive": "mac",
+   "function": "mac",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "hmac.New("
+   ],
+   "regex": "hmac\\.New\\(\\s{0,4}md5\\.New(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "MD5"
+  },
+  {
+   "id": "go-hmac-sha1",
+   "kind": "algorithm",
+   "family": "hmac",
+   "primitive": "mac",
+   "function": "mac",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "hmac.New("
+   ],
+   "regex": "hmac\\.New\\(\\s{0,4}sha1\\.New(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "SHA-1"
+  },
+  {
+   "id": "go-hmac-sha256",
+   "kind": "algorithm",
+   "family": "hmac",
+   "primitive": "mac",
+   "function": "mac",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "hmac.New("
+   ],
+   "regex": "hmac\\.New\\(\\s{0,4}sha256\\.New(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "SHA-256"
+  },
+  {
+   "id": "go-hmac-sha512",
+   "kind": "algorithm",
+   "family": "hmac",
+   "primitive": "mac",
+   "function": "mac",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "hmac.New("
+   ],
+   "regex": "hmac\\.New\\(\\s{0,4}sha512\\.New(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "SHA-512"
+  },
+  {
+   "id": "go-x509-parse-key",
+   "kind": "algorithm",
+   "family": "unknown",
+   "primitive": null,
+   "function": null,
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "x509.ParsePKCS8PrivateKey(",
+    "x509.ParsePKIXPublicKey("
+   ],
+   "regex": "x509\\.(?:ParsePKCS8PrivateKey|ParsePKIXPublicKey)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "confirmed_by": "go-key-type-check",
+   "within": 8,
+   "use_not_seen": true
+  },
+  {
+   "id": "go-key-type-check",
+   "kind": "algorithm",
+   "family": "unknown",
+   "primitive": null,
+   "function": null,
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "ecdsa.PrivateKey)",
+    "ecdsa.PublicKey)",
+    "rsa.PrivateKey)",
+    "rsa.PublicKey)",
+    "ed25519.PrivateKey)",
+    "ed25519.PublicKey)"
+   ],
+   "regex": "(?<=\\.)\\(\\s{0,2}\\*?(?P<alg>ecdsa|rsa|ed25519)\\.(?:PrivateKey|PublicKey)\\)",
+   "ignore_case": false,
+   "captures": {},
+   "marker": true,
+   "family_map": {
+    "ecdsa": "ecdsa",
+    "rsa": "rsa",
+    "ed25519": "eddsa"
+   }
+  },
+  {
+   "id": "go-ed25519-generate",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "ed25519.GenerateKey("
+   ],
+   "regex": "ed25519\\.GenerateKey\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "Ed25519",
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-ed25519-use",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "ed25519.Sign(",
+    "ed25519.Verify("
+   ],
+   "regex": "ed25519\\.(?:Sign|Verify)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "Ed25519"
+  },
+  {
+   "id": "go-ecdh-generate",
+   "kind": "algorithm",
+   "family": "ecdh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "ecdh."
+   ],
+   "regex": "ecdh\\.(?P<curve>P256|P384|P521|X25519)\\(\\)\\.GenerateKey\\(",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-mlkem-generate",
+   "kind": "algorithm",
+   "family": "ml-kem",
+   "primitive": "kem",
+   "function": "key_establishment",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "mlkem.GenerateKey"
+   ],
+   "regex": "mlkem\\.GenerateKey(?P<bits>512|768|1024)\\(",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-hash",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "md5.",
+    "sha1.",
+    "sha256.",
+    "sha512."
+   ],
+   "regex": "(?P<alg>md5|sha1|sha256|sha512)\\.(?:New|Sum)",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha224": "sha-224",
+    "sha256": "sha-256",
+    "sha384": "sha-384",
+    "sha512": "sha-512",
+    "sha3_224": "sha3-224",
+    "sha3_256": "sha3-256",
+    "sha3_384": "sha3-384",
+    "sha3_512": "sha3-512",
+    "blake2b": "blake2b",
+    "blake2s": "blake2s"
+   },
+   "provider": "stdlib",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "go-block-cipher",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "block-cipher",
+   "function": "symmetric",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "aes.NewCipher(",
+    "des.New"
+   ],
+   "regex": "(?P<alg>aes|des)\\.New(?:TripleDES)?Cipher\\(",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "aes": "aes",
+    "des": "des"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "js-create-hash",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "createHash("
+   ],
+   "regex": "createHash\\(\\s{0,4}['\\\"](?P<alg>md5|sha1|sha256|sha384|sha512|sha3-256|sha3-384|sha3-512)['\\\"]",
+   "ignore_case": true,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha-1": "sha-1",
+    "sha256": "sha-256",
+    "sha-256": "sha-256",
+    "sha384": "sha-384",
+    "sha-384": "sha-384",
+    "sha512": "sha-512",
+    "sha-512": "sha-512",
+    "sha3-256": "sha3-256",
+    "sha3-384": "sha3-384",
+    "sha3-512": "sha3-512"
+   },
+   "provider": "stdlib",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "js-aes-cipher",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "block-cipher",
+   "function": "symmetric",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "createCipheriv("
+   ],
+   "regex": "createCipheriv\\(\\s{0,4}['\\\"]aes-(?P<bits>128|192|256)-(?P<mode>[a-z]{2,4})['\\\"]",
+   "ignore_case": true,
+   "captures": {
+    "key_size": "bits",
+    "mode": "mode"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "js-rsa-keypair",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "generateKeyPair"
+   ],
+   "regex": "generateKeyPair(?:Sync)?\\(\\s{0,4}['\\\"]rsa['\\\"](?:[^)\\n]{0,200}modulusLength:\\s{0,4}(?P<bits>\\d{3,5})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "stdlib",
+   "use_not_seen": true
+  },
+  {
+   "id": "js-rsa-sign",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "createSign(",
+    "createVerify(",
+    "crypto.sign(",
+    "crypto.verify("
+   ],
+   "regex": "(?:create(?:Sign|Verify)|crypto\\.(?:sign|verify))\\(\\s{0,4}['\"](?:(?P<name>(?i:(?:md5|sha1|sha224|sha256|sha384|sha512)withrsaencryption|rsa-(?:md5|sha1|sha224|sha256|sha384|sha512)|ecdsa-with-(?:sha1|sha224|sha256|sha384|sha512)))['\"]|(?=RSA-|rsa-))",
+   "ignore_case": false,
+   "captures": {
+    "curve": "name"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "js-sign-hash",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "createSign(",
+    "createVerify(",
+    "crypto.sign(",
+    "crypto.verify("
+   ],
+   "regex": "(?:create(?:Sign|Verify)|crypto\\.(?:sign|verify))\\(\\s{0,4}['\"](?i:rsa-|ecdsa-with-|)(?P<alg>(?i:md5|sha1|sha224|sha256|sha384|sha512))(?i:withrsaencryption|)['\"]",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha224": "sha-224",
+    "sha256": "sha-256",
+    "sha384": "sha-384",
+    "sha512": "sha-512"
+   }
+  },
+  {
+   "id": "js-ed25519-keypair",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "generateKeyPair"
+   ],
+   "regex": "generateKeyPair(?:Sync)?\\(\\s{0,4}['\"]ed25519['\"]",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "Ed25519"
+  },
+  {
+   "id": "js-ed448-keypair",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "generateKeyPair"
+   ],
+   "regex": "generateKeyPair(?:Sync)?\\(\\s{0,4}['\"]ed448['\"]",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "Ed448"
+  },
+  {
+   "id": "js-ec-keypair",
+   "kind": "algorithm",
+   "family": "ecdh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "generateKeyPair"
+   ],
+   "regex": "generateKeyPair(?:Sync)?\\(\\s{0,4}['\"]ec['\"](?:[^)\\n]{0,200}namedCurve:\\s{0,4}['\"](?P<curve>[A-Za-z0-9-]{3,24})['\"]|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "js-forge-md",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "forge.md."
+   ],
+   "regex": "forge\\.md\\.(?P<alg>md5|sha1|sha256|sha384|sha512)\\.create\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "node-forge",
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha256": "sha-256",
+    "sha384": "sha-384",
+    "sha512": "sha-512"
+   },
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "js-forge-rsa",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "forge.pki.rsa.generateKeyPair("
+   ],
+   "regex": "forge\\.pki\\.rsa\\.generateKeyPair\\((?:\\s{0,4}(?P<bits>\\d{3,5})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "node-forge",
+   "use_not_seen": true
+  },
+  {
+   "id": "java-cipher",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "block-cipher",
+   "function": "symmetric",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "Cipher.getInstance("
+   ],
+   "regex": "Cipher\\.getInstance\\(\\s{0,4}\\\"(?P<alg>AES|DESede|DES|RC4|ARCFOUR|Blowfish|ChaCha20)(?:/(?P<mode>[A-Za-z]{2,5})|)",
+   "ignore_case": false,
+   "captures": {
+    "mode": "mode"
+   },
+   "family_map": {
+    "aes": "aes",
+    "des": "des",
+    "desede": "3des",
+    "rc4": "rc4",
+    "arcfour": "rc4",
+    "blowfish": "blowfish",
+    "chacha20": "chacha20"
+   },
+   "provider": "jca"
+  },
+  {
+   "id": "java-rsa-cipher",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "Cipher.getInstance("
+   ],
+   "regex": "Cipher\\.getInstance\\(\\s{0,4}\\\"RSA[/\\\"]",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "jca"
+  },
+  {
+   "id": "java-rsa-keypair",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "KeyPairGenerator.getInstance("
+   ],
+   "regex": "KeyPairGenerator\\.getInstance\\(\\s{0,4}\\\"RSA\\\"",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "jca",
+   "use_not_seen": true
+  },
+  {
+   "id": "java-ec-keypair",
+   "kind": "algorithm",
+   "family": "ecdh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "KeyPairGenerator.getInstance("
+   ],
+   "regex": "KeyPairGenerator\\.getInstance\\(\\s{0,4}\\\"EC\\\"",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "jca"
+  },
+  {
+   "id": "java-message-digest",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "MessageDigest.getInstance("
+   ],
+   "regex": "MessageDigest\\.getInstance\\(\\s{0,4}\\\"(?P<alg>MD5|SHA-1|SHA1|SHA-256|SHA-384|SHA-512|SHA3-256|SHA3-384|SHA3-512)\\\"",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha-1": "sha-1",
+    "sha256": "sha-256",
+    "sha-256": "sha-256",
+    "sha384": "sha-384",
+    "sha-384": "sha-384",
+    "sha512": "sha-512",
+    "sha-512": "sha-512",
+    "sha3-256": "sha3-256",
+    "sha3-384": "sha3-384",
+    "sha3-512": "sha3-512"
+   },
+   "provider": "jca",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "java-signature",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "Signature.getInstance("
+   ],
+   "regex": "Signature\\.getInstance\\(\\s{0,4}\\\"[A-Za-z0-9]{1,12}with(?P<alg>RSA|ECDSA|DSA)\\\"",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "rsa": "rsa",
+    "ecdsa": "ecdsa",
+    "dsa": "dsa"
+   },
+   "provider": "jca"
+  },
+  {
+   "id": "cs-rsa-create",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "csharp"
+   ],
+   "anchors": [
+    "RSA.Create("
+   ],
+   "regex": "RSA\\.Create\\((?:\\s{0,4}(?P<bits>\\d{3,5})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "System.Security.Cryptography.*",
+   "use_not_seen": true
+  },
+  {
+   "id": "cs-hash-create",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "csharp"
+   ],
+   "anchors": [
+    ".Create()"
+   ],
+   "regex": "(?P<alg>MD5|SHA1|SHA256|SHA384|SHA512)\\.Create\\(\\)",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha-1": "sha-1",
+    "sha256": "sha-256",
+    "sha-256": "sha-256",
+    "sha384": "sha-384",
+    "sha-384": "sha-384",
+    "sha512": "sha-512",
+    "sha-512": "sha-512",
+    "sha3-256": "sha3-256",
+    "sha3-384": "sha3-384",
+    "sha3-512": "sha3-512"
+   },
+   "provider": "System.Security.Cryptography.*",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "rb-rsa-new",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "ruby"
+   ],
+   "anchors": [
+    "OpenSSL::PKey::RSA."
+   ],
+   "regex": "OpenSSL::PKey::RSA\\.(?:new|generate)\\((?:\\s{0,4}(?P<bits>\\d{3,5})(?!\\d)|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "openssl",
+   "use_not_seen": true
+  },
+  {
+   "id": "rb-digest",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "ruby"
+   ],
+   "anchors": [
+    "OpenSSL::Digest::",
+    "Digest::"
+   ],
+   "regex": "Digest::(?P<alg>MD5|SHA1|SHA256|SHA384|SHA512)\\b",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha-1": "sha-1",
+    "sha256": "sha-256",
+    "sha-256": "sha-256",
+    "sha384": "sha-384",
+    "sha-384": "sha-384",
+    "sha512": "sha-512",
+    "sha-512": "sha-512",
+    "sha3-256": "sha3-256",
+    "sha3-384": "sha3-384",
+    "sha3-512": "sha3-512"
+   },
+   "provider": "stdlib",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "php-hash",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "md5(",
+    "sha1("
+   ],
+   "regex": "(?P<alg>md5|sha1)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha-1": "sha-1",
+    "sha256": "sha-256",
+    "sha-256": "sha-256",
+    "sha384": "sha-384",
+    "sha-384": "sha-384",
+    "sha512": "sha-512",
+    "sha-512": "sha-512",
+    "sha3-256": "sha3-256",
+    "sha3-384": "sha3-384",
+    "sha3-512": "sha3-512"
+   },
+   "provider": "stdlib",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "php-sodium-sign",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_sign(?:_[a-z0-9_]{1,40}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "Ed25519"
+  },
+  {
+   "id": "php-sodium-compat-sign",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_sign(?:_[a-z0-9_]{1,40}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "parameter": "Ed25519"
+  },
+  {
+   "id": "php-sodium-box",
+   "kind": "algorithm",
+   "family": "x25519",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_(?:box|kx|scalarmult)(?:_[a-z0-9_]{1,40}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "not_on_line": [
+    "scalarmult_ristretto255",
+    "scalarmult_ed25519"
+   ]
+  },
+  {
+   "id": "php-sodium-compat-box",
+   "kind": "algorithm",
+   "family": "x25519",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_(?:box|kx|scalarmult)(?:_[a-z0-9_]{1,40}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "not_on_line": [
+    "scalarmult_ristretto255",
+    "scalarmult_ed25519"
+   ]
+  },
+  {
+   "id": "php-sodium-aes256gcm",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_aead_aes256gcm(?:_[a-z_]{1,20}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "parameter": "256",
+   "mode": "gcm"
+  },
+  {
+   "id": "php-sodium-compat-aes256gcm",
+   "kind": "algorithm",
+   "family": "aes",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_aead_aes256gcm(?:_[a-z_]{1,20}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "parameter": "256",
+   "mode": "gcm"
+  },
+  {
+   "id": "php-sodium-aead",
+   "kind": "algorithm",
+   "family": "chacha20-poly1305",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_(?:aead|secretstream)_(?P<alg>xchacha20poly1305|chacha20poly1305|aegis128l|aegis256)(?:_[a-z_]{1,24}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "xchacha20poly1305": "xchacha20-poly1305",
+    "chacha20poly1305": "chacha20-poly1305",
+    "aegis128l": "aegis-128l",
+    "aegis256": "aegis-256"
+   }
+  },
+  {
+   "id": "php-sodium-compat-aead",
+   "kind": "algorithm",
+   "family": "chacha20-poly1305",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_(?:aead|secretstream)_(?P<alg>xchacha20poly1305|chacha20poly1305|aegis128l|aegis256)(?:_[a-z_]{1,24}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "family_map": {
+    "xchacha20poly1305": "xchacha20-poly1305",
+    "chacha20poly1305": "chacha20-poly1305",
+    "aegis128l": "aegis-128l",
+    "aegis256": "aegis-256"
+   }
+  },
+  {
+   "id": "php-sodium-secretbox",
+   "kind": "algorithm",
+   "family": "xsalsa20-poly1305",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_secretbox(?P<alg>_xchacha20poly1305|)(?:_[a-z]{1,10}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "": "xsalsa20-poly1305",
+    "_xchacha20poly1305": "xchacha20-poly1305"
+   }
+  },
+  {
+   "id": "php-sodium-compat-secretbox",
+   "kind": "algorithm",
+   "family": "xsalsa20-poly1305",
+   "primitive": "ae",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_secretbox(?P<alg>_xchacha20poly1305|)(?:_[a-z]{1,10}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "family_map": {
+    "": "xsalsa20-poly1305",
+    "_xchacha20poly1305": "xchacha20-poly1305"
+   }
+  },
+  {
+   "id": "php-sodium-stream",
+   "kind": "algorithm",
+   "family": "xsalsa20",
+   "primitive": "stream-cipher",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_stream(?P<alg>_xchacha20|_xsalsa20|_chacha20|_salsa20|)(?:_[a-z_]{1,20}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "": "xsalsa20",
+    "_xsalsa20": "xsalsa20",
+    "_xchacha20": "xchacha20",
+    "_chacha20": "chacha20",
+    "_salsa20": "salsa20"
+   }
+  },
+  {
+   "id": "php-sodium-compat-stream",
+   "kind": "algorithm",
+   "family": "xsalsa20",
+   "primitive": "stream-cipher",
+   "function": "symmetric",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_stream(?P<alg>_xchacha20|_xsalsa20|_chacha20|_salsa20|)(?:_[a-z_]{1,20}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "family_map": {
+    "": "xsalsa20",
+    "_xsalsa20": "xsalsa20",
+    "_xchacha20": "xchacha20",
+    "_chacha20": "chacha20",
+    "_salsa20": "salsa20"
+   }
+  },
+  {
+   "id": "php-sodium-generichash",
+   "kind": "algorithm",
+   "family": "blake2b",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_generichash(?:_[a-z]{1,10}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "php-sodium-compat-generichash",
+   "kind": "algorithm",
+   "family": "blake2b",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_generichash(?:_[a-z]{1,10}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "php-sodium-pwhash",
+   "kind": "algorithm",
+   "family": "argon2",
+   "primitive": "kdf",
+   "function": "kdf",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_pwhash(?P<alg>_scryptsalsa208sha256|)(?:_[a-z_]{1,20}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "": "argon2",
+    "_scryptsalsa208sha256": "scrypt"
+   }
+  },
+  {
+   "id": "php-sodium-compat-pwhash",
+   "kind": "algorithm",
+   "family": "argon2",
+   "primitive": "kdf",
+   "function": "kdf",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_pwhash(?P<alg>_scryptsalsa208sha256|)(?:_[a-z_]{1,20}|)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat",
+   "family_map": {
+    "": "argon2",
+    "_scryptsalsa208sha256": "scrypt"
+   }
+  },
+  {
+   "id": "php-sodium-kdf",
+   "kind": "algorithm",
+   "family": "kdf",
+   "primitive": "kdf",
+   "function": "kdf",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "sodium_crypto_"
+   ],
+   "regex": "sodium_crypto_kdf_(?:derive_from_key|keygen)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "php-sodium-compat-kdf",
+   "kind": "algorithm",
+   "family": "kdf",
+   "primitive": "kdf",
+   "function": "kdf",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "ParagonIE_Sodium_Compat::crypto_"
+   ],
+   "regex": "ParagonIE_Sodium_Compat::crypto_kdf_(?:derive_from_key|keygen)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "paragonie/sodium_compat"
+  },
+  {
+   "id": "php-openssl-sign",
+   "kind": "algorithm",
+   "family": "unknown",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "openssl_sign",
+    "openssl_verify"
+   ],
+   "regex": "openssl_(?:sign|verify)\\s{0,2}\\((?:(?=[^\\n]{0,300}['\"](?P<name>(?i:(?:md5|sha1|sha224|sha256|sha384|sha512)withrsaencryption|rsa-(?:md5|sha1|sha224|sha256|sha384|sha512)|ecdsa-with-(?:sha1|sha224|sha256|sha384|sha512)))['\"])|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "name"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "php-openssl-sign-hash",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "openssl_sign",
+    "openssl_verify"
+   ],
+   "regex": "openssl_(?:sign|verify)\\s{0,2}\\((?=[^\\n]{0,300}['\"](?i:rsa-|ecdsa-with-|)(?P<alg>(?i:md5|sha1|sha224|sha256|sha384|sha512))(?i:withrsaencryption|)['\"])",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha224": "sha-224",
+    "sha256": "sha-256",
+    "sha384": "sha-384",
+    "sha512": "sha-512"
+   }
+  },
+  {
+   "id": "php-openssl-algo",
+   "kind": "algorithm",
+   "family": "hash",
+   "primitive": "hash",
+   "function": "hash",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "OPENSSL_ALGO_"
+   ],
+   "regex": "OPENSSL_ALGO_(?P<alg>MD5|SHA1|SHA224|SHA256|SHA384|SHA512)(?![A-Z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib",
+   "family_map": {
+    "md5": "md5",
+    "sha1": "sha-1",
+    "sha224": "sha-224",
+    "sha256": "sha-256",
+    "sha384": "sha-384",
+    "sha512": "sha-512"
+   },
+   "not_on_line": [
+    "HMAC(",
+    "Mac.getInstance(\"Hmac",
+    "createHmac(",
+    "hash_hmac(",
+    "hmac.New(",
+    "hmac.new("
+   ]
+  },
+  {
+   "id": "php-openssl-envelope",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "openssl_seal",
+    "openssl_open",
+    "openssl_public_encrypt",
+    "openssl_private_decrypt"
+   ],
+   "regex": "openssl_(?:seal|open|public_encrypt|private_decrypt)\\s{0,2}\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "stdlib"
+  },
+  {
+   "id": "php-openssl-pkey-rsa",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "pke",
+   "function": "key_establishment",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "openssl_pkey_new"
+   ],
+   "regex": "openssl_pkey_new\\s{0,2}\\((?=[^\\n]{0,300}OPENSSL_KEYTYPE_RSA(?![A-Z0-9_]))(?:(?=[^\\n]{0,300}private_key_bits['\\\"]\\s{0,4}=>\\s{0,4}(?P<bits>\\d{3,5})(?!\\d))|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "stdlib",
+   "use_not_seen": true
+  },
+  {
+   "id": "php-openssl-pkey-ec",
+   "kind": "algorithm",
+   "family": "ecdh",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "openssl_pkey_new"
+   ],
+   "regex": "openssl_pkey_new\\s{0,2}\\((?=[^\\n]{0,300}OPENSSL_KEYTYPE_EC(?![A-Z0-9_]))(?:(?=[^\\n]{0,300}curve_name['\\\"]\\s{0,4}=>\\s{0,4}['\\\"](?P<curve>[A-Za-z0-9-]{3,24})['\\\"])|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "php-openssl-pkey-dsa",
+   "kind": "algorithm",
+   "family": "dsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "openssl_pkey_new"
+   ],
+   "regex": "openssl_pkey_new\\s{0,2}\\((?=[^\\n]{0,300}OPENSSL_KEYTYPE_DSA(?![A-Z0-9_]))(?:(?=[^\\n]{0,300}private_key_bits['\\\"]\\s{0,4}=>\\s{0,4}(?P<bits>\\d{3,5})(?!\\d))|)",
+   "ignore_case": false,
+   "captures": {
+    "key_size": "bits"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "rs-ring-agreement",
+   "kind": "algorithm",
+   "family": "x25519",
+   "primitive": "key-agree",
+   "function": "key_establishment",
+   "languages": [
+    "rust"
+   ],
+   "anchors": [
+    "agreement::X25519"
+   ],
+   "regex": "agreement::X25519\\b",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "ring"
+  },
+  {
+   "id": "jwt-es256",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go",
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "kotlin",
+    "csharp",
+    "ruby",
+    "php"
+   ],
+   "anchors": [
+    "\"ES256",
+    "'ES256"
+   ],
+   "regex": "[\"'](?:ES256)[\"']",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "P-256",
+   "label": true
+  },
+  {
+   "id": "jwt-es384",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go",
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "kotlin",
+    "csharp",
+    "ruby",
+    "php"
+   ],
+   "anchors": [
+    "\"ES384",
+    "'ES384"
+   ],
+   "regex": "[\"'](?:ES384)[\"']",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "P-384",
+   "label": true
+  },
+  {
+   "id": "jwt-es512",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go",
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "kotlin",
+    "csharp",
+    "ruby",
+    "php"
+   ],
+   "anchors": [
+    "\"ES512",
+    "'ES512"
+   ],
+   "regex": "[\"'](?:ES512)[\"']",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "P-521",
+   "label": true
+  },
+  {
+   "id": "jwt-rsa",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go",
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "kotlin",
+    "csharp",
+    "ruby",
+    "php"
+   ],
+   "anchors": [
+    "\"RS256",
+    "'RS256",
+    "\"RS384",
+    "'RS384",
+    "\"RS512",
+    "'RS512",
+    "\"PS256",
+    "'PS256",
+    "\"PS384",
+    "'PS384",
+    "\"PS512",
+    "'PS512"
+   ],
+   "regex": "[\"'](?:RS256|RS384|RS512|PS256|PS384|PS512)[\"']",
+   "ignore_case": false,
+   "captures": {},
+   "label": true
+  },
+  {
+   "id": "jwt-eddsa",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go",
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "kotlin",
+    "csharp",
+    "ruby",
+    "php"
+   ],
+   "anchors": [
+    "\"EdDSA",
+    "'EdDSA"
+   ],
+   "regex": "[\"'](?:EdDSA)[\"']",
+   "ignore_case": false,
+   "captures": {},
+   "label": true
+  },
+  {
+   "id": "go-jwt-rsa",
+   "kind": "algorithm",
+   "family": "rsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "SigningMethodRS",
+    "SigningMethodPS",
+    "jose.RS",
+    "jose.PS",
+    "jwa.RS",
+    "jwa.PS"
+   ],
+   "regex": "(?<![A-Za-z0-9_])(?:SigningMethod|jose\\.|jwa\\.)(?:RS|PS)(?:256|384|512)(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {}
+  },
+  {
+   "id": "go-jwt-es256",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "SigningMethodES256",
+    "jose.ES256",
+    "jwa.ES256"
+   ],
+   "regex": "(?<![A-Za-z0-9_])(?:SigningMethod|jose\\.|jwa\\.)ES256(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "P-256"
+  },
+  {
+   "id": "go-jwt-es384",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "SigningMethodES384",
+    "jose.ES384",
+    "jwa.ES384"
+   ],
+   "regex": "(?<![A-Za-z0-9_])(?:SigningMethod|jose\\.|jwa\\.)ES384(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "P-384"
+  },
+  {
+   "id": "go-jwt-es512",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "SigningMethodES512",
+    "jose.ES512",
+    "jwa.ES512"
+   ],
+   "regex": "(?<![A-Za-z0-9_])(?:SigningMethod|jose\\.|jwa\\.)ES512(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "P-521"
+  },
+  {
+   "id": "go-jwt-eddsa",
+   "kind": "algorithm",
+   "family": "eddsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "SigningMethodEdDSA",
+    "jose.EdDSA",
+    "jwa.EdDSA"
+   ],
+   "regex": "(?<![A-Za-z0-9_])(?:SigningMethod|jose\\.|jwa\\.)EdDSA(?![A-Za-z0-9_])",
+   "ignore_case": false,
+   "captures": {}
+  }
+ ]
+}

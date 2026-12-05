@@ -3,6 +3,8 @@
 Integrate Vulture compliance audits into your CI/CD pipelines. CI runners act as thin clients (Mode D) that submit scan requests to a centralized Vulture server (Mode B). The CI runner never executes the backend, agents, or LLMs itself.
 
 > No server? To gate a pull request or a commit on the CWE skills alone (changed files only, no backend, no LLM), use `vulture-offline-skills`. See [offline_skills_gate.md](offline_skills_gate.md).
+>
+> No server, and you want a post-quantum readiness report (CBOM)? `vulture check --types cbom` runs on the CI runner itself. See [Offline PQC check](#offline-pqc-check-vulture-check).
 
 ```
 CI runner (ephemeral)                 Central server (persistent VM)
@@ -317,6 +319,195 @@ The JSON output contains:
   "summary": { "critical": 0, "high": 1, "medium": 3, "low": 5, "info": 2 }
 }
 ```
+
+### SARIF, HTML and Markdown
+
+`--output sarif`, `--output html` and `--output md` render the finished audit
+from the server's JSON. SARIF goes to GitHub code scanning; Markdown suits a
+job summary:
+
+```bash
+vulture scan <git-url> --server $VULTURE_SERVER --api-key $KEY --wait --output sarif > vulture.sarif
+vulture scan <git-url> --server $VULTURE_SERVER --api-key $KEY --wait --output md >> "$GITHUB_STEP_SUMMARY"
+```
+
+### CycloneDX and CSV (CBOM)
+
+When the run includes the opt-in `cbom` agent, `--output cyclonedx` downloads
+the audit's CycloneDX CBOM document and `--output csv` the same as CSV. Both
+need `cbom` in `--types`; without it the CLI exits 2 before it sends
+anything. If the audit has no document, the CLI prints the server's reason
+(for example `not_built`) and exits 2.
+
+```bash
+vulture scan <git-url> --server $VULTURE_SERVER --api-key $KEY --wait \
+  --types cwe,cbom --output cyclonedx > cbom.cdx.json
+```
+
+### Unknown `--output` values
+
+An unknown `--output` value does not fail the job. The CLI writes the text
+summary, keeps its usual exit code, and prints a warning on stderr, so the CI
+log shows the mistake:
+
+```
+  Warning: unknown --output "xml", writing the text summary (want text, json, sarif, html, md, cyclonedx or csv)
+```
+
+The same holds for `vulture prove --output` (which does not take `cyclonedx`
+or `csv`). `vulture check --output` is strict: an unknown format is exit 2.
+
+---
+
+## Offline PQC check (`vulture check`)
+
+`vulture check --types cbom` lists the cryptography in the checked-out
+repository and checks it for post-quantum readiness (see
+[cbom_agent.md](cbom_agent.md)). It runs on the CI runner. It needs **no
+server, no API key and no network** once Vulture is installed, so it needs
+none of the secrets above.
+
+What to know before you add it:
+
+- **It needs the native install**, which brings `vulture-ci` and the Python
+  runtime the check runs on. The single `vulture-linux-amd64` binary used in
+  the audit job above cannot run `check`. Install with `install.sh` and a
+  Python 3.12 or 3.13 on the runner.
+- **It scans the whole repository** by default. `--base <ref>` checks only
+  the files changed since the merge base with `<ref>`; that needs the history
+  (`fetch-depth: 0`).
+- **It alerts, it does not block.** It exits 0 whatever it finds. Add
+  `--exit-on <severity>` to fail the job on findings at or above that
+  severity (exit 1). Exit 2 means the check itself failed; it is never a pass.
+- **Several outputs in one run.** `--output FORMAT=PATH` can be repeated; at
+  most one output goes to stdout.
+
+### GitHub Actions example
+
+```yaml
+name: PQC readiness (CBOM)
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  security-events: write   # needed to upload SARIF to code scanning
+
+jobs:
+  cbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Vulture (native, with the Python runtime)
+        env:
+          VULTURE_USE_SYSTEM_PYTHON: "1"   # fail if no Python 3.12+ is found
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: CBOM check (offline)
+        run: |
+          vulture check --types cbom \
+            --output text \
+            --output sarif=vulture-cbom.sarif \
+            --output md=vulture-cbom.md \
+            --output cyclonedx=vulture-cbom.cdx.json \
+            --output csv=vulture-cbom.csv
+
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f vulture-cbom.md ]; then cat vulture-cbom.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: vulture-cbom.sarif
+          category: vulture-cbom
+
+      - name: Keep the CBOM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulture-cbom
+          path: |
+            vulture-cbom.cdx.json
+            vulture-cbom.csv
+          retention-days: 90
+```
+
+Notes on the example:
+
+- `--output text` keeps a readable report in the job log. Without any
+  `--output`, `check` prints text; once you give one, it writes only what you
+  ask for.
+- Write the Markdown to a file and append it to `$GITHUB_STEP_SUMMARY`, as
+  above. Do not point `--output md=` at `$GITHUB_STEP_SUMMARY` itself: each
+  output is written to a temporary file and renamed over the target, which
+  would replace the summary instead of adding to it.
+- SARIF `ruleId` is the finding's `check_id` (for example
+  `cbom.key_establishment.rsa`), and each result carries a stable
+  `partialFingerprints` value, so code scanning keeps one alert per finding
+  across runs. Levels: `critical`/`high` are `error`, `medium` is `warning`,
+  `low`/`info` are `note`. No code snippet is uploaded.
+- To pin a release, set `VULTURE_VERSION: vX.Y.Z` next to
+  `VULTURE_USE_SYSTEM_PYTHON` in the install step.
+- `.github/workflow-examples/vulture-audit.yml` has a shorter, commented-out
+  version (the check and the SARIF upload) to add to the server audit job.
+
+### Gating
+
+To fail the job on high findings or worse:
+
+```yaml
+      - name: CBOM check (offline, gate on high)
+        run: vulture check --types cbom --exit-on high --output text --output sarif=vulture-cbom.sarif
+```
+
+The exit code is decided from the full finding list, before any output is
+cut to GitHub's limits. Keep `if: always()` on the upload steps, so the SARIF
+and the CBOM are kept when the gate fails the job.
+
+### Only the changed files of a pull request
+
+```yaml
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # --base needs the merge base
+
+      # ... install steps as above ...
+
+      - name: CBOM check of the changed files
+        if: github.event_name == 'pull_request'
+        run: |
+          vulture check --types cbom --base "origin/${{ github.base_ref }}" \
+            --output text --output sarif=vulture-cbom.sarif
+```
+
+In this mode the readiness covers only the changed files, and the CycloneDX
+file says `vulture:scope=changed-files` with `compositions` incomplete. Use
+the default whole-repository run for the inventory you keep. A shallow clone
+with no merge base is exit 2, with a hint to fetch more history.
+
+### Exit codes of `vulture check`
+
+| Code | Meaning |
+|------|---------|
+| 0 | Pass, or no files to check. Always 0 without `--exit-on` |
+| 1 | A finding is at or above `--exit-on` |
+| 2 | The check failed: usage error, git error, engine error, or an output could not be written |
+
+Full flag list: [cli_usage.md](cli_usage.md#vulture-check).
 
 ---
 

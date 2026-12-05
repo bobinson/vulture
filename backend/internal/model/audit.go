@@ -30,7 +30,12 @@ type Audit struct {
 	// mapper agent's result event (feature 0063). Stored as an opaque JSON blob
 	// so it survives reload/replay; the edition→CWE membership that produced it
 	// lives in the Python shared library, so the backend never interprets it.
-	OwaspCoverage  json.RawMessage `json:"owasp_coverage,omitempty"`
+	OwaspCoverage json.RawMessage `json:"owasp_coverage,omitempty"`
+	// PQCReadiness is the CBOM agent's pqc_readiness block (feature 0110
+	// §5.10), stored as the agent sent it (D8), except that `document` reads
+	// not_stored when the document could not be saved. Opaque to the backend
+	// apart from that one key.
+	PQCReadiness   json.RawMessage `json:"pqc_readiness,omitempty"`
 	ProveResults   []ProveResult   `json:"prove_results,omitempty"`
 	ProveCount     int             `json:"prove_count,omitempty"`
 	WebhookURL     string          `json:"webhook_url,omitempty"`

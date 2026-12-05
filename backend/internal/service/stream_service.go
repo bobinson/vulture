@@ -320,41 +320,56 @@ func (t *cweTap) observe(ev *model.AgUIEvent) {
 	}
 	switch ev.Type {
 	case model.EventStateDelta:
-		if len(ev.Delta) == 0 {
-			return
-		}
-		for _, f := range agui.ParseDeltaFindings(ev.Delta, ev.AgentType) {
-			if isCWECategory(f.Category) {
-				t.mu.Lock()
-				if t.deltas == nil {
-					t.deltas = map[string][]model.Finding{}
-				}
-				t.deltas[f.AgentType] = append(t.deltas[f.AgentType], f)
-				t.mu.Unlock()
-			}
-		}
+		t.observeDelta(ev)
 	case model.EventStateSnapshot:
-		if len(ev.Snapshot) == 0 {
-			return
+		t.observeSnapshot(ev)
+	}
+}
+
+// observeDelta keeps the CWE-categorised rows of one streamed delta.
+func (t *cweTap) observeDelta(ev *model.AgUIEvent) {
+	if len(ev.Delta) == 0 {
+		return
+	}
+	for _, f := range agui.ParseDeltaFindings(ev.Delta, ev.AgentType) {
+		if isCWECategory(f.Category) {
+			t.addDelta(f)
 		}
-		// Per-ROW parse (feature 0082 C3). The previous whole-payload unmarshal
-		// meant one row carrying `"line_start": "55"` took the entire report to
-		// zero, and VULTURE_LLM_COERCE_LINES is a documented rollback switch
-		// that re-arms exactly that shape.
-		parsed, malformed := agui.ParseSnapshotFindings(ev.Snapshot, ev.AgentType)
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if t.snapshots == nil {
-			t.snapshots = map[string][]model.Finding{}
-			t.malformed = map[string]int{}
-			t.sawSnapshot = map[string]bool{}
-		}
-		t.sawSnapshot[ev.AgentType] = true
-		t.malformed[ev.AgentType] += malformed
-		for _, f := range parsed {
-			if isCWECategory(f.Category) {
-				t.snapshots[ev.AgentType] = append(t.snapshots[ev.AgentType], f)
-			}
+	}
+}
+
+// addDelta stores one delta row, taking the lock for that row only.
+func (t *cweTap) addDelta(f model.Finding) {
+	t.mu.Lock()
+	if t.deltas == nil {
+		t.deltas = map[string][]model.Finding{}
+	}
+	t.deltas[f.AgentType] = append(t.deltas[f.AgentType], f)
+	t.mu.Unlock()
+}
+
+// observeSnapshot records one agent's finished report.
+func (t *cweTap) observeSnapshot(ev *model.AgUIEvent) {
+	if len(ev.Snapshot) == 0 {
+		return
+	}
+	// Per-ROW parse (feature 0082 C3). The previous whole-payload unmarshal
+	// meant one row carrying `"line_start": "55"` took the entire report to
+	// zero, and VULTURE_LLM_COERCE_LINES is a documented rollback switch
+	// that re-arms exactly that shape.
+	parsed, malformed := agui.ParseSnapshotFindings(ev.Snapshot, ev.AgentType)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.snapshots == nil {
+		t.snapshots = map[string][]model.Finding{}
+		t.malformed = map[string]int{}
+		t.sawSnapshot = map[string]bool{}
+	}
+	t.sawSnapshot[ev.AgentType] = true
+	t.malformed[ev.AgentType] += malformed
+	for _, f := range parsed {
+		if isCWECategory(f.Category) {
+			t.snapshots[ev.AgentType] = append(t.snapshots[ev.AgentType], f)
 		}
 	}
 }
@@ -403,10 +418,27 @@ func (t *cweTap) snapshot() ([]model.Finding, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	// Every agent that streamed a CWE row OR sent a report. The second set is
-	// required: a CLEAN agent has no deltas and no snapshot rows, so building
-	// the set from rows alone never visits it and misreports the stage as
-	// unfinished. t.snapshots' keys are always a subset of t.sawSnapshot's.
+	out := make([]model.Finding, 0, 64)
+	cweCompleted := false
+	for _, a := range t.sortedAgentsLocked() {
+		if a == cweType && t.reportCompletedLocked(a) {
+			cweCompleted = true
+		}
+		out = t.appendAgentRowsLocked(out, a)
+	}
+	return out, cweCompleted
+}
+
+// sortedAgentsLocked lists every agent that streamed a CWE row OR sent a
+// report. The second set is required: a CLEAN agent has no deltas and no
+// snapshot rows, so building the set from rows alone never visits it and
+// misreports the stage as unfinished. t.snapshots' keys are always a subset of
+// t.sawSnapshot's. The caller holds t.mu.
+//
+// Sorted so prior order — and therefore the OWASP agent's per-row index and
+// the ids derived from it — is deterministic for a given event stream rather
+// than following map iteration order.
+func (t *cweTap) sortedAgentsLocked() []string {
 	agentSet := make(map[string]struct{}, len(t.deltas)+len(t.sawSnapshot))
 	for a := range t.deltas {
 		agentSet[a] = struct{}{}
@@ -414,42 +446,38 @@ func (t *cweTap) snapshot() ([]model.Finding, bool) {
 	for a := range t.sawSnapshot {
 		agentSet[a] = struct{}{}
 	}
-	// Sorted so prior order — and therefore the OWASP agent's per-row index and
-	// the ids derived from it — is deterministic for a given event stream
-	// rather than following map iteration order.
 	agents := make([]string, 0, len(agentSet))
 	for a := range agentSet {
 		agents = append(agents, a)
 	}
 	sort.Strings(agents)
+	return agents
+}
 
-	out := make([]model.Finding, 0, 64)
-	cweCompleted := false
-	for _, a := range agents {
-		reported := t.snapshots[a]
+// reportCompletedLocked tells whether agent a sent a report we could read:
+// at least one parseable row, or a valid report with no rows at all. "Did this
+// agent finish?" and "did it find anything?" are DIFFERENT questions, and
+// conflating them reports a genuinely clean repository as a FAILED stage. The
+// caller holds t.mu.
+func (t *cweTap) reportCompletedLocked(a string) bool {
+	return t.sawSnapshot[a] && (len(t.snapshots[a]) > 0 || t.malformed[a] == 0)
+}
 
-		// "Did this agent finish?" and "did it find anything?" are DIFFERENT
-		// questions, and conflating them reports a genuinely clean repository
-		// as a FAILED stage.
-		if a == cweType && t.sawSnapshot[a] && (len(reported) > 0 || t.malformed[a] == 0) {
-			cweCompleted = true
-		}
-
-		if len(reported) > 0 {
-			out = append(out, reported...)
-			continue
-		}
-		// No parseable rows in the report. Fall back to this agent's deltas so
-		// a report we could not read never costs findings the stream already
-		// carried. Harmless for a genuinely clean agent: it has no deltas
-		// either, and the fallback contributes nothing.
-		if t.malformed[a] > 0 {
-			log.Printf("[cwe-tap] agent=%s reported %d rows, ALL unparseable — falling back to %d delta rows (agent_truncated)",
-				a, t.malformed[a], len(t.deltas[a]))
-		}
-		out = append(out, t.deltas[a]...)
+// appendAgentRowsLocked adds agent a's rows to out: its report when the report
+// has parseable rows, otherwise its deltas. The caller holds t.mu.
+func (t *cweTap) appendAgentRowsLocked(out []model.Finding, a string) []model.Finding {
+	if reported := t.snapshots[a]; len(reported) > 0 {
+		return append(out, reported...)
 	}
-	return out, cweCompleted
+	// No parseable rows in the report. Fall back to this agent's deltas so
+	// a report we could not read never costs findings the stream already
+	// carried. Harmless for a genuinely clean agent: it has no deltas
+	// either, and the fallback contributes nothing.
+	if t.malformed[a] > 0 {
+		log.Printf("[cwe-tap] agent=%s reported %d rows, ALL unparseable — falling back to %d delta rows (agent_truncated)",
+			a, t.malformed[a], len(t.deltas[a]))
+	}
+	return append(out, t.deltas[a]...)
 }
 
 // dispatchLegacy is the pre-0049 path: iterate audit.Types, look up
@@ -672,11 +700,30 @@ func extractAgentConfig(cfgMap map[string]json.RawMessage, agentType string) jso
 	}
 	own, hasOwn := cfgMap[agentType]
 	if !configMergeEnabled() {
-		if hasOwn {
-			return own
-		}
-		return json.RawMessage("{}")
+		return ownConfigOrEmpty(own, hasOwn)
 	}
+	merged, flat := flatConfigKeys(cfgMap)
+	// The agent's own block wins on conflict: a global default with a per-agent
+	// override is the useful shape, and the reverse never is.
+	if hasOwn && !overlayOwnConfig(merged, own) {
+		// A non-object per-agent block is not mergeable. Preserve the
+		// pre-0081 behaviour for it rather than dropping it.
+		return own
+	}
+	return marshalMergedConfig(agentType, merged, flat)
+}
+
+// ownConfigOrEmpty is the per-agent-only routing used when merging is off.
+func ownConfigOrEmpty(own json.RawMessage, hasOwn bool) json.RawMessage {
+	if hasOwn {
+		return own
+	}
+	return json.RawMessage("{}")
+}
+
+// flatConfigKeys copies every key that does not name an agent, and lists
+// those keys. Another agent's block is skipped so it never reaches this one.
+func flatConfigKeys(cfgMap map[string]json.RawMessage) (map[string]json.RawMessage, []string) {
 	merged := make(map[string]json.RawMessage, len(cfgMap))
 	known := knownAgentTypes()
 	var flat []string
@@ -687,19 +734,25 @@ func extractAgentConfig(cfgMap map[string]json.RawMessage, agentType string) jso
 		merged[k] = v
 		flat = append(flat, k)
 	}
-	// The agent's own block wins on conflict: a global default with a per-agent
-	// override is the useful shape, and the reverse never is.
-	if hasOwn {
-		var ownMap map[string]json.RawMessage
-		if err := json.Unmarshal(own, &ownMap); err != nil {
-			// A non-object per-agent block is not mergeable. Preserve the
-			// pre-0081 behaviour for it rather than dropping it.
-			return own
-		}
-		for k, v := range ownMap {
-			merged[k] = v
-		}
+	return merged, flat
+}
+
+// overlayOwnConfig writes the agent's own keys over merged. It returns false,
+// leaving merged as it was, when the own block is not a JSON object.
+func overlayOwnConfig(merged map[string]json.RawMessage, own json.RawMessage) bool {
+	var ownMap map[string]json.RawMessage
+	if err := json.Unmarshal(own, &ownMap); err != nil {
+		return false
 	}
+	for k, v := range ownMap {
+		merged[k] = v
+	}
+	return true
+}
+
+// marshalMergedConfig logs the merged flat keys and encodes the result. An
+// empty or unencodable result becomes "{}".
+func marshalMergedConfig(agentType string, merged map[string]json.RawMessage, flat []string) json.RawMessage {
 	if len(merged) == 0 {
 		return json.RawMessage("{}")
 	}

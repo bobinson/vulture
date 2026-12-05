@@ -47,7 +47,14 @@ const AGENT_DESC_KEYS: Record<string, string> = {
   ssdf: "audit.ssdfDesc",
   do178c: "audit.do178cDesc",
   asvs: "audit.asvsDesc",
+  cbom: "audit.cbomDesc",
 };
+
+/** The "optional" badge: an agent outside the default set. An explicit-only
+ *  agent (feature 0110) is one too, and is never ticked for the user. */
+function isOptional(agent: AgentInfo): boolean {
+  return Boolean(agent.optional || agent.explicit_only);
+}
 
 interface AuditTypeSelectorProps {
   selected: string[];
@@ -116,7 +123,7 @@ export function AuditTypeSelector({ selected, onSelectionChange }: AuditTypeSele
                       <p className="text-[13px] font-semibold text-foreground">
                         {agent.name}
                       </p>
-                      {agent.optional && (
+                      {isOptional(agent) && (
                         <span
                           data-testid={`agent-optional-${agent.id}`}
                           className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-cream text-muted-light border border-border"

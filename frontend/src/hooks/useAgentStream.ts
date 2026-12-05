@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { api } from "@/lib/api.ts";
-import { OWASP, parseComplianceMapping, type ComplianceMapping } from "@/lib/compliance.ts";
+import { OWASP, isRecord, parseComplianceMapping, type ComplianceMapping } from "@/lib/compliance.ts";
 import {
   EMPTY_LIVE_FINDINGS,
   createLiveBatcher,
@@ -10,7 +10,8 @@ import {
   type LiveBatcher,
   type LiveFindingsAction,
 } from "@/lib/liveFindings.ts";
-import type { AgentStep, StreamLine, TokenSavings, DedupStats, OwaspCoverageManifest } from "@/lib/types.ts";
+import { CBOM, readPqcReadiness } from "@/lib/cbom.ts";
+import type { AgentStep, StreamLine, TokenSavings, DedupStats, OwaspCoverageManifest, PqcReadiness } from "@/lib/types.ts";
 
 const SSE_EVENT_TYPES = [
   "RunStarted", "RunFinished", "RunError",
@@ -60,6 +61,9 @@ export function useAgentStream(auditId: string | undefined, disabled = false) {
   // Feature 0096: the OWASP agent's CWE -> category table, so the page can
   // label its in-memory rows before the backend persists the labels.
   const [owaspMapping, setOwaspMapping] = useState<ComplianceMapping | null>(null);
+  // Feature 0110: the CBOM agent's post-quantum readiness, carried on its
+  // result StateSnapshot (pqc_readiness).
+  const [pqcReadiness, setPqcReadiness] = useState<PqcReadiness | null>(null);
   // Feature 0096 (R15): the findings the stream has delivered, per agent, so
   // the page has rows to show (and label) before anything is persisted.
   // 0096 M9: actions are queued and applied once per animation frame (at
@@ -172,7 +176,12 @@ export function useAgentStream(auditId: string | undefined, disabled = false) {
 
         case "StateSnapshot":
           addLineFn("Results snapshot received", "info");
-          handleSnapshot(data, setOwaspCoverage, setOwaspMapping, dispatchLive);
+          handleSnapshot(data, {
+            setCoverage: setOwaspCoverage,
+            setMapping: setOwaspMapping,
+            setPqcReadiness,
+            dispatchLive,
+          });
           break;
 
         case "RunFinished":
@@ -260,38 +269,57 @@ export function useAgentStream(auditId: string | undefined, disabled = false) {
     validationUpdates,
     owaspCoverage,
     owaspMapping,
+    pqcReadiness,
     liveFindings,
   };
 }
 
+interface SnapshotSinks {
+  setCoverage: (m: OwaspCoverageManifest) => void;
+  setMapping: (m: ComplianceMapping) => void;
+  setPqcReadiness: (r: PqcReadiness) => void;
+  dispatchLive: (a: LiveFindingsAction) => void;
+}
+
+type Snapshot = Record<string, unknown>;
+
+/** The OWASP coverage manifest (0063) and the OWASP mapping (0096). */
+function readOwaspSnapshot(snap: Snapshot, sinks: SnapshotSinks) {
+  const cov = snap.owasp_coverage;
+  if (isRecord(cov)) {
+    sinks.setCoverage(cov as unknown as OwaspCoverageManifest);
+  }
+  const mapping = parseComplianceMapping(snap.mapping);
+  if (mapping) sinks.setMapping(mapping);
+}
+
+/** The CBOM agent's post-quantum readiness (0110). */
+function readCbomSnapshot(snap: Snapshot, sinks: SnapshotSinks) {
+  const readiness = readPqcReadiness(snap.pqc_readiness);
+  if (readiness) sinks.setPqcReadiness(readiness);
+}
+
+/** Each agent whose snapshot carries a block of its own, and its reader. */
+const SNAPSHOT_READERS = new Map<string, (snap: Snapshot, sinks: SnapshotSinks) => void>([
+  [OWASP, readOwaspSnapshot],
+  [CBOM, readCbomSnapshot],
+]);
+
 /**
- * Handle a result StateSnapshot: the OWASP coverage manifest (0063) and the
- * OWASP mapping (0096). Both are taken only from a snapshot the backend
- * attributes to the owasp agent (`agentType` is set server-side, not by the
- * agent's payload), mirroring the backend's own trust rule; an invalid one is
- * dropped whole. A snapshot's `findings` array is its agent's finished set,
- * and replaces the rows that agent streamed (0096 R15).
+ * Handle a result StateSnapshot. An agent's own block (the OWASP coverage
+ * manifest and mapping, the CBOM readiness) is taken only from a snapshot the
+ * backend attributes to that agent (`agentType` is set server-side, not by
+ * the agent's payload), mirroring the backend's own trust rule; an invalid
+ * one is dropped whole. A snapshot's `findings` array is its agent's finished
+ * set, and replaces the rows that agent streamed (0096 R15).
  */
-function handleSnapshot(
-  data: Record<string, unknown>,
-  setCoverage: (m: OwaspCoverageManifest) => void,
-  setMapping: (m: ComplianceMapping) => void,
-  dispatchLive: (a: LiveFindingsAction) => void,
-) {
-  const snap = data.snapshot as Record<string, unknown> | undefined;
+function handleSnapshot(data: Record<string, unknown>, sinks: SnapshotSinks) {
+  const snap: Snapshot = isRecord(data.snapshot) ? data.snapshot : {};
   const agent = streamAgent(data);
-  if (Array.isArray(snap?.findings)) {
-    dispatchLive({ kind: "replace", agent, findings: toLiveFindings(snap.findings, agent) });
+  if (Array.isArray(snap.findings)) {
+    sinks.dispatchLive({ kind: "replace", agent, findings: toLiveFindings(snap.findings, agent) });
   }
-  // The manifest and the mapping are the owasp agent's alone (0096 M3): a
-  // snapshot any other agent sent cannot set either.
-  if (data.agentType !== OWASP) return;
-  const cov = snap?.owasp_coverage;
-  if (cov && typeof cov === "object" && !Array.isArray(cov)) {
-    setCoverage(cov as OwaspCoverageManifest);
-  }
-  const mapping = parseComplianceMapping(snap?.mapping);
-  if (mapping) setMapping(mapping);
+  SNAPSHOT_READERS.get(agent)?.(snap, sinks);
 }
 
 /** The agent the backend attributes an event to (set server-side, not by the agent). */

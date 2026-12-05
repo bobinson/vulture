@@ -49,7 +49,7 @@ func TestMeasuredWindowClampedToRegistryMax_0074(t *testing.T) {
 	}{
 		{65_536, 65_536, SourceProbe},
 		{MaxRegistryWindow, MaxRegistryWindow, SourceProbe},
-		{MaxRegistryWindow + 1, 128_000, SourceTable},
+		{MaxRegistryWindow + 1, MaxRegistryWindow + 1, SourceProbe}, // 0110: provider limits may exceed the registry
 		{1 << 40, 128_000, SourceTable},
 		{0, 128_000, SourceTable},
 		{-5, 128_000, SourceTable},

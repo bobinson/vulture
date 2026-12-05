@@ -56,6 +56,7 @@
     "cweDesc": "Détection de faiblesses CWE v4.19.1 : injection, buffer, auth, cryptographie, contrôle d'accès, concurrence",
     "xssDesc": "Détection de vulnérabilités XSS : réfléchi, stocké, basé sur le DOM, injection de templates, injection d'en-têtes",
     "ssdfDesc": "Conformité NIST SSDF v1.1 : conception sécurisée, implémentation, réponse aux vulnérabilités, intégrité logicielle",
+    "cbomDesc": "Liste la cryptographie de votre code (CycloneDX CBOM) et vérifie sa préparation post-quantique selon NSA CNSA 2.0. Ne s'exécute que si vous le choisissez",
     "asvsDesc": "Conformité OWASP ASVS 5.0.0 : 345 exigences réparties sur 17 chapitres aux niveaux de vérification L1/L2/L3",
     "do178cDesc": "Conformité DO-178C pour logiciels avioniques : traçabilité des exigences, couverture, vérification",
     "optional": "Facultatif",
@@ -150,6 +151,53 @@
     "priorFindings": "{{count}} constatation(s) antérieure(s) réutilisée(s)",
     "duplicatesRemoved": "{{count}} doublon(s) supprimé(s)",
     "exportReport": "Exporter le Rapport",
+    "downloadCycloneDx": "Télécharger CycloneDX",
+    "downloadCsv": "Télécharger CSV",
+    "pqc": {
+      "title": "Préparation post-quantique",
+      "empty": "Aucun usage d'échange de clés, de signature, de certificat ou de TLS trouvé",
+      "ready": "Prêts",
+      "classes": "Par classe",
+      "byFunction": "Par usage",
+      "hndl": "Échange de clés exposé à « stocker maintenant, déchiffrer plus tard »",
+      "downloadFailed": "Le téléchargement a échoué. Veuillez réessayer.",
+      "status": {
+        "complete": "Complet",
+        "partial": "Partiel : certains fichiers n'ont pas pu être lus, le score est donc 0",
+        "failed": "Échec : aucun inventaire créé, le score est donc 0"
+      },
+      "scope": {
+        "full": "Dépôt entier",
+        "changed-files": "Fichiers modifiés uniquement"
+      },
+      "class": {
+        "broken": "Cassé",
+        "not_approved": "Non approuvé",
+        "cnsa1_interim": "CNSA 1.0 (transitoire)",
+        "cnsa2_restricted": "CNSA 2.0 (usage limité)",
+        "hybrid_approved": "Hybride approuvé",
+        "cnsa2": "CNSA 2.0",
+        "unknown": "Inconnu",
+        "not_covered": "Non couvert"
+      },
+      "function": {
+        "key_establishment": "Échange de clés",
+        "signature": "Signatures",
+        "certificate": "Certificats",
+        "protocol": "TLS et protocoles",
+        "symmetric": "Chiffrement symétrique",
+        "hash": "Hachages",
+        "kdf": "Dérivation de clés",
+        "mac": "Authentification de messages",
+        "drbg": "Générateurs de nombres aléatoires"
+      },
+      "documentReason": {
+        "not_requested": "Cet audit n'a pas exécuté l'agent CBOM.",
+        "not_built": "Aucun document CBOM n'a été créé pour cet audit.",
+        "dropped_for_size": "Le document CBOM était trop volumineux pour être conservé.",
+        "not_stored": "Le document CBOM n'a pas été enregistré."
+      }
+    },
     "reportGenerated": "Rapport téléchargé",
     "evidence": "Preuve",
     "verificationEvidence": "Preuve de Vérification",
@@ -169,7 +217,8 @@
       "unverifiable": "Ce résultat ne peut pas être vérifié par rapport au fichier analysé.",
       "notPermitted": "Les valeurs ne sont affichées qu’à un administrateur ou, en local, à la session connectée.",
       "error": "Impossible de charger les valeurs."
-    }
+    },
+    "scoreNotApplicable": "s.o."
   },
   "settings": {
     "title": "Paramètres",
@@ -222,6 +271,7 @@
     "logout": "Se déconnecter"
   },
   "agents": {
+    "cbom": "CBOM",
     "chaos": "Chaos",
     "owasp": "OWASP",
     "soc2": "SOC2",
@@ -318,6 +368,7 @@
     "event_out_of_scope": "Hors du périmètre de cette analyse",
     "event_regression": "Régression détectée",
     "event_scope_unknown": "Périmètre d'analyse inconnu",
+    "event_severity_changed": "Gravité modifiée",
     "event_skipped_degraded": "Ignoré — la revue par IA n'était pas disponible lors de cette analyse",
     "event_status_change": "Statut modifié",
     "event_unconfirmable": "Preuve invérifiable",

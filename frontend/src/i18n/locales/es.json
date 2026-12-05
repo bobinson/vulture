@@ -56,6 +56,7 @@
     "cweDesc": "Detección de debilidades CWE v4.19.1: inyección, buffer, autenticación, criptografía, control de acceso, concurrencia",
     "xssDesc": "Detección de vulnerabilidades XSS: reflejado, almacenado, basado en DOM, inyección de plantillas, inyección de cabeceras",
     "ssdfDesc": "Conformidad NIST SSDF v1.1: diseño seguro, implementación, respuesta a vulnerabilidades, integridad del software",
+    "cbomDesc": "Lista la criptografía de tu código (CycloneDX CBOM) y comprueba si está lista para la era poscuántica según NSA CNSA 2.0. Solo se ejecuta si lo eliges",
     "asvsDesc": "Cumplimiento OWASP ASVS 5.0.0: 345 requisitos en 17 capítulos con niveles de verificación L1/L2/L3",
     "do178cDesc": "Cumplimiento DO-178C para software aeronáutico: trazabilidad de requisitos, cobertura y verificación",
     "optional": "Opcional",
@@ -156,6 +157,53 @@
     "copyAllTitle": "Copia los {{count}} hallazgos que muestran los filtros actuales",
     "copied": "¡Copiado!",
     "exportReport": "Exportar Informe",
+    "downloadCycloneDx": "Descargar CycloneDX",
+    "downloadCsv": "Descargar CSV",
+    "pqc": {
+      "title": "Preparación poscuántica",
+      "empty": "No se encontró uso de intercambio de claves, firmas, certificados ni TLS",
+      "ready": "Listos",
+      "classes": "Por clase",
+      "byFunction": "Por uso",
+      "hndl": "Intercambio de claves expuesto a «guardar ahora, descifrar después»",
+      "downloadFailed": "La descarga falló. Inténtalo de nuevo.",
+      "status": {
+        "complete": "Completo",
+        "partial": "Parcial: algunos archivos no se pudieron leer, por eso la puntuación es 0",
+        "failed": "Fallido: no se creó el inventario, por eso la puntuación es 0"
+      },
+      "scope": {
+        "full": "Repositorio completo",
+        "changed-files": "Solo archivos cambiados"
+      },
+      "class": {
+        "broken": "Roto",
+        "not_approved": "No aprobado",
+        "cnsa1_interim": "CNSA 1.0 (transitorio)",
+        "cnsa2_restricted": "CNSA 2.0 (uso limitado)",
+        "hybrid_approved": "Híbrido aprobado",
+        "cnsa2": "CNSA 2.0",
+        "unknown": "Desconocido",
+        "not_covered": "No cubierto"
+      },
+      "function": {
+        "key_establishment": "Intercambio de claves",
+        "signature": "Firmas",
+        "certificate": "Certificados",
+        "protocol": "TLS y protocolos",
+        "symmetric": "Cifrado simétrico",
+        "hash": "Hashes",
+        "kdf": "Derivación de claves",
+        "mac": "Autenticación de mensajes",
+        "drbg": "Generadores de números aleatorios"
+      },
+      "documentReason": {
+        "not_requested": "Esta auditoría no ejecutó el agente CBOM.",
+        "not_built": "No se creó ningún documento CBOM para esta auditoría.",
+        "dropped_for_size": "El documento CBOM era demasiado grande para guardarlo.",
+        "not_stored": "El documento CBOM no se guardó."
+      }
+    },
     "reportGenerated": "Informe descargado",
     "evidence": "Evidencia",
     "verificationEvidence": "Evidencia de Verificación",
@@ -169,7 +217,8 @@
       "unverifiable": "Este hallazgo no se puede verificar contra el archivo analizado.",
       "notPermitted": "Los valores solo se muestran a un administrador o, en local, a la sesión iniciada.",
       "error": "No se pudieron cargar los valores."
-    }
+    },
+    "scoreNotApplicable": "n/a"
   },
   "settings": {
     "title": "Configuración",
@@ -222,6 +271,7 @@
     "logout": "Cerrar sesión"
   },
   "agents": {
+    "cbom": "CBOM",
     "chaos": "Chaos",
     "owasp": "OWASP",
     "soc2": "SOC2",
@@ -318,6 +368,7 @@
     "event_out_of_scope": "Fuera del alcance de este análisis",
     "event_regression": "Regresión detectada",
     "event_scope_unknown": "Alcance del análisis desconocido",
+    "event_severity_changed": "Gravedad cambiada",
     "event_skipped_degraded": "Omitido — la revisión con IA no estaba disponible en este análisis",
     "event_status_change": "Estado cambiado",
     "event_unconfirmable": "No se pudo comprobar la evidencia",

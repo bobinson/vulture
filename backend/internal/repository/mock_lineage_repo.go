@@ -21,6 +21,7 @@ type MockLineageRepository struct {
 	MarkUnconfirmedFn              func(string, string) error
 	ReopenUnconfirmedFn            func(string, string) error
 	MarkSeenFn                     func(string, string) error
+	UpdateSeverityFn               func(string, string) error
 	ApplyEvidenceFn                func(string, LineageEvidenceUpdate) error
 	// Feature 0091 P3 (target identity). ActiveByTargetFn defaults to the
 	// path-keyed stub so a test written before P3 keeps working: it asked
@@ -194,6 +195,13 @@ func (m *MockLineageRepository) ReopenUnconfirmed(id, auditID string) error {
 func (m *MockLineageRepository) MarkSeen(id, auditID string) error {
 	if m.MarkSeenFn != nil {
 		return m.MarkSeenFn(id, auditID)
+	}
+	return nil
+}
+
+func (m *MockLineageRepository) UpdateSeverity(id, severity string) error {
+	if m.UpdateSeverityFn != nil {
+		return m.UpdateSeverityFn(id, severity)
 	}
 	return nil
 }

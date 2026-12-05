@@ -67,19 +67,7 @@ func migrateRetireOwaspLineage(db *sql.DB) error {
 		name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
 		return fmt.Errorf("create data_migrations: %w", err)
 	}
-	// The marker first: a store that has run the step reads nothing else, so
-	// a start never depends on the scope read below (or pays for it).
-	if done, err := owaspRetirementApplied(db); err != nil || done {
-		return err
-	}
-	// A row with no target key has no twin, so running while attribution is
-	// outstanding would retire it as "no twin" — past the triage-abort check a
-	// keyed twin would trigger, and for good, because the marker stops the
-	// retry. Defer without the marker; the next start retries.
-	if pending, err := retireKeyingPending(db); err != nil || pending {
-		if pending {
-			log.Printf("[migrate] 0096 owasp lineage: deferred, target-identity attribution still pending")
-		}
+	if stop, err := owaspRetirementSkipped(db); stop {
 		return err
 	}
 	// Read before the transaction: the scope is derived from `sources`, which
@@ -88,20 +76,48 @@ func migrateRetireOwaspLineage(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("owasp retirement: %w", err)
 	}
+	folds, err := commitOwaspRetirement(db, scope)
+	if err != nil {
+		return err
+	}
+	logOwaspRetirement(folds)
+	return nil
+}
+
+// owaspRetirementSkipped reports whether this start must not run the step,
+// and the error to return when it stops (nil for a clean skip).
+func owaspRetirementSkipped(db *sql.DB) (bool, error) {
+	// The marker first: a store that has run the step reads nothing else, so
+	// a start never depends on the scope read below (or pays for it).
+	if done, err := owaspRetirementApplied(db); err != nil || done {
+		return true, err
+	}
+	// A row with no target key has no twin, so running while attribution is
+	// outstanding would retire it as "no twin" — past the triage-abort check a
+	// keyed twin would trigger, and for good, because the marker stops the
+	// retry. Defer without the marker; the next start retries.
+	pending, err := retireKeyingPending(db)
+	if pending {
+		log.Printf("[migrate] 0096 owasp lineage: deferred, target-identity attribution still pending")
+	}
+	return err != nil || pending, err
+}
+
+// commitOwaspRetirement runs the retirement in one transaction and commits it.
+func commitOwaspRetirement(db *sql.DB, scope retireScope) ([]owaspFold, error) {
 	tx, err := db.Begin()
 	if err != nil {
-		return fmt.Errorf("begin owasp retirement: %w", err)
+		return nil, fmt.Errorf("begin owasp retirement: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	folds, err := retireOwaspLineageOnce(tx, scope)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit owasp retirement: %w", err)
+		return nil, fmt.Errorf("commit owasp retirement: %w", err)
 	}
-	logOwaspRetirement(folds)
-	return nil
+	return folds, nil
 }
 
 // retireOwaspLineageOnce is the body of the transaction: nothing when the

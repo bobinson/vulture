@@ -45,10 +45,17 @@ var Version = "dev"
 // (owasp, do178c), which is what this command wants: everything that can
 // actually run against a source tree. ScanAgentTypes would be wrong here — it
 // also drops Optional, silently narrowing what a release build exercises.
+// Explicit-only agents (cbom, feature 0110 D3) are left out by the registry:
+// they run only when named.
 func scanAuditTypes() []string {
 	return agentregistry.AllScanAgentTypes()
 }
 
+// main dispatches a command. The switch is the command list itself: feature
+// 0078's docs test reads its case labels to check that every documented
+// command exists, so it stays one flat switch, one call per arm.
+//
+//gocyclo:ignore
 func main() {
 	if len(os.Args) < 2 {
 		runServer()
@@ -74,6 +81,8 @@ func main() {
 		runDoctor()
 	case "uninstall":
 		runUninstall()
+	case "check":
+		runCheck()
 	case "plugin":
 		os.Exit(dispatchPlugin(os.Args[1:], os.Stdout, os.Stderr))
 	case "version":
@@ -101,6 +110,7 @@ Commands:
   doctor         Diagnose install health (Python, modes, ports, audit log)
   uninstall      Remove the install (install mode only)
   plugin         Manage plugins (install/list/enable/disable/remove/verify/info)
+  check          Offline check of a repository, e.g. --types cbom (runs vulture-ci)
   version        Print version
   help           Show this help
 
@@ -146,21 +156,7 @@ func llmEndpointStartupError() error {
 
 func runServer() {
 	cfg := config.Load()
-	// 0065 §2.2 (F10, §H5): validate the long-lived-provider-key-bearing
-	// LLM endpoints only. Internal service-mesh URLs (agent-proxy and the
-	// LLM-broker) are intentionally excluded (§R2): they are legitimately
-	// http:// to internal hosts and carry short-lived internal tokens, not
-	// the provider key this check protects. Degrade-with-warning by default
-	// (the embedding sink guard already prevents the key leak); hard-fail
-	// only when VULTURE_STRICT_LLM_ENDPOINT=true.
-	if err := llmEndpointStartupError(); err != nil {
-		log.Fatalf("%v", err)
-	}
-	// 0065 §L2: probe OpenSSH; if too old for accept-new, fall back to
-	// strict=yes behind the persistent known_hosts and warn prominently.
-	if warn := gitutil.EnsureSSHStrictCompat(context.Background(), os.Setenv); warn != "" {
-		log.Println(warn)
-	}
+	runStartupChecks()
 	srv, err := server.New(cfg)
 	if err != nil {
 		log.Fatalf("server init: %v", err)
@@ -185,35 +181,69 @@ func runServer() {
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
 
-	go func() {
-		log.Printf("vulture backend starting on %s", addr)
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
-		}
-	}()
-
-	// Feature 0064 §25.2: when the LLM broker is enabled, serve it on a
-	// SEPARATE internal-only listener (never behind the public CORS/SPA
-	// middleware, and never ingress-exposed — §11). Off → nothing starts.
-	var brokerSrv *http.Server
-	if b := srv.Broker(); b != nil && b.Enabled {
-		brokerSrv = &http.Server{
-			Addr:              cfg.Broker.Listen,
-			Handler:           b.Handler,
-			ReadHeaderTimeout: 10 * time.Second,
-			MaxHeaderBytes:    1 << 20,
-		}
-		go func() {
-			log.Printf("vulture llm-broker (internal) starting on %s", cfg.Broker.Listen)
-			if err := brokerSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("broker server error: %v", err)
-			}
-		}()
-	}
+	serveInBackground(httpSrv, "vulture backend starting on "+addr, "server error")
+	brokerSrv := startBroker(srv, cfg)
 
 	<-done
 	log.Println("shutting down gracefully...")
+	shutdownServers(srv, httpSrv, brokerSrv)
+	log.Println("server stopped")
+}
 
+// runStartupChecks runs the checks that must pass before the server is built.
+func runStartupChecks() {
+	// 0065 §2.2 (F10, §H5): validate the long-lived-provider-key-bearing
+	// LLM endpoints only. Internal service-mesh URLs (agent-proxy and the
+	// LLM-broker) are intentionally excluded (§R2): they are legitimately
+	// http:// to internal hosts and carry short-lived internal tokens, not
+	// the provider key this check protects. Degrade-with-warning by default
+	// (the embedding sink guard already prevents the key leak); hard-fail
+	// only when VULTURE_STRICT_LLM_ENDPOINT=true.
+	if err := llmEndpointStartupError(); err != nil {
+		log.Fatalf("%v", err)
+	}
+	// 0065 §L2: probe OpenSSH; if too old for accept-new, fall back to
+	// strict=yes behind the persistent known_hosts and warn prominently.
+	if warn := gitutil.EnsureSSHStrictCompat(context.Background(), os.Setenv); warn != "" {
+		log.Println(warn)
+	}
+}
+
+// serveInBackground starts s in its own goroutine. It logs startMsg first,
+// and stops the process with "<what>: <err>" if serving fails.
+func serveInBackground(s *http.Server, startMsg, what string) {
+	go func() {
+		log.Print(startMsg)
+		if err := s.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("%s: %v", what, err)
+		}
+	}()
+}
+
+// startBroker starts the LLM broker's own listener when the broker is on and
+// returns it. It returns nil when the broker is off.
+//
+// Feature 0064 §25.2: when the LLM broker is enabled, serve it on a
+// SEPARATE internal-only listener (never behind the public CORS/SPA
+// middleware, and never ingress-exposed — §11). Off → nothing starts.
+func startBroker(srv *server.Server, cfg *config.Config) *http.Server {
+	b := srv.Broker()
+	if b == nil || !b.Enabled {
+		return nil
+	}
+	brokerSrv := &http.Server{
+		Addr:              cfg.Broker.Listen,
+		Handler:           b.Handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	serveInBackground(brokerSrv, "vulture llm-broker (internal) starting on "+cfg.Broker.Listen, "broker server error")
+	return brokerSrv
+}
+
+// shutdownServers stops the HTTP server, then the broker (when it runs), then
+// the plugin containers, all within one 30 second budget.
+func shutdownServers(srv *server.Server, httpSrv, brokerSrv *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -224,16 +254,21 @@ func runServer() {
 		_ = brokerSrv.Shutdown(ctx)
 		srv.Broker().Close() // stop the lease sweeper
 	}
-	// Feature 0052: stop supervised container plugins before exiting.
-	// StopAll respects each plugin's runtime.restart policy
-	// (containers with restart=always/unless-stopped are intentionally
-	// left running across backend restarts).
+	stopPlugins(ctx, srv)
+}
+
+// stopPlugins stops the supervised container plugins, if there are any.
+//
+// Feature 0052: stop supervised container plugins before exiting.
+// StopAll respects each plugin's runtime.restart policy
+// (containers with restart=always/unless-stopped are intentionally
+// left running across backend restarts).
+func stopPlugins(ctx context.Context, srv *server.Server) {
 	if sup := srv.Supervisor(); sup != nil {
 		if err := sup.StopAll(ctx); err != nil {
 			log.Printf("supervisor stop-all: %v", err)
 		}
 	}
-	log.Println("server stopped")
 }
 
 func runLocalStart() {

@@ -36,7 +36,19 @@ type AgentRegistryEntry struct {
 	// or legacy copies — the backend keeps it out of lineage entirely, so
 	// its silence (or its copies) can never create, reopen or close a row.
 	Kind string
+
+	// ExplicitOnly agents run only when named (--types cbom, or ticked in
+	// the UI): they are left out of both ScanAgentTypes() and
+	// AllScanAgentTypes() (feature 0110 D3). A registry property, not an
+	// environment flag. ExplicitOnly implies Optional, so /api/agents keeps
+	// its "optional" badge.
+	ExplicitOnly bool
 }
+
+// MaxAgentFrameBytes is the largest single SSE frame the backend reads from
+// an agent (feature 0110 §5.11). The agent proxy sizes its scanner buffer
+// from it, and the CBOM document budget is checked against it.
+const MaxAgentFrameBytes = 16 << 20
 
 // KindMapper marks a registry entry as a mapper rather than a scanner.
 const KindMapper = "mapper"
@@ -60,6 +72,9 @@ var AllAgents = []AgentRegistryEntry{
 	// Avionics-only — opt-in via --types do178c (CLI) or the frontend selector.
 	{Type: "do178c", Name: "DO-178C Compliance Auditor", DefaultPort: "28009", DirName: "do178c", Module: "do178c_agent.main:app", INIKey: "agent_do178c", Optional: true},
 	{Type: "asvs", Name: "ASVS Compliance Auditor", DefaultPort: "28010", DirName: "asvs", Module: "asvs_agent.main:app", INIKey: "agent_asvs"},
+	// Feature 0110: cryptography inventory with post-quantum readiness. Opt-in
+	// on every path (ExplicitOnly); 28011 is the opengrep plugin's port.
+	{Type: "cbom", Name: "CBOM (PQC readiness)", DefaultPort: "28012", DirName: "cbom", Module: "cbom_agent.main:app", INIKey: "agent_cbom", Optional: true, ExplicitOnly: true},
 }
 
 // ScanAgentTypes returns the default scan agent set: every registry
@@ -72,32 +87,59 @@ var AllAgents = []AgentRegistryEntry{
 // outside their target audience. Use AllScanAgentTypes() for the
 // "everything available" view.
 func ScanAgentTypes() []string {
-	types := make([]string, 0, len(AllAgents))
-	for _, a := range AllAgents {
-		if a.Type == "prove" || a.Type == "discover" {
-			continue
-		}
-		if a.Optional {
-			continue
-		}
-		types = append(types, a.Type)
-	}
-	return types
+	return collectTypes(func(a AgentRegistryEntry) bool { return !a.Optional })
 }
 
 // AllScanAgentTypes returns every scan-capable agent including those
 // flagged Optional. Pipeline stages (prove/discover) are still
-// excluded — they aren't scanners. Used by the CLI --types help text
-// and the frontend agent selector to advertise opt-in agents.
+// excluded — they aren't scanners — and so are ExplicitOnly agents, which
+// the CLI help text and the frontend selector list through
+// ExplicitOnlyAgentTypes() instead.
 func AllScanAgentTypes() []string {
-	types := make([]string, 0, len(AllAgents))
+	return collectTypes(func(AgentRegistryEntry) bool { return true })
+}
+
+// ExplicitOnlyAgentTypes returns the agents that run only when named
+// (feature 0110 D3). The slice is a fresh copy owned by the caller.
+func ExplicitOnlyAgentTypes() []string {
+	var types []string
 	for _, a := range AllAgents {
-		if a.Type == "prove" || a.Type == "discover" {
-			continue
+		if a.ExplicitOnly {
+			types = append(types, a.Type)
 		}
-		types = append(types, a.Type)
 	}
 	return types
+}
+
+// collectTypes returns the scanner types (no pipeline stage, no
+// explicit-only agent) that keep accepts, in registry order.
+func collectTypes(keep func(AgentRegistryEntry) bool) []string {
+	types := make([]string, 0, len(AllAgents))
+	for _, a := range AllAgents {
+		if isScanner(a) && keep(a) {
+			types = append(types, a.Type)
+		}
+	}
+	return types
+}
+
+// isScanner reports whether a belongs in a scan set: not a pipeline stage
+// (prove/discover) and not explicit-only.
+func isScanner(a AgentRegistryEntry) bool {
+	return !isStage(a.Type) && !a.ExplicitOnly
+}
+
+// isStage reports a pipeline stage (prove/discover): an agent that works from
+// a target URL, not from a source tree.
+func isStage(agentType string) bool {
+	return agentType == "prove" || agentType == "discover"
+}
+
+// NeedsSource reports whether agentType reads a source tree, so an audit
+// naming it needs a source (feature 0110). Every agent does but the pipeline
+// stages; an unknown type (a plugin) reads the tree too.
+func NeedsSource(agentType string) bool {
+	return !isStage(agentType)
 }
 
 // IsMapper reports whether agentType is a registered mapper agent. An unknown

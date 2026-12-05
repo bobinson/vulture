@@ -246,6 +246,23 @@ func classify(confidence float64, demotingCount int) string {
 // `checks` is the per-finding slice of (id, weight) pairs. Weights
 // outside [-1, +1] are tolerated; confidence is clamped to [0, 1].
 func Vote(checks []VoterCheck) VoteResult {
+	confidence := voteConfidence(checks)
+	if hasAuthoritativeDemotion(checks) {
+		if confidence > 0.05 {
+			confidence = 0.05
+		}
+		return VoteResult{Status: "likely_fp", Confidence: confidence}
+	}
+	if isDismissed(checks) {
+		return VoteResult{Status: "likely_fp", Confidence: confidence}
+	}
+	return VoteResult{Status: voteLabel(confidence, checks), Confidence: confidence}
+}
+
+// voteConfidence sums the check weights onto the 0.5 start and clamps the
+// result. Without an authoritative positive check the ceiling is
+// ConfidenceCeilingUnverified.
+func voteConfidence(checks []VoterCheck) float64 {
 	confidence := 0.5
 	for _, c := range checks {
 		confidence += c.Weight
@@ -254,13 +271,12 @@ func Vote(checks []VoterCheck) VoteResult {
 	if hasAuthoritativePositive(checks) {
 		ceiling = 1.0
 	}
-	confidence = clampConfidence(confidence, ceiling)
-	if hasAuthoritativeDemotion(checks) {
-		if confidence > 0.05 {
-			confidence = 0.05
-		}
-		return VoteResult{Status: "likely_fp", Confidence: confidence}
-	}
+	return clampConfidence(confidence, ceiling)
+}
+
+// isDismissed tells whether a refutation removes the finding while keeping
+// its confidence.
+func isDismissed(checks []VoterCheck) bool {
 	// Feature 0072: a REFUTED obligation is positive evidence of absence, not an
 	// absence of evidence — the mitigation was found at the class's declared
 	// scope. It is the only verdict that REMOVES a finding rather than merely
@@ -272,13 +288,15 @@ func Vote(checks []VoterCheck) VoteResult {
 	// refuted finding indistinguishable from a weak one, and reviewing refuted
 	// findings by detection strength is how the refuter itself gets audited.
 	if isRefuted(checks) {
-		return VoteResult{Status: "likely_fp", Confidence: confidence}
+		return true
 	}
 	// A refuted CLAIM dismisses on its own, confidence preserved as for a
 	// refuted obligation; an operator's positive label outranks it.
-	if claimRefuted(checks) && !hasAuthoritativePositive(checks) {
-		return VoteResult{Status: "likely_fp", Confidence: confidence}
-	}
+	return claimRefuted(checks) && !hasAuthoritativePositive(checks)
+}
+
+// voteLabel classifies a finding that was not dismissed.
+func voteLabel(confidence float64, checks []VoterCheck) string {
 	status := classify(confidence, countDemoting(checks))
 	// Withhold the LABEL, never the number. A blocking obligation
 	// deliberately does not prevent likely_fp — independent refutation may still
@@ -286,7 +304,7 @@ func Vote(checks []VoterCheck) VoteResult {
 	if status == "high_confidence" && !mayConfirm(checks) {
 		status = "suspicious"
 	}
-	return VoteResult{Status: status, Confidence: confidence}
+	return status
 }
 
 // VoterCheck is the input shape Vote consumes.

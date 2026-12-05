@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/vulture/backend/internal/textutil"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 // §5/N6 pass-through: the provider's own words, for the ONE class where they

@@ -43,71 +43,106 @@ func (h *AgentHandler) List(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, []model.AgentInfo{})
 		return
 	}
+	// Every probe target — built-in agents PLUS enabled registry plugins (G1)
+	// that aren't already built-ins — is health-checked in ONE concurrent wave
+	// so /api/agents latency stays ~one 2s timeout, not N.
+	targets, builtinTypes := h.builtinTargets()
+	targets = append(targets, h.pluginTargets(builtinTypes)...)
+	writeJSON(w, http.StatusOK, probeTargets(targets))
+}
 
-	// Flag Optional built-in agents (the UI badges opt-in agents in the selector).
-	optional := make(map[string]bool, len(agentregistry.AllAgents))
+// agentTarget is one /api/agents row and the base URL its health probe hits.
+type agentTarget struct {
+	url  string
+	info model.AgentInfo
+}
+
+// registryFlags indexes the registry by type, so each built-in row reads its
+// opt-in flags (Optional, ExplicitOnly) with one lookup.
+func registryFlags() map[string]agentregistry.AgentRegistryEntry {
+	flags := make(map[string]agentregistry.AgentRegistryEntry, len(agentregistry.AllAgents))
 	for _, e := range agentregistry.AllAgents {
-		if e.Optional {
-			optional[e.Type] = true
-		}
+		flags[e.Type] = e
 	}
+	return flags
+}
 
-	// Collect every probe target — built-in agents PLUS enabled registry plugins
-	// (G1) that aren't already built-ins (the registry also carries in-tree
-	// agents as virtual plugins, so dedupe by type). They are health-checked in
-	// ONE concurrent wave so /api/agents latency stays ~one 2s timeout, not N.
-	type target struct {
-		url  string
-		info model.AgentInfo
-	}
-	targets := make([]target, 0, len(h.agents)+4)
+// builtinTargets lists the configured built-in agents. Optional flags opt-in
+// agents (the UI badges them); ExplicitOnly flags the agents that run only
+// when named (feature 0110), which the UI never preselects.
+func (h *AgentHandler) builtinTargets() ([]agentTarget, map[string]bool) {
+	flags := registryFlags()
+	targets := make([]agentTarget, 0, len(h.agents)+4)
 	builtinTypes := make(map[string]bool, len(h.agents))
 	for key, a := range h.agents {
 		builtinTypes[a.Type] = true
-		targets = append(targets, target{
-			url:  a.URL,
-			info: model.AgentInfo{ID: key, Name: a.Name, Type: a.Type, Optional: optional[a.Type]},
+		e := flags[a.Type]
+		targets = append(targets, agentTarget{
+			url: a.URL,
+			info: model.AgentInfo{ID: key, Name: a.Name, Type: a.Type,
+				Optional: e.Optional, ExplicitOnly: e.ExplicitOnly},
 		})
 	}
-	if h.reg != nil {
-		for _, p := range h.reg.Enabled() {
-			name := p.Name()
-			if name == "" || builtinTypes[name] {
-				continue
-			}
-			url := ""
-			if h.pluginURL != nil {
-				url = h.pluginURL(p)
-			}
-			display := p.Manifest.Plugin.DisplayName
-			if display == "" {
-				display = name
-			}
-			targets = append(targets, target{
-				url:  url,
-				info: model.AgentInfo{ID: name, Name: display, Type: name},
-			})
+	return targets, builtinTypes
+}
+
+// pluginTargets lists the enabled registry plugins that are not built-ins
+// (the registry also carries in-tree agents as virtual plugins, so dedupe by
+// type). Without a registry it returns nothing.
+func (h *AgentHandler) pluginTargets(builtinTypes map[string]bool) []agentTarget {
+	var targets []agentTarget
+	for _, p := range h.enabledPlugins() {
+		name := p.Name()
+		if name == "" || builtinTypes[name] {
+			continue
 		}
+		targets = append(targets, agentTarget{url: h.urlFor(p), info: pluginInfo(p)})
 	}
+	return targets
+}
 
-	// Concurrent health probe — one goroutine per target (2s timeout each).
+// enabledPlugins is the registry's enabled set, or nil when no registry is wired.
+func (h *AgentHandler) enabledPlugins() []pluginregistry.Plugin {
+	if h.reg == nil {
+		return nil
+	}
+	return h.reg.Enabled()
+}
+
+// urlFor resolves a plugin's base URL for the health probe ("" when no
+// resolver is wired, which probes as "unknown").
+func (h *AgentHandler) urlFor(p pluginregistry.Plugin) string {
+	if h.pluginURL == nil {
+		return ""
+	}
+	return h.pluginURL(p)
+}
+
+// pluginInfo is a plugin's /api/agents row: its display name, else its name.
+func pluginInfo(p pluginregistry.Plugin) model.AgentInfo {
+	name := p.Name()
+	display := p.Manifest.Plugin.DisplayName
+	if display == "" {
+		display = name
+	}
+	return model.AgentInfo{ID: name, Name: display, Type: name}
+}
+
+// probeTargets health-checks every target concurrently (one goroutine each,
+// 2s timeout) and returns the rows in target order with their status.
+func probeTargets(targets []agentTarget) []model.AgentInfo {
 	var wg sync.WaitGroup
-	statuses := make([]string, len(targets))
-	for i := range targets {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			statuses[i] = checkAgentHealth(targets[i].url)
-		}(i)
-	}
-	wg.Wait()
-
 	infos := make([]model.AgentInfo, len(targets))
 	for i := range targets {
 		infos[i] = targets[i].info
-		infos[i].Status = statuses[i]
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			infos[i].Status = checkAgentHealth(targets[i].url)
+		}(i)
 	}
-	writeJSON(w, http.StatusOK, infos)
+	wg.Wait()
+	return infos
 }
 
 // healthClient is a shared HTTP client for agent health checks, avoiding

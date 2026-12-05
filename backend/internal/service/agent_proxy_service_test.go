@@ -220,14 +220,17 @@ func TestNewAgentProxyService(t *testing.T) {
 
 // The per-agent audit timeout and the HTTP response-header timeout are
 // env-configurable (VULTURE_AGENT_PROXY_TIMEOUT_SEC / _RESPONSE_HEADER_TIMEOUT_SEC),
-// defaulting to today's 600s / 300s so behavior is unchanged when unset. This is
-// what lets a slow local model (LM Studio) finish an audit past 10 minutes.
+// defaulting to 300s for the header and, since 0110, to the agent ceiling plus
+// one LLM call for the audit (900 + 439 = 1339s with nothing set; never below
+// the old 600s). This is what lets a slow local model (LM Studio) finish.
 func TestAgentProxyTimeouts_Defaults(t *testing.T) {
 	t.Setenv("VULTURE_AGENT_PROXY_TIMEOUT_SEC", "")
+	t.Setenv("VULTURE_AGENT_MAX_AUDIT_SECONDS", "")
+	t.Setenv("VULTURE_LLM_CALL_TIMEOUT_SEC", "")
 	t.Setenv("VULTURE_AGENT_RESPONSE_HEADER_TIMEOUT_SEC", "")
 	p := NewAgentProxyService(nil).(*agentProxyService)
-	if p.auditTimeout != 10*time.Minute {
-		t.Errorf("default audit timeout = %v, want 10m", p.auditTimeout)
+	if p.auditTimeout != 1339*time.Second {
+		t.Errorf("default audit timeout = %v, want 1339s (900 + 439)", p.auditTimeout)
 	}
 	if p.respHeaderTimeout != 300*time.Second {
 		t.Errorf("default response-header timeout = %v, want 300s", p.respHeaderTimeout)
@@ -262,9 +265,11 @@ func TestAgentProxyTimeouts_ToleratesInlineComment(t *testing.T) {
 
 func TestAgentProxyTimeouts_InvalidFallsBackToDefault(t *testing.T) {
 	t.Setenv("VULTURE_AGENT_PROXY_TIMEOUT_SEC", "not-a-number")
+	t.Setenv("VULTURE_AGENT_MAX_AUDIT_SECONDS", "")
+	t.Setenv("VULTURE_LLM_CALL_TIMEOUT_SEC", "")
 	t.Setenv("VULTURE_AGENT_RESPONSE_HEADER_TIMEOUT_SEC", "0")
 	p := NewAgentProxyService(nil).(*agentProxyService)
-	if p.auditTimeout != 10*time.Minute || p.respHeaderTimeout != 300*time.Second {
+	if p.auditTimeout != 1339*time.Second || p.respHeaderTimeout != 300*time.Second {
 		t.Errorf("invalid/zero must fall back to defaults, got %v / %v", p.auditTimeout, p.respHeaderTimeout)
 	}
 }

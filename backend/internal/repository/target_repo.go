@@ -212,35 +212,57 @@ func labelEditionsOf(sets []string) []model.LabelEdition {
 	for _, raw := range sets {
 		var labels map[string][]string
 		decodeLabelsColumn(raw, &labels)
-		for key, list := range labels {
-			if fw, ed, ok := strings.Cut(key, ":"); !ok || fw == "" || ed == "" {
-				continue
-			}
-			if cats[key] == nil {
-				cats[key] = map[string]bool{}
-			}
-			for _, c := range list {
-				cats[key][c] = true
-			}
-		}
+		addLabelCategories(cats, labels)
 	}
 	out := make([]model.LabelEdition, 0, len(cats))
 	for key, set := range cats {
-		fw, ed, _ := strings.Cut(key, ":")
-		e := model.LabelEdition{Framework: fw, Edition: ed, Categories: make([]string, 0, len(set))}
-		for c := range set {
-			e.Categories = append(e.Categories, c)
-		}
-		sort.Strings(e.Categories)
-		out = append(out, e)
+		out = append(out, labelEditionOf(key, set))
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Framework != out[j].Framework {
-			return out[i].Framework < out[j].Framework
-		}
-		return out[i].Edition > out[j].Edition
-	})
+	sort.Slice(out, func(i, j int) bool { return labelEditionLess(out[i], out[j]) })
 	return out
+}
+
+// addLabelCategories adds each well-formed "framework:edition" key of one
+// label object, and its categories, to cats. Other keys are skipped.
+func addLabelCategories(cats map[string]map[string]bool, labels map[string][]string) {
+	for key, list := range labels {
+		if !isLabelEditionKey(key) {
+			continue
+		}
+		if cats[key] == nil {
+			cats[key] = map[string]bool{}
+		}
+		for _, c := range list {
+			cats[key][c] = true
+		}
+	}
+}
+
+// isLabelEditionKey reports whether key has the "framework:edition" shape,
+// with neither half empty.
+func isLabelEditionKey(key string) bool {
+	fw, ed, ok := strings.Cut(key, ":")
+	return ok && fw != "" && ed != ""
+}
+
+// labelEditionOf turns one "framework:edition" key and its category set into
+// a report entry, with the categories sorted.
+func labelEditionOf(key string, set map[string]bool) model.LabelEdition {
+	fw, ed, _ := strings.Cut(key, ":")
+	e := model.LabelEdition{Framework: fw, Edition: ed, Categories: make([]string, 0, len(set))}
+	for c := range set {
+		e.Categories = append(e.Categories, c)
+	}
+	sort.Strings(e.Categories)
+	return e
+}
+
+// labelEditionLess orders entries by framework, then newest edition first.
+func labelEditionLess(a, b model.LabelEdition) bool {
+	if a.Framework != b.Framework {
+		return a.Framework < b.Framework
+	}
+	return a.Edition > b.Edition
 }
 
 // tierFilterSQL renders the tier half of the filter. An unset tier is not a
@@ -732,17 +754,8 @@ func aggregateRelPath(filePath, sourcePath, targetRoot string) string {
 	//    `<root>/.vscode` scan's finding as bare `tasks.json` beside a
 	//    root-scanned `server/app.js`, and nothing on screen says the first is
 	//    two levels down.
-	if targetRoot != "" {
-		if rel := pathutil.RelToRoot(filePath, targetRoot); rel != filePath {
-			return rel
-		}
-		// A path the row's own scan already relativised is relative to THAT
-		// scan's root, not the target's. Restore the offset before giving up.
-		if sourcePath != "" && !strings.HasPrefix(filePath, "/") {
-			if offset := pathutil.RelToRoot(sourcePath, targetRoot); offset != sourcePath && offset != "" {
-				return offset + "/" + filePath
-			}
-		}
+	if rel, ok := relPathUnderTarget(filePath, sourcePath, targetRoot); ok {
+		return rel
 	}
 	// 2. No target root, or the row belongs to a different mount: its own
 	//    source is the best coordinate system available.
@@ -761,4 +774,31 @@ func aggregateRelPath(filePath, sourcePath, targetRoot string) string {
 	// unknown mount is a fact worth showing intact; mangling it into a
 	// plausible-looking relative path would be a lie the reader cannot detect.
 	return filePath
+}
+
+// relPathUnderTarget places filePath under the target root. ok is false when
+// there is no target root, or the path cannot be placed under it.
+func relPathUnderTarget(filePath, sourcePath, targetRoot string) (string, bool) {
+	if targetRoot == "" {
+		return "", false
+	}
+	if rel := pathutil.RelToRoot(filePath, targetRoot); rel != filePath {
+		return rel, true
+	}
+	// A path the row's own scan already relativised is relative to THAT
+	// scan's root, not the target's. Restore the offset before giving up.
+	return relPathFromScanOffset(filePath, sourcePath, targetRoot)
+}
+
+// relPathFromScanOffset puts a relative filePath under the place its own
+// scan root has inside the target root. ok is false when that is not possible.
+func relPathFromScanOffset(filePath, sourcePath, targetRoot string) (string, bool) {
+	if sourcePath == "" || strings.HasPrefix(filePath, "/") {
+		return "", false
+	}
+	offset := pathutil.RelToRoot(sourcePath, targetRoot)
+	if offset == sourcePath || offset == "" {
+		return "", false
+	}
+	return offset + "/" + filePath, true
 }

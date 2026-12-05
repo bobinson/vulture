@@ -7,7 +7,7 @@ redacted, bounded and deduplicated AT THE AGENT.
 * #15: the redactor was built for code lines, so a secret written in a
   sentence ("Found password: hunter2 in settings.py") passed through. The
   agent's text redactor is the line redactor plus Go's prose pass, pinned byte
-  for byte by ``backend/internal/textutil/testdata/secret_line_cases_0074.json``.
+  for byte by ``backend/pkg/textutil/testdata/secret_line_cases_0074.json``.
 * R10: no count or byte cap, and a linear-scan dedup: 20000 collapses into one
   row produced 9 MB. Now at most 8 entries of at most 2048 UTF-8 bytes each (a
   cut is marked, as Go marks it), deduplicated through a seen-set.
@@ -24,7 +24,7 @@ import pytest
 
 from shared import audit_runner
 
-_FIXTURE = (Path(__file__).resolve().parents[4] / "backend" / "internal" / "textutil"
+_FIXTURE = (Path(__file__).resolve().parents[4] / "backend" / "pkg" / "textutil"
             / "testdata" / "secret_line_cases_0074.json")
 _MAX_ENTRIES = 8
 _MAX_BYTES = 2048

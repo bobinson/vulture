@@ -48,6 +48,13 @@ from shared.prompt.extract import (  # noqa: F401  (re-exported for 0076 tests)
     _score_array,
 )
 from shared.provenance import MERGED_LLM_MAX_ENTRIES, is_llm_provenance
+from shared.runner_options import (
+    ResultExtra,
+    ResultOptions,
+    ScoreOverride,
+    SkillOutputs,
+    SkillOutputSink,
+)
 from shared.tools import line_format
 from shared.tools.category_enum import normalize_to_enum
 from shared.tools.file_scanner import (
@@ -556,8 +563,11 @@ def _max_turns() -> int:
     unbounded number of model calls — measured at ~16 per attempt, none of it
     visible to `retry_llm_call`'s budget. The tool-loop guard does not cover this:
     it counts TOOL calls, and a turn that produces no tool call is invisible to it.
+
+    Default 50 (0110): at 12 a reasoning model that reads files with tools hit
+    the cap on every batch and a default run added no LLM findings.
     """
-    return max(1, _safe_int_env("VULTURE_LLM_MAX_TURNS", 12))
+    return max(1, _safe_int_env("VULTURE_LLM_MAX_TURNS", 50))
 
 
 _RETRIES_PINNED = False
@@ -2438,7 +2448,7 @@ def _redact_secret_line(line: str) -> str:
 
 # The prose pass (feature 0074 contract T3): Go textutil.RedactSecretText's
 # two patterns, restated so both runtimes mask the same bytes (pinned by the
-# `prose_cases` of backend/internal/textutil/testdata/secret_line_cases_0074.json).
+# `prose_cases` of backend/pkg/textutil/testdata/secret_line_cases_0074.json).
 # Each opens with an explicit boundary group instead of ``\b`` and uses
 # ``[ \t]`` instead of ``\s``: Python's are Unicode-aware, Go's are ASCII.
 # A secret-named key followed by ':' or '=' anywhere in a sentence.
@@ -3122,6 +3132,42 @@ def finalize_skill_findings(
     return [_public_view(f) for f in _validate_without_llm(kept, source_path, run_id)]
 
 
+NO_SOURCE_ERROR = "ERROR: no source path was given, so nothing was scanned"
+
+
+def _arg(args: tuple[Any, ...], kwargs: dict[str, Any], index: int, name: str) -> Any:
+    """A runner argument passed by position or by keyword."""
+    return kwargs[name] if name in kwargs else args[index]
+
+
+def _refused_without_source(run_id: str) -> Generator[str, None, None]:
+    """The whole stream of a run refused for want of a source: no skill, no result."""
+    logger.warning("audit_refused run_id=%s reason=no_source_path", run_id)
+    emitter = AgUiEventEmitter(run_id)
+    yield emitter.run_started()
+    yield emitter.text_message(NO_SOURCE_ERROR)
+    yield emitter.run_finished("failed")
+
+
+def _requires_source(
+    fn: Callable[..., Generator[str, None, None]],
+) -> Callable[..., Generator[str, None, None]]:
+    """Refuse a run whose source path is empty or blank (feature 0110).
+
+    An empty path makes the scanner read the agent's own working directory, and the run
+    then reports a clean result it never earned. Every tree-reading agent goes through
+    ``run_combined_audit``; discover and prove, which work from a URL, do not. The refusal
+    is one ``ERROR:`` line (the backend fails the agent on that prefix) and ``failed``.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Generator[str, None, None]:
+        if str(_arg(args, kwargs, 1, "source_path")).strip():
+            return fn(*args, **kwargs)
+        return _refused_without_source(str(_arg(args, kwargs, 0, "run_id")))
+
+    return wrapper
+
+
 def _bind_category_enum(
     fn: Callable[..., Generator[str, None, None]],
 ) -> Callable[..., Generator[str, None, None]]:
@@ -3205,7 +3251,7 @@ def _probe_llm_reachable() -> tuple[bool, str]:
     from shared.llm.health import check_llm_health
 
     status = asyncio.run(check_llm_health())
-    ok = bool(getattr(status, "healthy", False))
+    ok = bool(status.reachable)
     return ok, "" if ok else status.message()
 
 
@@ -3288,6 +3334,7 @@ def _ast_result(run: _AstRun, source_path: str) -> dict[str, Any]:
     return {"ast_coverage": coverage}
 
 
+@_requires_source
 @_bind_category_enum
 def run_combined_audit(
     run_id: str,
@@ -3305,6 +3352,10 @@ def run_combined_audit(
     l5_batch_size: int | None = None,
     llm_tier3: bool | None = None,
     lineage_checks_requested: dict[str, Any] | None = None,
+    *,
+    skill_output_sink: SkillOutputSink | None = None,
+    score_override: ScoreOverride | None = None,
+    result_extra: ResultExtra | None = None,
 ) -> Generator[str, None, None]:
     """Run skills first (full coverage), then optionally LLM (deeper analysis).
 
@@ -3338,6 +3389,9 @@ def run_combined_audit(
             vocabulary this agent advertises through ``/info``; every emitted
             finding is reduced to it at ``_finalize_finding_inplace``. ``None``
             leaves categories untouched.
+        skill_output_sink, score_override, result_extra: Feature 0110 (D6),
+            keyword-only, all ``None`` for every agent but CBOM; ``None`` changes
+            nothing. Contracts in ``shared.runner_options``.
 
             REQUIRED OF EVERY SCAN AGENT (feature 0089 Phase 2.3): all seven
             state it at their own call site, `None` included, because it moves
@@ -3400,6 +3454,7 @@ def run_combined_audit(
     # SSE consumer disconnects mid-stream — doesn't trigger
     # `RuntimeError: cannot join current thread` via Executor.__exit__.
     pool = ThreadPoolExecutor(max_workers=pool_workers)
+    skill_outputs = SkillOutputs(skill_output_sink)  # 0110 D6: one output per skill
     try:
         futures = {}
         for cat in categories:
@@ -3408,6 +3463,7 @@ def run_combined_audit(
                 continue
             futures[pool.submit(contextvars.copy_context().run, retry_skill, fn, source_path)] = cat
         slots = _FindingSlots.of(futures)  # 0102 A43 (3): ids by submission, not completion
+        skill_outputs.expect(futures)
 
         # feature 0061: bound the skill wait by the shared whole-audit deadline
         # and honor cancel, so a hung skill or a client disconnect cannot pin
@@ -3427,6 +3483,7 @@ def run_combined_audit(
                 try:
                     result = future.result()
                 except Exception as exc:
+                    skill_outputs.error(future, exc)
                     yield emitter.text_message(f"Skill {cat} failed: {str(exc)[:200]}")
                     completed += 1
                     yield emitter.progress_event(
@@ -3436,6 +3493,7 @@ def run_combined_audit(
                     )
                     continue
 
+                skill_outputs.ok(future, result)
                 findings = result.get("findings", [])
                 # Feature 0046 issue #1: assign deterministic IDs at emission
                 # time so L5 streaming `validation_update` events can later
@@ -3469,11 +3527,13 @@ def run_combined_audit(
                 )
         except TimeoutError:
             _skill_aborted = True
+            skill_outputs.stop("timeout")
             yield emitter.text_message(
                 "[partial results] skill phase wall-clock cap reached; "
                 "remaining skills not analyzed."
             )
     finally:
+        skill_outputs.stop("cancelled")  # a cancel, or the generator closed mid-phase
         # feature 0061: on cancel/expiry, cancel pending futures and don't block
         # on in-flight skills. Otherwise wait normally. (If GC'd from a worker
         # thread, wait=True would join that very thread — the RuntimeError
@@ -3781,14 +3841,14 @@ def run_combined_audit(
         if savings_event:
             yield savings_event
 
-    score = compute_score(all_findings, total)
+    result_options = ResultOptions(run_id, score_override, result_extra)
+    default_score = functools.partial(compute_score, all_findings, total)
     summary = build_summary(all_findings, categories, domain_label)
-    logger.info("audit_done run_id=%s total_findings=%d score=%.1f", run_id, len(all_findings), score)
     # Feature 0091 §6.1. `result_schema` is UNCONDITIONAL: the backend reads its
     # absence as "old agent, scope unknown" and then performs no LLM-tier and no
     # pruned-dir closures at all (S26), so making it conditional on having been
     # asked something would silently disable the feature for every ordinary scan.
-    result_extra: dict[str, Any] = {
+    extra_block: dict[str, Any] = {
         "result_schema": RESULT_SCHEMA,
         "pruned_dirs": pruned_dirs(source_path),
         "lineage_checks": lineage_check_results,
@@ -3800,8 +3860,10 @@ def run_combined_audit(
         **_ast_result(ast_run, source_path),
     }
     if degraded_reason:
-        result_extra["degraded_reason"] = degraded_reason
+        extra_block["degraded_reason"] = degraded_reason
         logger.warning("audit_degraded run_id=%s reason=%s", run_id, degraded_reason)
+    score, extra_block = result_options.apply(all_findings, default_score, extra_block)
+    logger.info("audit_done run_id=%s total_findings=%d score=%.1f", run_id, len(all_findings), score)
     # `_public_view` here for the same reason it is on every `finding_event`:
     # a private stamp must not reach a consumer through one emit and be absent
     # from the other. A no-op for the seven `_anchor_*` stamps, which
@@ -3813,7 +3875,7 @@ def run_combined_audit(
     # have been invisible rather than caught.
     yield emitter.result_event(
         findings=[_public_view(f) for f in all_findings],
-        summary=summary, score=score, extra=result_extra,
+        summary=summary, score=score, extra=extra_block,
     )
     yield emitter.run_finished()
 

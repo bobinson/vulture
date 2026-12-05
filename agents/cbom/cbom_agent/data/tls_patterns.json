@@ -1,0 +1,858 @@
+{
+ "_comment": "TLS setting rows (design \u00a75.7), same schema as algorithm_patterns.json. `role` of a protocol row: `min`, `max` or `list` (an explicit set). `suites` is the fixed table of named cipher suites (IANA and OpenSSL spellings; RFC 8446 B.4, RFC 5289, RFC 7905, RFC 5246 A.5 [E]); OpenSSL keywords (HIGH, ALL, DEFAULT, ...) are never expanded. `provider` as in algorithm_patterns.json: one per language (a site's settings share it); server config rows have none.",
+ "rows": [
+  {
+   "id": "nginx-protocols",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "ssl_protocols"
+   ],
+   "regex": "ssl_protocols\\s{1,8}(?P<versions>[^;#\\n]{1,200})",
+   "ignore_case": false,
+   "captures": {
+    "version": "versions"
+   },
+   "role": "list"
+  },
+  {
+   "id": "nginx-groups",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "ssl_ecdh_curve"
+   ],
+   "regex": "ssl_ecdh_curve\\s{1,8}(?P<groups>[^;#\\n]{1,200})",
+   "ignore_case": false,
+   "captures": {
+    "groups": "groups"
+   }
+  },
+  {
+   "id": "nginx-conf-groups",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "ssl_conf_command"
+   ],
+   "regex": "ssl_conf_command\\s{1,8}(?:Groups|Curves)\\s{1,8}(?P<groups>[^;#\\n]{1,200})",
+   "ignore_case": false,
+   "captures": {
+    "groups": "groups"
+   }
+  },
+  {
+   "id": "nginx-ciphers",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "ssl_ciphers"
+   ],
+   "regex": "ssl_ciphers\\s{1,8}(?P<suites>[^;#\\n]{1,600})",
+   "ignore_case": false,
+   "captures": {
+    "suites": "suites"
+   }
+  },
+  {
+   "id": "nginx-ciphersuites",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "ssl_conf_command"
+   ],
+   "regex": "ssl_conf_command\\s{1,8}Ciphersuites\\s{1,8}(?P<suites>[^;#\\n]{1,600})",
+   "ignore_case": false,
+   "captures": {
+    "suites": "suites"
+   }
+  },
+  {
+   "id": "apache-protocol",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "SSLProtocol",
+    "sslprotocol"
+   ],
+   "regex": "SSLProtocol\\s{1,8}(?P<versions>[^#\\n]{1,200})",
+   "ignore_case": true,
+   "captures": {
+    "version": "versions"
+   },
+   "role": "list"
+  },
+  {
+   "id": "apache-cipher-suite",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "SSLCipherSuite",
+    "sslciphersuite"
+   ],
+   "regex": "SSLCipherSuite\\s{1,8}(?P<suites>[^#\\n]{1,600})",
+   "ignore_case": true,
+   "captures": {
+    "suites": "suites"
+   }
+  },
+  {
+   "id": "apache-curves",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "config"
+   ],
+   "anchors": [
+    "SSLOpenSSLConfCmd",
+    "sslopensslconfcmd"
+   ],
+   "regex": "SSLOpenSSLConfCmd\\s{1,8}(?:Curves|Groups)\\s{1,8}(?P<groups>[^#\\n]{1,200})",
+   "ignore_case": true,
+   "captures": {
+    "groups": "groups"
+   }
+  },
+  {
+   "id": "go-min-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "MinVersion:"
+   ],
+   "regex": "MinVersion:\\s{0,8}tls\\.Version(?P<version>TLS1[0-3]|SSL30)",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "min",
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-max-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "MaxVersion:"
+   ],
+   "regex": "MaxVersion:\\s{0,8}tls\\.Version(?P<version>TLS1[0-3]|SSL30)",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "max",
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-curves",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "CurvePreferences:"
+   ],
+   "regex": "CurvePreferences:\\s{0,8}\\[\\]tls\\.CurveID\\{(?P<groups>[^}\\n]{1,300})\\}",
+   "ignore_case": false,
+   "captures": {
+    "groups": "groups"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "go-cipher-suites",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "go"
+   ],
+   "anchors": [
+    "CipherSuites:"
+   ],
+   "regex": "CipherSuites:\\s{0,8}\\[\\]uint16\\{(?P<suites>[^}\\n]{1,600})\\}",
+   "ignore_case": false,
+   "captures": {
+    "suites": "suites"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "node-min-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "minVersion"
+   ],
+   "regex": "minVersion:\\s{0,8}['\\\"](?P<version>TLSv1(?:\\.[0-3])?)['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "min",
+   "provider": "stdlib"
+  },
+  {
+   "id": "node-max-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "maxVersion"
+   ],
+   "regex": "maxVersion:\\s{0,8}['\\\"](?P<version>TLSv1(?:\\.[0-3])?)['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "max",
+   "provider": "stdlib"
+  },
+  {
+   "id": "node-secure-protocol",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "secureProtocol"
+   ],
+   "regex": "secureProtocol:\\s{0,8}['\\\"](?P<version>TLSv1(?:_[1-3])?|SSLv[23])_method['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "list",
+   "provider": "stdlib"
+  },
+  {
+   "id": "node-ecdh-curve",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "ecdhCurve"
+   ],
+   "regex": "ecdhCurve:\\s{0,8}['\\\"](?P<groups>[^'\\\"\\n]{1,200})['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "groups": "groups"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "node-ciphers",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "ciphers:"
+   ],
+   "regex": "ciphers:\\s{0,8}['\\\"](?P<suites>[^'\\\"\\n]{1,600})['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "suites": "suites"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "java-context",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "SSLContext.getInstance("
+   ],
+   "regex": "SSLContext\\.getInstance\\(\\s{0,4}\\\"(?P<version>TLSv1(?:[._][0-3])?|SSLv[23])\\\"",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "list",
+   "provider": "jca"
+  },
+  {
+   "id": "java-enabled-protocols",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "setEnabledProtocols("
+   ],
+   "regex": "setEnabledProtocols\\((?P<versions>[^)\\n]{1,300})\\)",
+   "ignore_case": false,
+   "captures": {
+    "version": "versions"
+   },
+   "role": "list",
+   "provider": "jca"
+  },
+  {
+   "id": "java-enabled-suites",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "setEnabledCipherSuites("
+   ],
+   "regex": "setEnabledCipherSuites\\((?P<suites>[^)\\n]{1,600})\\)",
+   "ignore_case": false,
+   "captures": {
+    "suites": "suites"
+   },
+   "provider": "jca"
+  },
+  {
+   "id": "java-named-groups",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "java",
+    "kotlin"
+   ],
+   "anchors": [
+    "jdk.tls.namedGroups"
+   ],
+   "regex": "\\\"jdk\\.tls\\.namedGroups\\\"\\s{0,4},\\s{0,4}\\\"(?P<groups>[^\\\"\\n]{1,200})\\\"",
+   "ignore_case": false,
+   "captures": {
+    "groups": "groups"
+   },
+   "provider": "jca"
+  },
+  {
+   "id": "python-protocol-constant",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "PROTOCOL_"
+   ],
+   "regex": "PROTOCOL_(?P<version>TLSv1(?:_[12])?|SSLv[23])\\b",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "list",
+   "provider": "stdlib"
+  },
+  {
+   "id": "python-minimum-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "minimum_version"
+   ],
+   "regex": "minimum_version\\s{0,4}=\\s{0,4}ssl\\.TLSVersion\\.(?P<version>TLSv1(?:_[1-3])?|SSLv3)\\b",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "min",
+   "provider": "stdlib"
+  },
+  {
+   "id": "python-maximum-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "maximum_version"
+   ],
+   "regex": "maximum_version\\s{0,4}=\\s{0,4}ssl\\.TLSVersion\\.(?P<version>TLSv1(?:_[1-3])?|SSLv3)\\b",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "max",
+   "provider": "stdlib"
+  },
+  {
+   "id": "python-ecdh-curve",
+   "kind": "group",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "set_ecdh_curve("
+   ],
+   "regex": "set_ecdh_curve\\(\\s{0,4}['\\\"](?P<groups>[^'\\\"\\n]{1,100})['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "groups": "groups"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "python-ciphers",
+   "kind": "suite",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "python"
+   ],
+   "anchors": [
+    "set_ciphers("
+   ],
+   "regex": "set_ciphers\\(\\s{0,4}['\\\"](?P<suites>[^'\\\"\\n]{1,600})['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "suites": "suites"
+   },
+   "provider": "stdlib"
+  },
+  {
+   "id": "dotnet-ssl-protocols",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "csharp"
+   ],
+   "anchors": [
+    "SslProtocols."
+   ],
+   "regex": "SslProtocols\\.(?P<version>Tls1[0-3]|Tls|Ssl3|Ssl2)\\b",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "list",
+   "provider": "stdlib"
+  },
+  {
+   "id": "ruby-min-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "ruby"
+   ],
+   "anchors": [
+    "min_version"
+   ],
+   "regex": "min_version\\s{0,4}=\\s{0,4}(?:OpenSSL::SSL::|:)(?P<version>TLS1(?:_[0-3])?|SSL3|TLSv1(?:_[1-3])?)",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "min",
+   "provider": "openssl"
+  },
+  {
+   "id": "ruby-max-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "ruby"
+   ],
+   "anchors": [
+    "max_version"
+   ],
+   "regex": "max_version\\s{0,4}=\\s{0,4}(?:OpenSSL::SSL::|:)(?P<version>TLS1(?:_[0-3])?|SSL3|TLSv1(?:_[1-3])?)",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "max",
+   "provider": "openssl"
+  },
+  {
+   "id": "ruby-ssl-version",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "ruby"
+   ],
+   "anchors": [
+    "ssl_version"
+   ],
+   "regex": "ssl_version\\s{0,4}=\\s{0,4}:(?P<version>TLSv1(?:_[1-3])?|SSLv[23])\\b",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "list",
+   "provider": "openssl"
+  },
+  {
+   "id": "php-stream-crypto",
+   "kind": "protocol",
+   "family": "tls",
+   "primitive": null,
+   "function": "protocol",
+   "languages": [
+    "php"
+   ],
+   "anchors": [
+    "STREAM_CRYPTO_METHOD_"
+   ],
+   "regex": "STREAM_CRYPTO_METHOD_(?P<version>TLSv1_[0-3]|SSLv[23])_(?:CLIENT|SERVER)",
+   "ignore_case": false,
+   "captures": {
+    "version": "version"
+   },
+   "role": "list",
+   "provider": "stdlib"
+  }
+ ],
+ "suites": {
+  "TLS_AES_256_GCM_SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "TLS_AES_128_GCM_SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_CHACHA20_POLY1305_SHA256": {
+   "cipher": "chacha20",
+   "bits": null,
+   "mode": null,
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_AES_128_CCM_SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "ccm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_AES_128_CCM_8_SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "ccm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "ECDHE-ECDSA-AES256-GCM-SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "ECDHE-ECDSA-AES128-GCM-SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256": {
+   "cipher": "chacha20",
+   "bits": null,
+   "mode": null,
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "ECDHE-ECDSA-CHACHA20-POLY1305": {
+   "cipher": "chacha20",
+   "bits": null,
+   "mode": null,
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1"
+  },
+  "ECDHE-ECDSA-AES256-SHA": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1"
+  },
+  "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "ECDHE-RSA-AES256-GCM-SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "ECDHE-RSA-AES128-GCM-SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256": {
+   "cipher": "chacha20",
+   "bits": null,
+   "mode": null,
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "ECDHE-RSA-CHACHA20-POLY1305": {
+   "cipher": "chacha20",
+   "bits": null,
+   "mode": null,
+   "primitive": "ae",
+   "hash": "sha-256"
+  },
+  "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1"
+  },
+  "ECDHE-RSA-AES256-SHA": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1"
+  },
+  "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "DHE-RSA-AES256-GCM-SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384"
+  },
+  "TLS_RSA_WITH_AES_256_GCM_SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384",
+   "kex": "rsa"
+  },
+  "AES256-GCM-SHA384": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-384",
+   "kex": "rsa"
+  },
+  "TLS_RSA_WITH_AES_128_GCM_SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256",
+   "kex": "rsa"
+  },
+  "AES128-GCM-SHA256": {
+   "cipher": "aes",
+   "bits": "128",
+   "mode": "gcm",
+   "primitive": "ae",
+   "hash": "sha-256",
+   "kex": "rsa"
+  },
+  "TLS_RSA_WITH_AES_256_CBC_SHA": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1",
+   "kex": "rsa"
+  },
+  "AES256-SHA": {
+   "cipher": "aes",
+   "bits": "256",
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1",
+   "kex": "rsa"
+  },
+  "TLS_RSA_WITH_3DES_EDE_CBC_SHA": {
+   "cipher": "3des",
+   "bits": null,
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1",
+   "kex": "rsa"
+  },
+  "DES-CBC3-SHA": {
+   "cipher": "3des",
+   "bits": null,
+   "mode": "cbc",
+   "primitive": "block-cipher",
+   "hash": "sha-1",
+   "kex": "rsa"
+  },
+  "TLS_RSA_WITH_RC4_128_SHA": {
+   "cipher": "rc4",
+   "bits": null,
+   "mode": null,
+   "primitive": "stream-cipher",
+   "hash": "sha-1",
+   "kex": "rsa"
+  },
+  "RC4-SHA": {
+   "cipher": "rc4",
+   "bits": null,
+   "mode": null,
+   "primitive": "stream-cipher",
+   "hash": "sha-1",
+   "kex": "rsa"
+  }
+ }
+}

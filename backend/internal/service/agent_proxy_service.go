@@ -17,6 +17,7 @@ import (
 	"github.com/vulture/backend/internal/agui"
 	"github.com/vulture/backend/internal/config"
 	"github.com/vulture/backend/internal/model"
+	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/pluginregistry"
 )
 
@@ -125,6 +126,15 @@ func timeoutMarginWarning(proxy, agentMax, llmCall time.Duration) string {
 	)
 }
 
+// derivedProxyTimeout is the per-agent ceiling used when
+// VULTURE_AGENT_PROXY_TIMEOUT_SEC is unset: the agent's own ceiling plus one
+// LLM call (the margin timeoutMarginWarning demands), never below the old
+// fixed default. A fixed 600 s closed every agent before its own 900 s
+// deadline, which the margin warning reported on every default start.
+func derivedProxyTimeout(agentMax, llmCall time.Duration) time.Duration {
+	return max(defaultAgentProxyTimeoutSec*time.Second, agentMax+llmCall)
+}
+
 // NewAgentProxyService builds the proxy. minter may be nil (broker off) — then
 // no broker_token is injected and agents use their env provider keys (Mode A).
 // The two per-agent timeouts are env-configurable (see the struct fields).
@@ -134,7 +144,10 @@ func timeoutMarginWarning(proxy, agentMax, llmCall time.Duration) string {
 // for a backend without plugins. The server, which holds the registry, uses
 // NewAgentProxyServiceWithTokens.
 func NewAgentProxyService(minter BrokerMinter) AgentProxyService {
-	auditTimeout := envDurationSec("VULTURE_AGENT_PROXY_TIMEOUT_SEC", defaultAgentProxyTimeoutSec)
+	agentMax := envAgentMaxAuditSec()
+	llmCall := envDurationSec("VULTURE_LLM_CALL_TIMEOUT_SEC", defaultLLMCallTimeoutSec)
+	auditTimeout := envDurationSec("VULTURE_AGENT_PROXY_TIMEOUT_SEC",
+		int(derivedProxyTimeout(agentMax, llmCall).Seconds()))
 	respHeaderTimeout := envDurationSec("VULTURE_AGENT_RESPONSE_HEADER_TIMEOUT_SEC", defaultAgentRespHeaderTimeoutSec)
 	// Surface the RESOLVED timeouts so an operator can confirm an override
 	// actually took effect (env must be visible to THIS process — in vulture.sh
@@ -142,11 +155,7 @@ func NewAgentProxyService(minter BrokerMinter) AgentProxyService {
 	log.Printf("[agent-proxy] audit_timeout=%s response_header_timeout=%s (override via VULTURE_AGENT_PROXY_TIMEOUT_SEC / _RESPONSE_HEADER_TIMEOUT_SEC)", auditTimeout, respHeaderTimeout)
 	// Warn, never refuse: an operator with a deliberately tight ceiling should
 	// not be blocked from starting, but must be told what it costs.
-	if w := timeoutMarginWarning(
-		auditTimeout,
-		envAgentMaxAuditSec(),
-		envDurationSec("VULTURE_LLM_CALL_TIMEOUT_SEC", defaultLLMCallTimeoutSec),
-	); w != "" {
+	if w := timeoutMarginWarning(auditTimeout, agentMax, llmCall); w != "" {
 		log.Print(w)
 	}
 	return &agentProxyService{
@@ -242,6 +251,31 @@ func (s *agentProxyService) RunAgentWithContext(ctx context.Context, agentURL st
 	ctx, cancel := context.WithTimeout(ctx, s.auditTimeout)
 	defer cancel()
 
+	payload := buildRunPayload(agentType, runID, sourcePath, config, priorFindings, lineageChecks)
+	s.injectBroker(payload, runID, agentType)
+	req, err := s.newRunRequest(ctx, agentURL, agentType, payload)
+	if err != nil {
+		return err
+	}
+
+	// 0065 §L5: quote the manifest/config-derived agent URL against log injection.
+	log.Printf("[agent-proxy] calling agent=%s url=%s/run", agentType, strconv.Quote(agentURL))
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("agent request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	log.Printf("[agent-proxy] agent=%s status=%d", agentType, resp.StatusCode)
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("agent returned status %d", resp.StatusCode)
+	}
+
+	return s.readSSEStream(ctx, agentType, resp, eventCh)
+}
+
+// buildRunPayload builds the /run request body, before any broker fields.
+func buildRunPayload(agentType, runID, sourcePath string, config json.RawMessage, priorFindings []model.PriorFinding, lineageChecks *model.LineageChecksRequest) map[string]interface{} {
 	payload := map[string]interface{}{
 		"run_id":      runID,
 		"source_path": sourcePath,
@@ -263,35 +297,25 @@ func (s *agentProxyService) RunAgentWithContext(ctx context.Context, agentURL st
 	if lineageChecks != nil && len(lineageChecks.Rows) > 0 {
 		payload["lineage_checks_requested"] = lineageChecks
 	}
-	s.injectBroker(payload, runID, agentType)
+	return payload
+}
+
+// newRunRequest encodes the payload into a POST to the agent's /run, with the
+// agent's run token when it has one.
+func (s *agentProxyService) newRunRequest(ctx context.Context, agentURL, agentType string, payload map[string]interface{}) (*http.Request, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
+		return nil, fmt.Errorf("marshal request: %w", err)
 	}
-
 	req, err := http.NewRequestWithContext(ctx, "POST", agentURL+"/run", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token := s.tokens.For(agentType); token != "" {
 		req.Header.Set(pluginregistry.AgentTokenHeader, token)
 	}
-
-	// 0065 §L5: quote the manifest/config-derived agent URL against log injection.
-	log.Printf("[agent-proxy] calling agent=%s url=%s/run", agentType, strconv.Quote(agentURL))
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("agent request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	log.Printf("[agent-proxy] agent=%s status=%d", agentType, resp.StatusCode)
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("agent returned status %d", resp.StatusCode)
-	}
-
-	return s.readSSEStream(ctx, agentType, resp, eventCh)
+	return req, nil
 }
 
 // injectBroker implements feature 0064 §25.2: when the broker is enabled, mint
@@ -335,7 +359,7 @@ func (s *agentProxyService) readSSEStream(ctx context.Context, agentType string,
 	// Increase buffer to handle large result events with many findings.
 	// 16MB allows ~1000+ findings in a single result payload.
 	// Validated: 215 findings × ~2KB each ≈ 430KB, well within 16MB limit.
-	scanner.Buffer(make([]byte, 0, 4096), 16*1024*1024)
+	scanner.Buffer(make([]byte, 0, 4096), agentregistry.MaxAgentFrameBytes)
 	var currentEvent string
 
 	for scanner.Scan() {

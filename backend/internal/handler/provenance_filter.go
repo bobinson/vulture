@@ -3,7 +3,6 @@ package handler
 import (
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/vulture/backend/internal/model"
 )
@@ -59,62 +58,11 @@ func provenanceFilterSelects(f model.Finding, value string) bool {
 }
 
 // originsSpanBothTiers reports whether provenance_origins names at least one
-// skill-family and one LLM-family tier. Any malformed shape (absent, null, a
-// string, an object, non-string entries) contributes no tier, never an error.
+// skill-family and one LLM-family tier (model.TiersOfOrigins: any malformed
+// shape contributes no tier, never an error).
 func originsSpanBothTiers(origins interface{}) bool {
-	var span tierSpan
-	switch o := origins.(type) {
-	case []string: // as written in memory by dedup
-		span.addAll(o)
-	case []interface{}: // as decoded from storage
-		span.addEntries(o)
-	}
-	return span.llm && span.deterministic
-}
-
-// tierSpan records which tier families a set of origins names.
-type tierSpan struct{ llm, deterministic bool }
-
-func (t *tierSpan) add(origin string) {
-	switch originTier(origin) {
-	case model.TierLLM:
-		t.llm = true
-	case model.TierDeterministic:
-		t.deterministic = true
-	}
-}
-
-func (t *tierSpan) addAll(origins []string) {
-	for _, o := range origins {
-		t.add(o)
-	}
-}
-
-// addEntries adds the string entries of a decoded JSON array; any other
-// entry contributes no tier.
-func (t *tierSpan) addEntries(entries []interface{}) {
-	for _, e := range entries {
-		if s, ok := e.(string); ok {
-			t.add(s)
-		}
-	}
-}
-
-// groupingProvenances name a row that GROUPED others (the rollup parent), not
-// a tier that detected anything (0074 C11). As an origin such a value is
-// neither family, so a rollup spans both tiers only when its leaves do. The
-// UI (lib/provenance.ts) and the MCP tool keep the same one-entry set, pinned
-// by testdata/provenance_filter_cases_0074.json.
-var groupingProvenances = map[string]bool{"catalog_rollup": true}
-
-// originTier is an origin's family by model.TierOf; a blank origin or a
-// grouping provenance is no tier.
-func originTier(origin string) string {
-	norm := strings.ToLower(strings.TrimSpace(origin))
-	if norm == "" || groupingProvenances[norm] {
-		return ""
-	}
-	return model.TierOf(norm)
+	t := model.TiersOfOrigins(origins)
+	return t.LLM && t.Deterministic
 }
 
 // markOriginsRecorded stamps whether any finding records its contributing

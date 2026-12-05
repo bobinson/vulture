@@ -3,9 +3,13 @@
 The constraint (plan §5.8): ``is_test_file`` / ``is_skill_source_file`` /
 ``is_generated_file`` reject any path containing a ``test`` / ``tests`` /
 ``skills`` / ``fixtures`` part, and ``_llm_eligible_files`` applies the same
-filters — so a corpus stored under ``tests/corpus/fixtures/`` renders **zero**
-files into the LLM prompt. The CWE corpus runner works around this by copying
-each fixture ALONE into a neutral ``mkdtemp()``, which flattens the tree.
+filters. Since 0110, ``is_test_file`` reads only the part of a path below the
+scan root, so the folders a corpus is stored in (``tests/corpus/fixtures/``)
+no longer hide it; but a corpus plants its defects in files whose OWN names
+trip the filters (``test_login.py``, ``skills/auth_check.py``,
+``fixtures/seed_data.py``), and those stay out of the LLM prompt in place. The
+CWE corpus runner works around this by copying each fixture ALONE into a
+neutral ``mkdtemp()``, which flattens the tree.
 
 Flattening is not usable here. Tier M measures anchor accuracy, which is a
 function of in-file and cross-file context; the CWE manifest already records
@@ -14,7 +18,7 @@ whole-tree: every path part renamed token-free, **layout preserved**.
 
 These tests are the business contract for that helper. The headline one is
 ``test_T54_neutral_copy_renders_non_zero_eligible_files``, paired with
-``test_T54_in_place_corpus_renders_zero_eligible_files`` so the copier is
+``test_T54_in_place_corpus_hides_its_marked_files`` so the copier is
 measured against the defect it exists to remove rather than against nothing.
 """
 
@@ -106,14 +110,17 @@ def _eligible(root: Path) -> list[Path]:
 # ── the defect this helper exists to remove ───────────────────────────
 
 
-def test_T54_in_place_corpus_renders_zero_eligible_files(corpus_root: Path):
-    """Scanned where it lives, the corpus is invisible to the LLM tier.
+def test_T54_in_place_corpus_hides_its_marked_files(corpus_root: Path):
+    """Scanned where it lives, the corpus loses every file its own path marks.
 
-    This is the baseline. If this test ever starts passing a non-zero count,
-    the eligibility rule changed and T5.4's premise must be re-derived, not
-    the copier patched.
+    This is the baseline. The folders ABOVE the scan root no longer count
+    (0110), so only the two files no filter marks below the root are
+    eligible; the three planted under marked names are not. If this set
+    changes, the eligibility rule changed and T5.4's premise must be
+    re-derived, not the copier patched.
     """
-    assert _eligible(corpus_root) == []
+    eligible = {p.relative_to(corpus_root).as_posix() for p in _eligible(corpus_root)}
+    assert eligible == {"README.md", "webapp/handlers/session.py"}
 
 
 # ── the headline contract ─────────────────────────────────────────────
