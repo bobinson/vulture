@@ -247,6 +247,12 @@ anything was asked:
 * `pruned_dirs` are **root-relative** prefixes the walker did not descend into.
   Without them "this scan proved nothing is there" is indistinguishable from
   "this scan never looked", and the second would close every row beneath.
+* `unreadable_dirs` (feature 0110) are the **root-relative** folders the walker
+  could not list (`.` for the root itself): permission denied. Each is also in
+  `pruned_dirs`, so no row beneath one closes. When any exist the agent sends one
+  `WARNING:` thinking line naming them (never `ERROR:`: the rest of the tree was
+  scanned) and adds the same text to `degraded_reason`, which the backend stores on
+  the audit. Always sent by a current agent, `[]` when there are none.
 * `lineage_checks` answers every requested row, in request order. A requested row
   that comes back with no check is read as `unconfirmable`, so a dropped row can
   never close a finding.

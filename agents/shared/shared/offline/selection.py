@@ -21,7 +21,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from shared.tools.file_scanner import tree_files, walk_reaches
+from shared.tools.file_scanner import tree_files, unreadable_dirs, walk_reaches
 
 _DIFF = ("diff", "--name-only", "-z", "--diff-filter=d", "--no-ext-diff", "--no-textconv")
 _WHOLE = "run without --changed / --base to check the whole repository"
@@ -186,6 +186,11 @@ def _check_ref(base_ref: str | None) -> None:
         raise CheckError(f"--base {base_ref!r}: a ref may not start with '-'")
 
 
+def _unreadable(root: Path) -> tuple[dict, ...]:
+    """The folders the full walk could not list (feature 0110), each `unreadable`."""
+    return tuple({"path": rel, "reason": "unreadable"} for rel in unreadable_dirs(str(root)))
+
+
 def select(
     root: Path, mode: str, *, base_ref: str | None = None,
     names: list[str] | None = None, document: bool = False,
@@ -193,6 +198,7 @@ def select(
     """The :class:`Selection` for ``mode`` (``full``, ``changed``, ``base``, ``files``)."""
     _check_ref(base_ref)
     if mode == "full":
-        return Selection(root, mode, tuple(tree_files(root)), document=document)
+        files = tuple(tree_files(root))
+        return Selection(root, mode, files, document=document, not_scanned=_unreadable(root))
     kept, dropped = _change_set(root, _candidates(root, mode, base_ref, names or []))
     return Selection(root, mode, tuple(kept), base_ref, document, tuple(dropped))

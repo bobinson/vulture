@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -171,7 +172,7 @@ type stageFunc func(p, rel string, d fs.DirEntry) error
 func walkTree(srcDir string, ig *ignoreTree, fn stageFunc) error {
 	return filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return walkError(srcDir, p, err)
 		}
 		rel, err := filepath.Rel(srcDir, p)
 		if err != nil || rel == "." {
@@ -179,6 +180,36 @@ func walkTree(srcDir string, ig *ignoreTree, fn stageFunc) error {
 		}
 		return visit(p, rel, d, ig, fn)
 	})
+}
+
+// walkError skips a folder below the root that cannot be read, as the scanner
+// does (feature 0110: one unreadable backup folder failed the whole staging);
+// an error on the root, or any error but permission, still fails the walk.
+func walkError(srcDir, p string, err error) error {
+	if p != srcDir && errors.Is(err, fs.ErrPermission) {
+		slog.Info("staging_skipped_unreadable", "rel", relOrBase(srcDir, p))
+		return filepath.SkipDir
+	}
+	return err
+}
+
+// skipUnreadable turns a permission error opening a source file into a skip:
+// the scanner cannot read that file either. Any other error (O_NOFOLLOW's
+// ELOOP on a swapped symlink included) still fails closed.
+func skipUnreadable(srcPath string, err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		slog.Info("staging_skipped_unreadable", "rel", filepath.Base(srcPath))
+		return nil
+	}
+	return err
+}
+
+// relOrBase is p relative to root for a log line, else its base name.
+func relOrBase(root, p string) string {
+	if rel, err := filepath.Rel(root, p); err == nil {
+		return rel
+	}
+	return filepath.Base(p)
 }
 
 // visit applies the skip/ignore filters to one walk entry.
@@ -274,7 +305,7 @@ func copyFile(srcPath, dstPath string, d fs.DirEntry) error {
 	// staged tree. Fail closed instead (0058 review, MEDIUM / S3).
 	in, err := os.OpenFile(srcPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return err
+		return skipUnreadable(srcPath, err)
 	}
 	defer in.Close()
 	return writeAll(dstPath, in, info.Mode().Perm())

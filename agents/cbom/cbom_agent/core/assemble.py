@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from cbom_agent.core.analyze import CbomConfig
+from cbom_agent.core.analyze import CbomConfig, has_unreadable_folder
 from cbom_agent.core.assets import Assessed, asset_ref, incomplete_sources
 from cbom_agent.core.cyclonedx import DROPPED_FOR_SIZE, build_document
 from cbom_agent.core.findings import build_findings
@@ -108,6 +108,13 @@ def _joined(entries: list[Assessed]) -> list[Assessed]:
         else:
             joined.append(replace(entry, ref=key.ref, joined=True))
     return own + joined
+
+
+def start_status(inv: Inventory) -> str:
+    """The status a finished inventory starts from: `partial` when a folder could not be
+    listed (feature 0110: it may hold the keys that matter), else `complete`. Not an error:
+    the rest of the tree was inventoried."""
+    return PARTIAL if has_unreadable_folder(inv) else COMPLETE
 
 
 def effective_status(inv: Inventory, status: str) -> str:

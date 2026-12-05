@@ -831,6 +831,20 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
     (a database backup owned by another user) and answered 500. A folder below
     the root that cannot be read is now skipped, as the scanner skips it; an
     unreadable root still fails.
+    Staging (the copy of a source a container plugin scans) had the same
+    fault, for folders and for files: it now skips a folder or file it may
+    not read; an unreadable root, and any error but permission, still fail.
+  - **A folder the scanner cannot read is reported, not skipped in silence.**
+    Before, a folder it was not allowed to list was skipped and the run still
+    said complete; a folder it could not even search (mode 000) crashed the
+    whole run on its `pyvenv.cfg` or `.gitignore` lookup. Now every agent's
+    result carries `unreadable_dirs`, a `WARNING:` line names the folders, and
+    `degraded_reason` says so (the results page shows it). Each such folder is
+    also a pruned prefix, so lineage never marks a finding beneath it fixed.
+    The CBOM agent lists each in `incomplete_sources` (`unreadable`), and its
+    readiness is `partial` with score 0, as for any incomplete inventory (the
+    run is not failed); its CycloneDX document says `incomplete`, and
+    `vulture check` lists each folder as not scanned.
   - **CBOM: a PEM marker with no encoded body is not key material.** A
     `-----BEGIN CERTIFICATE-----` in a string constant, a regular expression
     or placeholder text was listed as an `unknown` certificate or key, with a

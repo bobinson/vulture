@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from cbom_agent.core import detect
-from cbom_agent.core.analyze import CbomConfig, analyze
-from cbom_agent.core.assemble import COMPLETE, Assembled, assemble
+from cbom_agent.core.analyze import CbomConfig, analyze, with_unreadable_folders
+from cbom_agent.core.assemble import Assembled, assemble, start_status
 from cbom_agent.core.catalog import load_catalog
 from cbom_agent.core.policy import Policy, load_policy
 from shared.cancellation import current_audit_deadline
@@ -65,7 +65,9 @@ def crypto_inventory(source_path: str) -> dict[str, Any]:
     stop_at = stop_time(current_audit_deadline(), time.monotonic())
     run.policy = load_policy()
     load_tables()
-    inventory = analyze(sorted(tree_files(source_path)), Path(source_path), run.config, stop_at)
-    run.assembled = assemble(inventory, run.policy, scope=SCOPE, status=COMPLETE,
+    files = sorted(tree_files(source_path))
+    inventory = with_unreadable_folders(
+        analyze(files, Path(source_path), run.config, stop_at), Path(source_path))
+    run.assembled = assemble(inventory, run.policy, scope=SCOPE, status=start_status(inventory),
                              config=run.config, with_document=False)
     return {"findings": run.assembled.findings, "inventory": inventory}

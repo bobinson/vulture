@@ -16,8 +16,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from cbom_agent.core.analyze import CbomConfig, analyze
-from cbom_agent.core.assemble import COMPLETE, Assembled, assemble, failed_result, source_entry
+from cbom_agent.core.analyze import CbomConfig, analyze, with_unreadable_folders
+from cbom_agent.core.assemble import (
+    Assembled,
+    assemble,
+    failed_result,
+    source_entry,
+    start_status,
+)
 from cbom_agent.core.model import NotScanned
 from cbom_agent.core.policy import Policy, load_policy
 from shared.audit_runner import finalize_skill_findings
@@ -53,8 +59,9 @@ def _failed(exc: Exception, policy: Policy | None, selection: Selection) -> Engi
 
 
 def _build(selection: Selection, policy: Policy) -> Assembled:
-    inv = analyze(selection.files, selection.root, CbomConfig())
-    return assemble(inv, policy, scope=selection.scope, status=COMPLETE)
+    inv = with_unreadable_folders(analyze(selection.files, selection.root, CbomConfig()),
+                                  selection.root)
+    return assemble(inv, policy, scope=selection.scope, status=start_status(inv))
 
 
 def _result(selection: Selection, out: Assembled) -> EngineResult:

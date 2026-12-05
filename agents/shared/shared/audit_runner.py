@@ -65,6 +65,7 @@ from shared.tools.file_scanner import (
     pruned_dirs,
     read_file_safe,
     scan_code_files,
+    unreadable_dirs,
 )
 from shared.tools.finding_collapse import collapse_line_stacks
 from shared.tools.memory_client import _normalize_title, estimate_tokens, safe_estimate_tokens
@@ -3132,6 +3133,30 @@ def finalize_skill_findings(
     return [_public_view(f) for f in _validate_without_llm(kept, source_path, run_id)]
 
 
+_MAX_LISTED_UNREADABLE = 5
+
+
+def unreadable_note(dirs: list[str]) -> str:
+    """One line naming the folders the walk could not list (feature 0110), or ""."""
+    if not dirs:
+        return ""
+    shown = ", ".join(dirs[:_MAX_LISTED_UNREADABLE])
+    more = f" and {len(dirs) - _MAX_LISTED_UNREADABLE} more" if len(dirs) > _MAX_LISTED_UNREADABLE else ""
+    return f"{len(dirs)} folder(s) could not be read and were not scanned: {shown}{more}"
+
+
+def _warning_events(emitter: AgUiEventEmitter, note: str) -> Iterator[str]:
+    """A `WARNING:` line for ``note``, none when it is empty. Not `ERROR:`: the backend
+    fails an agent on that prefix, and the rest of the tree was scanned."""
+    if note:
+        yield emitter.text_message(f"WARNING: {note}")
+
+
+def _join_reasons(*reasons: str) -> str:
+    """The non-empty degraded reasons, one string."""
+    return "; ".join(r for r in reasons if r)
+
+
 NO_SOURCE_ERROR = "ERROR: no source path was given, so nothing was scanned"
 
 
@@ -3848,9 +3873,15 @@ def run_combined_audit(
     # absence as "old agent, scope unknown" and then performs no LLM-tier and no
     # pruned-dir closures at all (S26), so making it conditional on having been
     # asked something would silently disable the feature for every ordinary scan.
+    # Feature 0110: folders the walk could not list are reported, never skipped in silence.
+    unreadable = unreadable_dirs(source_path)
+    unreadable_text = unreadable_note(unreadable)
+    yield from _warning_events(emitter, unreadable_text)
+    degraded_reason = _join_reasons(degraded_reason, unreadable_text)
     extra_block: dict[str, Any] = {
         "result_schema": RESULT_SCHEMA,
         "pruned_dirs": pruned_dirs(source_path),
+        "unreadable_dirs": unreadable,
         "lineage_checks": lineage_check_results,
         **llm_tally.as_result(),
         # Every merged_llm description above went through _redact_merged_description's

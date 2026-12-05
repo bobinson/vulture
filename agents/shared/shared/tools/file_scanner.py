@@ -1149,9 +1149,9 @@ def _read_lines(path: Path) -> list[str]:
     """The lines of one ignore file; nothing when it is absent, unreadable or a
     symlink. Git does not follow a symlinked `.gitignore`, and following one
     would read rules from outside the scanned tree."""
-    if path.is_symlink() or not path.is_file():
-        return []
-    try:
+    try:  # the checks too: in a folder that may not be searched they raise (0110)
+        if path.is_symlink() or not path.is_file():
+            return []
         return path.read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         return []
@@ -1344,9 +1344,19 @@ def _pruned_dir(entry: Path, rel: str, spec: IgnoreRules | None) -> bool:
     """A directory no project ignore file excludes that the walk still does not
     descend into: a VCS store or a virtualenv always, and a folder of the
     default ignore file unless the root `.vultureignore` brings it back."""
-    if entry.name in VCS_DIRS or (entry / VIRTUALENV_MARKER).is_file():
+    if entry.name in VCS_DIRS or _is_virtualenv(entry):
         return True
     return ignored_by_default(entry.name) and not _brought_back(spec, rel)
+
+
+def _is_virtualenv(entry: Path) -> bool:
+    """``entry`` holds ``pyvenv.cfg``. A folder that may not be searched is not one: the
+    walk then fails to list it and records it as unreadable (feature 0110), where the
+    ``PermissionError`` used to end the whole scan."""
+    try:
+        return (entry / VIRTUALENV_MARKER).is_file()
+    except OSError:
+        return False
 
 
 def _brought_back(spec: IgnoreRules | None, rel: str) -> bool:
@@ -1421,12 +1431,45 @@ def _ignored_as(spec: IgnoreRules | None, rel: str, as_dir: bool) -> bool:
     return spec is not None and spec.ignored(rel, as_dir)
 
 
-def _sorted_entries(root: Path) -> list[Path]:
-    """``root``'s children in a stable order, or nothing if unreadable."""
+def _sorted_entries(root: Path) -> list[Path] | None:
+    """``root``'s children in a stable order, or None if it may not be listed."""
     try:
         return sorted(root.iterdir())
     except PermissionError:
+        return None
+
+
+def _listed(root: Path, scan_root: Path, on_prune: Callable[[Path, Path], None]) -> list[Path]:
+    """``root``'s children; a folder that may not be listed gives none and is noted."""
+    entries = _sorted_entries(root)
+    if entries is None:
+        _note_unreadable(scan_root, root, on_prune)
         return []
+    return entries
+
+
+# Feature 0110: the folders a scan's walk may not list, keyed by the scanned root like
+# _PRUNED_DIRS (the walk is cached, so a second skill would otherwise record nothing).
+# Root-relative, "." for the root itself. Cleared with the walk caches.
+_UNREADABLE_DIRS: dict[str, set[str]] = {}
+
+
+def _note_unreadable(scan_root: Path, directory: Path,
+                     on_prune: Callable[[Path, Path], None]) -> None:
+    """Record a folder the walk may not list: as unreadable, and as a pruned prefix so
+    lineage never closes a row beneath it. A query's walk records nothing."""
+    if on_prune is _no_record:
+        return
+    on_prune(scan_root, directory)
+    rel = _rel_of(scan_root, directory) or "."
+    with _PRUNED_LOCK:
+        _UNREADABLE_DIRS.setdefault(str(scan_root), set()).add(rel)
+
+
+def unreadable_dirs(source_path: str) -> list[str]:
+    """Root-relative folders the walk under ``source_path`` could not list (feature 0110)."""
+    with _PRUNED_LOCK:
+        return sorted(_UNREADABLE_DIRS.get(str(Path(source_path)), set()))
 
 
 def _kept_children(
@@ -1436,7 +1479,7 @@ def _kept_children(
     """``root``'s children the walk keeps, each with its kind; every child it
     prunes goes to ``on_prune`` -- recorded (feature 0091 §6.5) unless the
     walk is a query's."""
-    for entry in _sorted_entries(root):
+    for entry in _listed(root, scan_root, on_prune):
         kind = _classify_entry(entry, scan_root, spec, restricted)
         if kind == _PRUNED:
             on_prune(scan_root, entry)
@@ -1869,6 +1912,7 @@ def clear_caches() -> None:
     # report the previous run's tree as out of scope for this one.
     with _PRUNED_LOCK:
         _PRUNED_DIRS.clear()
+        _UNREADABLE_DIRS.clear()
     # Feature 0076: the anchor verifier caches the NORMALISED form of the same
     # files, keyed the same way. Imported at call time — `shared.anchor` imports
     # `shared.tools.line_format`, so a module-level import here would close a

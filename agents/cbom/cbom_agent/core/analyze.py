@@ -40,6 +40,7 @@ from shared.tools.file_scanner import (
     is_test_file,
     read_file_safe,
     scan_set_exclusion,
+    unreadable_dirs,
 )
 
 DETECTORS = frozenset({"libraries", "algorithms", "keys", "tls", "owners"})
@@ -334,3 +335,19 @@ def analyze(
             break
         run.visit(path)
     return run.inventory()
+
+
+def with_unreadable_folders(inv: Inventory, root: Path) -> Inventory:
+    """`inv` with each folder the walk of `root` could not list as an `unreadable` entry
+    (feature 0110), as an unreadable file is listed: the folder may hold keys never seen."""
+    folders = [NotScanned(rel, UNREADABLE, FOLDER) for rel in unreadable_dirs(str(root))]
+    return replace(inv, not_scanned=[*inv.not_scanned, *folders]) if folders else inv
+
+
+UNREADABLE = "unreadable"
+FOLDER = "folder"
+
+
+def has_unreadable_folder(inv: Inventory) -> bool:
+    """Whether a folder of the tree could not be listed (see `with_unreadable_folders`)."""
+    return any(n.reason == UNREADABLE and n.detail == FOLDER for n in inv.not_scanned)
