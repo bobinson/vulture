@@ -71,16 +71,18 @@ func captureConstructorLog(t *testing.T) string {
 	return buf.String()
 }
 
-// AC15.5: with the environment UNSET, the shipped defaults must produce the
-// timeout-margin warning — through the constructor, not through a hand-fed call
-// to the pure function.
+// AC15.5: the timeout-margin warning must fire through the constructor, not
+// only through a hand-fed call to the pure function.
 //
-// Shipped defaults are proxy=600, agent ceiling=900 (audit_runner's own
-// fallback), llm call=439 (derived from the 16384-token output default since
-// 0093), so the required proxy ceiling is 1339 > 600. The
-// configuration is unsafe as shipped and the operator has to be told.
+// Until 0110 the shipped proxy default was 600 and this test ran with all three
+// variables unset. Since 0110 an unset proxy timeout is derived (agent ceiling +
+// one call), so the shipped defaults are safe; the old 600 is now set
+// explicitly, with agent ceiling=900 (audit_runner's own fallback) and llm
+// call=439 (derived from the 16384-token output default since 0093), so the
+// required proxy ceiling is 1339 > 600 and the operator has to be told.
 func TestShippedDefaultsWarnThroughConstructor(t *testing.T) {
 	unsetTimeoutEnv(t)
+	t.Setenv("VULTURE_AGENT_PROXY_TIMEOUT_SEC", "600")
 
 	out := captureConstructorLog(t)
 

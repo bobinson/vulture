@@ -322,7 +322,7 @@ VULTURE_DB_PATH=/data/vulture.db  # SQLite path (fallback)
 VULTURE_DB_DSN=postgres://...  # PostgreSQL DSN (if set, uses Postgres)
 VULTURE_JWT_SECRET=change-me-in-production  # JWT signing key
 VULTURE_LOCAL_MODE=true  # Enable passwordless auth
-VULTURE_AGENT_PROXY_TIMEOUT_SEC=600  # Backend per-agent whole-audit timeout. MARGIN RULE: must be >= VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC, not merely >= MAX_AUDIT — an agent checks its deadline only BETWEEN llm calls, so it can overshoot by one full call and lose its result snapshot. The backend warns at startup when the margin is unsafe
+VULTURE_AGENT_PROXY_TIMEOUT_SEC=  # Backend per-agent whole-audit timeout. Unset (default): VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC (1339 with nothing set), never below 600. MARGIN RULE: must be >= VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC, not merely >= MAX_AUDIT — an agent checks its deadline only BETWEEN llm calls, so it can overshoot by one full call and lose its result snapshot. The backend warns at startup when the margin is unsafe
 VULTURE_AGENT_RESPONSE_HEADER_TIMEOUT_SEC=300  # Backend wait for an agent's HTTP response headers (default 300s)
 VULTURE_AGENT_CHAOS_URL=http://agent-chaos:8001  # Agent endpoints
 VULTURE_AGENT_OWASP_URL=http://agent-owasp:8002
@@ -369,7 +369,7 @@ VULTURE_LLM_MODEL=gpt-4o  # Model: gpt-4o, claude-sonnet, gemini-pro, qwen3:1.7b
 VULTURE_USE_LLM=false  # Enable LLM phase for ALL agents (true = skills + LLM, false = skills only). Default skills-only; opt-in via VULTURE_USE_LLM=true. On-tokens: true, 1, yes, on (case-insensitive); anything else (false/0/no/off, blank, unset, unrecognised — the last logged once) disables. Backend `config.ParseFlag` and the agents' shared `env_flag` read the same token list
 VULTURE_CWE_DISABLE_LLM=false  # CWE agent only: escape hatch to force CWE skills-only even when VULTURE_USE_LLM=true
 VULTURE_CWE_DISABLE_DANGEROUS_FN=false  # CWE agent only: kill switch for the language-aware dangerous_function skill (CWE-676/242); one-release rollback safety
-VULTURE_LLM_CTX_SIZE=  # Override context window (tokens); auto-detected from model if unset
+VULTURE_LLM_CTX_SIZE=  # Override context window (tokens). Unset: the broker asks the model's own API (every provider; loaded_context_length > max_model_len > context_length / max_input_tokens / inputTokenLimit), then the table, then a family guess
 VULTURE_LLM_MAX_FILES=10000  # Cap on files swept by the LLM phase (partial results emitted when hit)
 
 # Scan coverage (scanner-wide; apply to every agent)

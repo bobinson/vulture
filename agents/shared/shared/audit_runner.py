@@ -3212,7 +3212,7 @@ def _probe_llm_reachable() -> tuple[bool, str]:
     from shared.llm.health import check_llm_health
 
     status = asyncio.run(check_llm_health())
-    ok = bool(getattr(status, "healthy", False))
+    ok = bool(status.reachable)
     return ok, "" if ok else status.message()
 
 

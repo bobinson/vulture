@@ -224,23 +224,23 @@ var neverProbedCases = []neverProbed{
 	// so the probe must never call it.
 	{name: "SSRF rejected", provider: "openai-compatible", model: capturedLoadedModel,
 		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), silent: everyPath, wantW: 32_768},
-	// AC35: cloud-default providers (openai, gemini, anthropic) are never
-	// probed, even when their base URL is overridden to a reachable server.
+	// 0110 (replaces AC35): cloud providers are now asked their own API, but
+	// never LM Studio's listing, even on a reachable local server; with no
+	// window in their answer the registry stands.
 	{name: "cloud openai", provider: "openai", model: capturedLoadedModel,
-		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), allowLocal: true, silent: everyPath, wantW: 32_768},
+		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), allowLocal: true, silent: onPath(lmStudioListingPath), wantW: 32_768},
 	{name: "cloud gemini", provider: "gemini", model: capturedLoadedModel,
-		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), allowLocal: true, silent: everyPath, wantW: 32_768},
+		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), allowLocal: true, silent: onPath(lmStudioListingPath), wantW: 32_768},
 	{name: "cloud anthropic", provider: "anthropic", model: capturedLoadedModel,
-		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), allowLocal: true, silent: everyPath, wantW: 32_768},
+		routes: lmStudioRoutes("lmstudio_api_v0_models.json"), allowLocal: true, silent: onPath(lmStudioListingPath), wantW: 32_768},
 	// T0.5 fixture gate: no Ollama capture exists, so Ollama is NOT probed —
 	// POST /api/show is never sent, and neither num_ctx nor the model_info
 	// context length is used.
 	{name: "ollama without capture", provider: "openai-compatible", model: "llama3.1:8b",
 		routes: map[string]string{"/api/show": "synthetic_ollama_api_show.json"}, allowLocal: true,
 		silent: onPath("/api/show"), wantW: 128_000},
-	// T0.5 fixture gate: no vLLM capture exists, so max_model_len is never read.
-	{name: "vllm without capture", provider: "openai-compatible", model: belowGuessModel,
-		routes: map[string]string{"/v1/models": "synthetic_vllm_v1_models.json"}, allowLocal: true, wantW: 128_000},
+	// 0110: max_model_len is now read (a real capture from strata exists);
+	// the vLLM case moved to TestProbe_VLLMListingIsRead_0110.
 }
 
 // TestProbe_NeverProbedRegistryStands builds every never-probed broker, waits

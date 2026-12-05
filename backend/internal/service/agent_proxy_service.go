@@ -126,6 +126,15 @@ func timeoutMarginWarning(proxy, agentMax, llmCall time.Duration) string {
 	)
 }
 
+// derivedProxyTimeout is the per-agent ceiling used when
+// VULTURE_AGENT_PROXY_TIMEOUT_SEC is unset: the agent's own ceiling plus one
+// LLM call (the margin timeoutMarginWarning demands), never below the old
+// fixed default. A fixed 600 s closed every agent before its own 900 s
+// deadline, which the margin warning reported on every default start.
+func derivedProxyTimeout(agentMax, llmCall time.Duration) time.Duration {
+	return max(defaultAgentProxyTimeoutSec*time.Second, agentMax+llmCall)
+}
+
 // NewAgentProxyService builds the proxy. minter may be nil (broker off) — then
 // no broker_token is injected and agents use their env provider keys (Mode A).
 // The two per-agent timeouts are env-configurable (see the struct fields).
@@ -135,7 +144,10 @@ func timeoutMarginWarning(proxy, agentMax, llmCall time.Duration) string {
 // for a backend without plugins. The server, which holds the registry, uses
 // NewAgentProxyServiceWithTokens.
 func NewAgentProxyService(minter BrokerMinter) AgentProxyService {
-	auditTimeout := envDurationSec("VULTURE_AGENT_PROXY_TIMEOUT_SEC", defaultAgentProxyTimeoutSec)
+	agentMax := envAgentMaxAuditSec()
+	llmCall := envDurationSec("VULTURE_LLM_CALL_TIMEOUT_SEC", defaultLLMCallTimeoutSec)
+	auditTimeout := envDurationSec("VULTURE_AGENT_PROXY_TIMEOUT_SEC",
+		int(derivedProxyTimeout(agentMax, llmCall).Seconds()))
 	respHeaderTimeout := envDurationSec("VULTURE_AGENT_RESPONSE_HEADER_TIMEOUT_SEC", defaultAgentRespHeaderTimeoutSec)
 	// Surface the RESOLVED timeouts so an operator can confirm an override
 	// actually took effect (env must be visible to THIS process — in vulture.sh
@@ -143,11 +155,7 @@ func NewAgentProxyService(minter BrokerMinter) AgentProxyService {
 	log.Printf("[agent-proxy] audit_timeout=%s response_header_timeout=%s (override via VULTURE_AGENT_PROXY_TIMEOUT_SEC / _RESPONSE_HEADER_TIMEOUT_SEC)", auditTimeout, respHeaderTimeout)
 	// Warn, never refuse: an operator with a deliberately tight ceiling should
 	// not be blocked from starting, but must be told what it costs.
-	if w := timeoutMarginWarning(
-		auditTimeout,
-		envAgentMaxAuditSec(),
-		envDurationSec("VULTURE_LLM_CALL_TIMEOUT_SEC", defaultLLMCallTimeoutSec),
-	); w != "" {
+	if w := timeoutMarginWarning(auditTimeout, agentMax, llmCall); w != "" {
 		log.Print(w)
 	}
 	return &agentProxyService{

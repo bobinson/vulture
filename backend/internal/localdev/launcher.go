@@ -18,8 +18,10 @@ import (
 
 // Config holds local development launch configuration.
 type Config struct {
-	ProjectRoot  string
-	DataDir      string
+	ProjectRoot string
+	DataDir     string
+	// InstallHome is VULTURE_HOME in install mode, empty in dev mode.
+	InstallHome  string
 	BackendPort  string
 	FrontendPort string
 	AgentPorts   map[string]string // agent_type -> port
@@ -31,10 +33,11 @@ func DefaultConfig(projectRoot string) *Config {
 	// Install mode keeps data under the install's VULTURE_HOME (so the backend's
 	// SQLite DB is created + migrated there); dev keeps the historical
 	// $HOME/.vulture location.
-	var dataDir string
+	var dataDir, installHome string
 	if DetectMode() == ModeInstall {
 		dataDir = DataDir(ModeInstall, projectRoot) // $VULTURE_HOME/data
 		_ = os.MkdirAll(dataDir, 0o700)
+		installHome = ResolveHome()
 	} else {
 		dataDir, _ = DefaultDataDir()
 	}
@@ -55,6 +58,7 @@ func DefaultConfig(projectRoot string) *Config {
 	return &Config{
 		ProjectRoot:  projectRoot,
 		DataDir:      dataDir,
+		InstallHome:  installHome,
 		BackendPort:  port("backend", "28080"),
 		FrontendPort: port("frontend_host", "23001"),
 		AgentPorts:   agentPorts,
@@ -444,10 +448,11 @@ func (l *Launcher) agentBaseEnv(agentType, agentsDir, agentDir, port string) []s
 	pythonPath := agentsDir + "/shared:" + agentDir
 	pythonPath += extraPythonPath(agentsDir, agentType)
 
-	env := []string{
-		"VULTURE_AGENT_PORT=" + port,
-		"VULTURE_BACKEND_URL=http://localhost:" + l.cfg.BackendPort,
-		"PYTHONPATH=" + pythonPath,
+	env := l.l5CacheEnv()
+	env = append(env,
+		"VULTURE_AGENT_PORT="+port,
+		"VULTURE_BACKEND_URL=http://localhost:"+l.cfg.BackendPort,
+		"PYTHONPATH="+pythonPath,
 		// Hermetic interpreter: ignore the host user-site
 		// (~/.local/lib/pythonX/site-packages). Otherwise the bundled
 		// PBS runtime (and venvs) pick up conflicting host packages —
@@ -455,7 +460,7 @@ func (l *Launcher) agentBaseEnv(agentType, agentsDir, agentDir, port string) []s
 		// bundled `griffelib`, crashing agents on startup so only 2/10
 		// came up. Mirrors the hermetic build-release pip step (0055).
 		"PYTHONNOUSERSITE=1",
-	}
+	)
 	// Cross-agent URL: prove → discover. Defaults to the docker
 	// hostname `http://agent-discover:28008` (compose mode), which
 	// can't be resolved in bare-metal mode and produced
@@ -466,6 +471,19 @@ func (l *Launcher) agentBaseEnv(agentType, agentsDir, agentDir, port string) []s
 		env = append(env, "VULTURE_DISCOVER_URL=http://localhost:"+discoverPort)
 	}
 	return env
+}
+
+// l5CacheEnv gives an install's agents their own L5 cache file,
+// <home>/l5_cache.db; it also holds the evidence quotes lineage needs to
+// close an LLM finding as fixed. The agents' default, ~/.vulture/l5_cache.db,
+// is the default install's own path, so that install keeps its file, while
+// any other home stops sharing it. Dev mode keeps the default. An explicit
+// VULTURE_L5_CACHE_PATH is already in the inherited environment and stays.
+func (l *Launcher) l5CacheEnv() []string {
+	if l.cfg.InstallHome == "" || os.Getenv("VULTURE_L5_CACHE_PATH") != "" {
+		return nil
+	}
+	return []string{"VULTURE_L5_CACHE_PATH=" + filepath.Join(l.cfg.InstallHome, "l5_cache.db")}
 }
 
 // appendSetEnv appends KEY=value for each key that is set to a non-empty

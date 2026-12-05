@@ -810,6 +810,46 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Fixed
 
+- **0110 live LLM check: four defects that kept an LLM run from working.**
+  Found running the LLM tier against a local model (strata) on juice-shop and
+  this repository.
+  - **The context window is now asked from the model's own API, for every
+    provider.** With `VULTURE_LLM_CTX_SIZE` unset, the broker asks the API in
+    the background, with the same base URL and key as the LLM calls and through
+    the same egress checks: `GET {base}/models` for OpenAI-style servers
+    (local, remote gateways and OpenAI), `GET {base}/v1/models/{id}` for
+    Anthropic, `GET {base}/models/{id}` for Gemini. A local OpenAI-compatible
+    server is still asked LM Studio's listing first. The first field present
+    wins: `loaded_context_length`, `max_model_len`, then the provider's
+    published limit (`context_length`, `max_input_tokens`, `inputTokenLimit`).
+    LM Studio's `max_context_length` and llama.cpp's `n_ctx` are still not read
+    (they name an advertised maximum, not the loaded window). An answer may be
+    larger than any built-in table entry (up to 16M tokens). With no window in
+    the answer, the table, then the family guess, then the default answer as
+    before. A rejected key (401/403) stops the asking, and so does a listing
+    larger than 16 MiB; after a context overflow, a published limit that does
+    not lower the window that overflowed is not used again (a loaded window
+    is re-measured and kept, as before).
+    Before, cloud and remote models were never asked, and a local server
+    without LM Studio's listing (strata, vLLM) was sized at a 32K guess. This
+    replaces 0074's "cloud and remote are never probed" rule.
+  - **The backend's per-agent timeout now covers the agent's own ceiling.**
+    Unset, `VULTURE_AGENT_PROXY_TIMEOUT_SEC` is now
+    `VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC` (1339 s
+    with nothing set), never below 600 s. Before, the 600 s default cut agents
+    off mid-sweep. An explicit value is kept as given and still warns when too
+    low.
+  - **The LLM preflight reads the right field.** It read `status.healthy`,
+    which does not exist, so every check reported "unreachable", and
+    `VULTURE_LLM_PREFLIGHT=enforce` skipped the LLM tier on every run.
+  - **Each native install has its own L5 cache.** The launcher now gives the
+    agents `VULTURE_L5_CACHE_PATH=<VULTURE_HOME>/l5_cache.db` (unless set).
+    The default install keeps the file it has, so its stored evidence quotes
+    are kept; any other install stops sharing that file. Dev mode is unchanged.
+  - Not changed: `VULTURE_LLM_MAX_TURNS` (default 12). A reasoning model that
+    uses many tool calls may still end a batch at that limit; raise it for
+    such a model.
+
 - **A project kept under a folder named `tests`, `build`, `data`, `.cache`
   and the like is no longer treated as test or build code.** Two path checks
   read the whole absolute path, so the folders above the project counted: a

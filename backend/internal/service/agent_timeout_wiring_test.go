@@ -95,9 +95,15 @@ func TestNewAgentProxyServiceWarnsForShippedDefaults(t *testing.T) {
 		wantRequired             string
 	}{
 		{
-			// Nothing configured: Mode E / bare dev. 600 / 900 / 439 -> 1339.
-			name:     "all unset is unsafe and says so",
-			wantWarn: true, wantRequired: "1339",
+			// Nothing configured: Mode E / bare dev. Since 0110 the proxy
+			// timeout is derived (900 + 439 = 1339), so this is safe.
+			name:     "all unset is safe and silent",
+			wantWarn: false,
+		},
+		{
+			// The pre-0110 shipped value, now only when set: 600 / 900 / 439.
+			name:  "the old 600 default set explicitly warns",
+			proxy: "600", wantWarn: true, wantRequired: "1339",
 		},
 		{
 			// AC14.3 — an operator who explicitly disabled the agent deadline

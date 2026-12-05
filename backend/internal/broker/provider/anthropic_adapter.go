@@ -30,6 +30,10 @@ const (
 	anthropicMaxTokensFloor = 4096 // Messages requires max_tokens > 0
 )
 
+// AnthropicAPIVersion is the anthropic-version header every Anthropic request
+// carries; the broker's window probe sends the same one.
+const AnthropicAPIVersion = anthropicVersion
+
 // NewAnthropicAdapter builds the native Anthropic Messages adapter.
 func NewAnthropicAdapter(httpClient *http.Client) Adapter {
 	return &anthropicAdapter{name: "anthropic", http: clientOrDefault(httpClient), defaultURL: anthropicDefaultBaseURL, version: anthropicVersion}
