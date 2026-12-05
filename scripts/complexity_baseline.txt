@@ -149,7 +149,6 @@
 9	go:backend/internal/repository/migrations/migrations.go:discover
 9	go:backend/internal/server/security.go:isLoopbackBind
 9	go:backend/internal/service/agent_proxy_service.go:(*agentProxyService).readSSEStream
-9	go:backend/internal/service/audit_service.go:(*auditService).Create
 9	go:backend/internal/service/source_service.go:(*sourceService).ingestGit
 9	go:backend/internal/service/source_service.go:(*sourceService).ingestLocal
 9	go:backend/internal/service/stream_service.go:(*streamService).dispatchViaRouter
@@ -529,12 +528,10 @@
 6	go:backend/internal/service/lineage_service.go:findingsOfAgent
 6	go:backend/internal/service/memory_service.go:extractKeywords
 6	go:backend/internal/service/pipeline_service.go:(*pipelineService).stageAuditTypes
-6	go:backend/internal/service/pipeline_service.go:expandStages
 6	go:backend/internal/service/stream_service.go:(*streamService).StreamWithContext
 6	go:backend/internal/service/stream_service.go:(*streamService).dispatchScanPhase
 6	go:backend/internal/service/target_identity.go:NormalizeGitRemote
 6	go:backend/internal/service/target_service.go:(*targetService).Aggregate
-6	go:backend/pkg/fileutil/walker.go:CountFilesCtx
 6	go:backend/pkg/pluginregistry/loader.go:sanityCheckRuntime
 6	go:backend/pkg/pluginregistry/state.go:LoadState
 6	go:backend/pkg/stagerouter/match.go:checkIDMatches
@@ -841,6 +838,7 @@
 5	go:backend/internal/service/pipeline_service.go:(*pipelineService).GetStageAuditConfig
 5	go:backend/internal/service/pipeline_service.go:(*pipelineService).createAndLaunchStage
 5	go:backend/internal/service/pipeline_service.go:(*pipelineService).injectDiscoverResult
+5	go:backend/internal/service/pipeline_service.go:expandStages
 5	go:backend/internal/service/stream_service.go:(*cweTap).observeSnapshot
 5	go:backend/internal/service/stream_service.go:ensureCwe
 5	go:backend/internal/service/stream_service.go:extractAgentConfig

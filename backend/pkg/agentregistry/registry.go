@@ -126,7 +126,20 @@ func collectTypes(keep func(AgentRegistryEntry) bool) []string {
 // isScanner reports whether a belongs in a scan set: not a pipeline stage
 // (prove/discover) and not explicit-only.
 func isScanner(a AgentRegistryEntry) bool {
-	return a.Type != "prove" && a.Type != "discover" && !a.ExplicitOnly
+	return !isStage(a.Type) && !a.ExplicitOnly
+}
+
+// isStage reports a pipeline stage (prove/discover): an agent that works from
+// a target URL, not from a source tree.
+func isStage(agentType string) bool {
+	return agentType == "prove" || agentType == "discover"
+}
+
+// NeedsSource reports whether agentType reads a source tree, so an audit
+// naming it needs a source (feature 0110). Every agent does but the pipeline
+// stages; an unknown type (a plugin) reads the tree too.
+func NeedsSource(agentType string) bool {
+	return !isStage(agentType)
 }
 
 // IsMapper reports whether agentType is a registered mapper agent. An unknown

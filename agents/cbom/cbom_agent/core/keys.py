@@ -52,6 +52,14 @@ _EXPLICIT_VERSION = 0xA0  # [0] EXPLICIT: a certificate's version
 _SIGN_BIT = 0x80
 _POSITIVE_FIRST = 0x7F
 _PEM_COLUMNS = 64
+# A PEM body counts as encoded material when one of its lines is base64 alone, or when it
+# holds a base64 run this long (a key pasted as string literals, one quoted row per line).
+# A marker in a string constant, a regex or placeholder text has neither (0110).
+_BASE64_LINE = re.compile(rb"^[ \t]*[A-Za-z0-9+/=]+[ \t]*\r?$", re.MULTILINE)
+_BASE64_RUN = re.compile(rb"[A-Za-z0-9+/]{16}")
+# A legacy (RFC 1421) encrypted key names its family in its label; its size is not visible.
+_LEGACY_ENCRYPTED = b"Proc-Type: 4,ENCRYPTED"
+_LEGACY_FAMILIES = {"RSA PRIVATE KEY": "rsa", "EC PRIVATE KEY": vocab.EC, "DSA PRIVATE KEY": "dsa"}
 # FFDH key algorithms: dhpublicnumber (X9.42) and dhKeyAgreement (PKCS #3), as dotted OIDs and as
 # their DER encoding (tag and length included). `cryptography` warns on every FFDH key object it
 # builds, so an FFDH key is typed from its bytes and never built (round 3d).
@@ -465,6 +473,11 @@ def _encrypted(_data: bytes, site: Site) -> Found:
     return _unknown(site, None, "encrypted", None)
 
 
+def _encrypted_of(family: str, _data: bytes, site: Site) -> Found:
+    """A legacy encrypted key: typed by its label, its size unread (so still noted)."""
+    return Found([_key_item(family, None, site)], [NotScanned(site.path, "encrypted", None)])
+
+
 # PEM label -> reader: one dict access per block.
 _PEM_READERS: dict[str, Callable[[bytes, Site], Found]] = {
     **dict.fromkeys(_CERT_LABELS, partial(_certificate, "load_pem_x509_certificate")),
@@ -479,12 +492,31 @@ def _pem_reader(label: str) -> Callable[[bytes, Site], Found] | None:
     return _encrypted if "ENCRYPTED" in label else _PEM_READERS.get(label)
 
 
+def _legacy_reader(label: str, pem: bytes) -> Callable[[bytes, Site], Found] | None:
+    """The reader of a legacy encrypted key whose label names its family, else None."""
+    family = _LEGACY_FAMILIES.get(label)
+    return partial(_encrypted_of, family) if family and _LEGACY_ENCRYPTED in pem else None
+
+
+def has_body(pem: bytes) -> bool:
+    """Whether a block holds encoded material between its markers (see `_BASE64_LINE`)."""
+    start, end = _pem_body(pem)
+    body = pem[start:end]
+    return bool(_BASE64_LINE.search(body) or _BASE64_RUN.search(body))
+
+
 def _from_block(block: PemBlock, path: str) -> Found:
     site = Site(path, block.line, block.marker)
     if block.pem is None:
         return Found(notes=[NotScanned(path, "pem_block_too_large", None)])
-    reader = _pem_reader(block.label)
+    if not has_body(block.pem):
+        return Found()
+    reader = _reader_for(block.label, block.pem)
     return reader(block.pem, site) if reader else Found()
+
+
+def _reader_for(label: str, pem: bytes) -> Callable[[bytes, Site], Found] | None:
+    return _legacy_reader(label, pem) or _pem_reader(label)
 
 
 def scan_pem_text(text: str, path: str) -> Found:

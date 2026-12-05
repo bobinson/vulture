@@ -281,7 +281,7 @@ To add a new audit type (e.g., GDPR):
 | Method | Path | Purpose |
 |--------|------|---------|
 | POST | `/api/sources` | Submit local path or git URL |
-| POST | `/api/audits` | Start audit (source + types + config) |
+| POST | `/api/audits` | Start audit (source + types + config). A `source_id` is required unless every type is `discover` or `prove` (they work from a URL); an empty `types` list means the default scanners and needs one too (400 otherwise) |
 | GET | `/api/audits` | List audits |
 | GET | `/api/audits/:id` | Get audit status and results. Optional `?provenance=` selects rows by tier: an exact provenance value, `llm_family` (provenance trimmed and lower-cased starts with `llm`), or `both` (`validation.provenance_origins` names an LLM-family AND a deterministic origin; `catalog_rollup` counts as neither). The response carries `origins_recorded` (bool) so an empty `both` on a pre-0074 audit reads as "not recorded". An older backend ignores the parameter. Optional `?detail=full` also serves each finding's merge record (`validation.merged_descriptions`, `merged_descriptions_dropped`); the default response leaves those two keys out. |
 | GET | `/api/audits/:id/stream` | SSE stream (live or replay) |

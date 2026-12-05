@@ -2,6 +2,8 @@ package fileutil
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -22,27 +24,48 @@ func CountFiles(root string) (int, error) {
 // large-monorepo cases where the walk would otherwise pin a request
 // goroutine for seconds.
 func CountFilesCtx(ctx context.Context, root string) (int, error) {
-	count := 0
-	err := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		// Cheap context check at every dir entry. Cost is one
-		// non-blocking select per file — negligible vs. the syscall.
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if d.IsDir() && skipped(d.Name()) {
-			return filepath.SkipDir
-		}
-		if !d.IsDir() {
-			count++
-		}
+	c := counter{ctx: ctx, root: root}
+	err := filepath.WalkDir(root, c.visit)
+	return c.count, err
+}
+
+// counter holds one count's state; visit is its WalkDir callback.
+type counter struct {
+	ctx   context.Context
+	root  string
+	count int
+}
+
+// visit counts one entry. A folder below the root that cannot be read is
+// skipped, as the scanner skips it (feature 0110: one unreadable backup folder
+// failed the whole source); an error on the root itself still fails the walk.
+// The context is checked at every entry: one non-blocking select per file.
+func (c *counter) visit(path string, d os.DirEntry, err error) error {
+	if err != nil {
+		return c.walkError(path, err)
+	}
+	if cerr := c.ctx.Err(); cerr != nil {
+		return cerr
+	}
+	return c.entry(d)
+}
+
+func (c *counter) walkError(path string, err error) error {
+	if path != c.root && errors.Is(err, fs.ErrPermission) {
+		return filepath.SkipDir
+	}
+	return err
+}
+
+func (c *counter) entry(d os.DirEntry) error {
+	if !d.IsDir() {
+		c.count++
 		return nil
-	})
-	return count, err
+	}
+	if skipped(d.Name()) {
+		return filepath.SkipDir
+	}
+	return nil
 }
 
 // skipped reports whether a directory called name is left out of the count:

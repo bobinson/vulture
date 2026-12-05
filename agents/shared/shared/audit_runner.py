@@ -3132,6 +3132,42 @@ def finalize_skill_findings(
     return [_public_view(f) for f in _validate_without_llm(kept, source_path, run_id)]
 
 
+NO_SOURCE_ERROR = "ERROR: no source path was given, so nothing was scanned"
+
+
+def _arg(args: tuple[Any, ...], kwargs: dict[str, Any], index: int, name: str) -> Any:
+    """A runner argument passed by position or by keyword."""
+    return kwargs[name] if name in kwargs else args[index]
+
+
+def _refused_without_source(run_id: str) -> Generator[str, None, None]:
+    """The whole stream of a run refused for want of a source: no skill, no result."""
+    logger.warning("audit_refused run_id=%s reason=no_source_path", run_id)
+    emitter = AgUiEventEmitter(run_id)
+    yield emitter.run_started()
+    yield emitter.text_message(NO_SOURCE_ERROR)
+    yield emitter.run_finished("failed")
+
+
+def _requires_source(
+    fn: Callable[..., Generator[str, None, None]],
+) -> Callable[..., Generator[str, None, None]]:
+    """Refuse a run whose source path is empty or blank (feature 0110).
+
+    An empty path makes the scanner read the agent's own working directory, and the run
+    then reports a clean result it never earned. Every tree-reading agent goes through
+    ``run_combined_audit``; discover and prove, which work from a URL, do not. The refusal
+    is one ``ERROR:`` line (the backend fails the agent on that prefix) and ``failed``.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Generator[str, None, None]:
+        if str(_arg(args, kwargs, 1, "source_path")).strip():
+            return fn(*args, **kwargs)
+        return _refused_without_source(str(_arg(args, kwargs, 0, "run_id")))
+
+    return wrapper
+
+
 def _bind_category_enum(
     fn: Callable[..., Generator[str, None, None]],
 ) -> Callable[..., Generator[str, None, None]]:
@@ -3298,6 +3334,7 @@ def _ast_result(run: _AstRun, source_path: str) -> dict[str, Any]:
     return {"ast_coverage": coverage}
 
 
+@_requires_source
 @_bind_category_enum
 def run_combined_audit(
     run_id: str,

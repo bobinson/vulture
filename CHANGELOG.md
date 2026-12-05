@@ -810,6 +810,39 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Fixed
 
+- **0110 live CBOM scans: four defects found scanning OpenStack 2025.1 and a
+  large private repository.**
+  - **An audit with no source is refused unless it only names discover or
+    prove.** `POST /api/audits` (and a pipeline's scan stage) used to accept an
+    empty `source_id` with any agent: each agent then scanned its own working
+    directory, and the run was stored as `completed`, scope `full`, score 100.
+    It is now a 400 (`source_id is required: only discover and prove run
+    without a source`); an empty `types` list (the default scanners) needs a
+    source too. The agents' shared runner also refuses an empty or blank
+    source path: one `ERROR:` line, no result, run `failed`.
+  - **A pipeline with only a target URL runs discover, then prove.** Asking
+    for `prove` used to add a scan stage even with no source; that scan read
+    the agents' own folder, and its findings were fed to discover. Without a
+    source, prove now needs discover alone: discover maps the live target and
+    prove probes the endpoints it found. A `scan` stage without a source is
+    refused with a 400 before anything is stored (it was a 500).
+  - **One unreadable folder no longer fails a whole source.** The file count
+    behind `POST /api/sources` stopped at the first folder it could not read
+    (a database backup owned by another user) and answered 500. A folder below
+    the root that cannot be read is now skipped, as the scanner skips it; an
+    unreadable root still fails.
+  - **CBOM: a PEM marker with no encoded body is not key material.** A
+    `-----BEGIN CERTIFICATE-----` in a string constant, a regular expression
+    or placeholder text was listed as an `unknown` certificate or key, with a
+    finding and an `incomplete_sources` entry (5 of the 10 `UNKNOWN` findings
+    on OpenStack). Such a block now gives nothing. A body counts when one of
+    its lines is base64 alone or it holds a base64 run of 16 or more
+    characters, so damaged, truncated or elided material is still `unknown`.
+  - **CBOM: a legacy encrypted private key is typed by its label.**
+    `Proc-Type: 4,ENCRYPTED` under `RSA PRIVATE KEY` is now an RSA key (`EC`
+    and `DSA` likewise), size unread, so its `encrypted` entry stays. PKCS #8
+    `ENCRYPTED PRIVATE KEY` names no family and stays `unknown`.
+
 - **0110 live LLM check: four defects that kept an LLM run from working.**
   Found running the LLM tier against a local model (strata) on juice-shop and
   this repository.
