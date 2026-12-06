@@ -12,9 +12,6 @@ import contextvars
 import importlib
 from pathlib import Path
 
-from cryptography.hazmat.primitives import serialization as ser
-from cryptography.hazmat.primitives.asymmetric import rsa
-
 from _agent_events import (
     error_lines,
     leaves,
@@ -25,6 +22,8 @@ from _agent_events import (
     run_agent,
     source_for,
 )
+from cryptography.hazmat.primitives import serialization as ser
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 MARKERS = {
     "barbican/dogtag.py": ('CERT_HEADER = "-----BEGIN CERTIFICATE-----"\n'

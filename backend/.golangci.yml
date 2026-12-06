@@ -43,6 +43,12 @@ linters:
       - linters:
           - errcheck
         path: _test\.go
+      # A test that re-runs its own binary or a fake child passes its own env
+      # on: that is not an agent spawn path, which is what forbidigo guards.
+      - linters:
+          - forbidigo
+        path: _test\.go
+        text: os\.Environ
     paths:
       - third_party$
       - builtin$
