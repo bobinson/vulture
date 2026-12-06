@@ -25,4 +25,6 @@ pyjwt>=2.15.0
 # filelock<4.0, so this floor holds litellm at the newest release without that cap
 # (1.103.x). litellm 1.109.0rc1 allows filelock<5: a re-lock moves litellm up once a
 # stable release does, with no edit here.
-filelock>=4.2.1
+# 4.2.4 (the locked version until 2026-12-06) is affected by 30 more advisories
+# (CVE-2026-144334 and others), fixed in 4.2.12 / 4.3.0; floor at 4.3.0 to clear the whole set.
+filelock>=4.3.0
