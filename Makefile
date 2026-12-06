@@ -6,7 +6,7 @@
        verify verify-proofs verify-simulate verify-all \
        release-local install-local smoke-install smoke-negative freeze-deps check-lockfile \
        cwe-corpus cwe-corpus-full build-tools \
-       test-cli coverage-0110 coverage-0110-python coverage-0110-go e2e-ui-0110 install-matrix-0110
+       test-cli coverage-0110 coverage-0110-python coverage-0110-go e2e-ui-0110 e2e-ui-0110-update install-matrix-0110
 
 # Build targets (parallel)
 build:
@@ -171,8 +171,17 @@ coverage-0110-go:
 # UI (0110 §9): the CBOM browser specs. Every API call is mocked, so only the
 # dev server is needed; Playwright starts it locally (in CI the job starts it).
 # Runs chromium, firefox and webkit, plus Google Chrome when it is installed.
+# Browser specs run in the official Playwright image (scripts/tests/docker/e2e-ui.sh),
+# so screenshots match on every machine and in CI. Keep the tag equal to the
+# @playwright/test version in frontend/package-lock.json (scripts/tests/docker/e2e-ui.sh refuses a mismatch).
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.1-noble
+
 e2e-ui-0110:
-	cd frontend && npx playwright test e2e/cbom-agent.spec.ts
+	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) e2e/cbom-agent.spec.ts
+
+# Regenerate the visual snapshots of the CBOM specs (review the PNG diff before committing).
+e2e-ui-0110-update:
+	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) --update-snapshots=all e2e/cbom-agent.spec.ts
 
 # Install matrix (0110 §7): build a release tarball that bundles CPython 3.12,
 # then install it and run `vulture check --types cbom` in bare distro images
