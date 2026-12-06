@@ -40,7 +40,7 @@ PY="$REPO_ROOT/agents/.venv-dev/bin/python"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cbom-lineage-e2e.XXXXXX")"
 PIDS=()
 
-# shellcheck disable=SC2317  # invoked through the trap below
+# shellcheck disable=SC2317,SC2329  # invoked through the trap below
 cleanup() {
     local pid
     for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
