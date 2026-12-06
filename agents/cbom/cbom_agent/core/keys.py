@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from cbom_agent.core import vocab
 from cbom_agent.core.model import CryptoItem, NotScanned
 from cbom_agent.core.policy import UNKNOWN
-from shared.crypto.pem import BEGIN, DASHES, END, PemBlock, iter_pem_blocks
+from shared.crypto.pem import BEGIN, PemBlock, body_span, has_body, iter_pem_blocks
 from shared.tools.file_scanner import read_bytes_safe
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only; `cryptography` loads on first use
@@ -41,8 +41,6 @@ _PRIVATE_LABELS = frozenset({"PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY",
 _PUBLIC_LABELS = frozenset({"PUBLIC KEY", "RSA PUBLIC KEY"})
 _SSH_PREFIXES = (b"ssh-", b"ecdsa-sha2-")
 _PEM_MARKER = BEGIN.encode()
-_END_MARKER = END.encode()
-_DASHES = DASHES.encode()
 _SEQUENCE = 0x30
 _LONG_FORM = 0x80
 _MAX_LENGTH_BYTES = 4
@@ -52,11 +50,6 @@ _EXPLICIT_VERSION = 0xA0  # [0] EXPLICIT: a certificate's version
 _SIGN_BIT = 0x80
 _POSITIVE_FIRST = 0x7F
 _PEM_COLUMNS = 64
-# A PEM body counts as encoded material when one of its lines is base64 alone, or when it
-# holds a base64 run this long (a key pasted as string literals, one quoted row per line).
-# A marker in a string constant, a regex or placeholder text has neither (0110).
-_BASE64_LINE = re.compile(rb"^[ \t]*[A-Za-z0-9+/=]+[ \t]*\r?$", re.MULTILINE)
-_BASE64_RUN = re.compile(rb"[A-Za-z0-9+/]{16}")
 # A legacy (RFC 1421) encrypted key names its family in its label; its size is not visible.
 _LEGACY_ENCRYPTED = b"Proc-Type: 4,ENCRYPTED"
 _LEGACY_FAMILIES = {"RSA PRIVATE KEY": "rsa", "EC PRIVATE KEY": vocab.EC, "DSA PRIVATE KEY": "dsa"}
@@ -371,16 +364,10 @@ def positive_serial(der: bytes) -> bytes:
     return der[:start] + bytes([der[start] & _POSITIVE_FIRST or 1]) + der[start + 1:]
 
 
-def _pem_body(pem: bytes) -> tuple[int, int]:
-    """(start, end) of a PEM block's body: after its BEGIN marker, before its END marker (the
-    markers may share a line with the body: `cryptography` parses that too)."""
-    return pem.find(_DASHES, len(_PEM_MARKER)) + len(_DASHES), pem.rfind(_END_MARKER)
-
-
 def _pem_der(pem: bytes) -> bytes:
     """The DER inside one PEM block: the base64 of its body (RFC 1421 header lines skipped), or
     b"" when that is not base64."""
-    start, end = _pem_body(pem)
+    start, end = body_span(pem)
     body = b"".join(line for line in pem[start:end].splitlines() if b":" not in line)
     try:
         return base64.b64decode(body)
@@ -390,7 +377,7 @@ def _pem_der(pem: bytes) -> bytes:
 
 def _pem_with(pem: bytes, der: bytes) -> bytes:
     """`pem` with its body replaced by `der` (64-column base64), its markers kept."""
-    start, end = _pem_body(pem)
+    start, end = body_span(pem)
     body = base64.b64encode(der)
     rows = b"\n".join(body[i:i + _PEM_COLUMNS] for i in range(0, len(body), _PEM_COLUMNS))
     return pem[:start] + b"\n" + rows + b"\n" + pem[end:]
@@ -496,13 +483,6 @@ def _legacy_reader(label: str, pem: bytes) -> Callable[[bytes, Site], Found] | N
     """The reader of a legacy encrypted key whose label names its family, else None."""
     family = _LEGACY_FAMILIES.get(label)
     return partial(_encrypted_of, family) if family and _LEGACY_ENCRYPTED in pem else None
-
-
-def has_body(pem: bytes) -> bool:
-    """Whether a block holds encoded material between its markers (see `_BASE64_LINE`)."""
-    start, end = _pem_body(pem)
-    body = pem[start:end]
-    return bool(_BASE64_LINE.search(body) or _BASE64_RUN.search(body))
 
 
 def _from_block(block: PemBlock, path: str) -> Found:

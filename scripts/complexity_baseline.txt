@@ -578,7 +578,6 @@
 6	py:agents/cwe/cwe_agent/skills/resource_check.py:_is_path_protected
 6	py:agents/cwe/cwe_agent/skills/secret_scan/config_files.py:_walk_json
 6	py:agents/cwe/cwe_agent/skills/secret_scan/crypto_wallets.py:_base58_decode
-6	py:agents/cwe/cwe_agent/skills/secret_scan/pem_blocks.py:find_pem_blocks
 6	py:agents/cwe/cwe_agent/skills/secret_scan/substrate.py:_is_polkadot_js_keystore
 6	py:agents/cwe/cwe_agent/skills/signatures/detector.py:match_signatures
 6	py:agents/cwe/scripts/promote_signatures.py:_rewrite_per_cwe
@@ -1044,7 +1043,6 @@
 5	py:agents/shared/shared/audit_runner.py:_normalize_finding
 5	py:agents/shared/shared/audit_runner.py:_record_conform
 5	py:agents/shared/shared/audit_runner.py:_reference_augmented_instructions
-5	py:agents/shared/shared/crypto/pem.py:iter_pem_blocks
 5	py:agents/shared/shared/diag/feed_probe.py:_numbered_line_fraction
 5	py:agents/shared/shared/discovery/helpers.py:extract_technologies
 5	py:agents/shared/shared/discovery/helpers.py:is_page_path

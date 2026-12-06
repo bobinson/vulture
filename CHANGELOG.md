@@ -852,6 +852,22 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
     on OpenStack). Such a block now gives nothing. A body counts when one of
     its lines is base64 alone or it holds a base64 run of 16 or more
     characters, so damaged, truncated or elided material is still `unknown`.
+  - **CBOM: a PEM block never holds another BEGIN marker.** A list of
+    marker constants (`b"-----BEGIN CERTIFICATE-----", b"-----BEGIN PKCS7-----",
+    ...`) was paired with an END marker hundreds of lines later, and the code
+    between was read as an `unknown` certificate (pqhunter); a truncated test
+    block was likewise merged with the whole block after it. Each END marker
+    now closes only the last BEGIN since the END before it (RFC 7468), so
+    those give nothing, and the whole block is still read, at its own line.
+  - **CWE: private keys are read with the shared PEM parser.** The CWE
+    secret scan had its own PEM regex, with three flaws: a key written on one
+    line with escaped `\n` (JSON, a string literal) kept its key material in
+    the finding's snippet, unredacted; a pair of marker constants with code
+    between them was a critical "Hardcoded private key"; and a key after a
+    list of marker constants was reported at the first constant. It now uses
+    `shared.crypto.pem`, the CBOM agent's parser, whose body rule
+    (`has_body`) moved there from the CBOM agent; each block also carries
+    the line of its END marker.
   - **CBOM: a legacy encrypted private key is typed by its label.**
     `Proc-Type: 4,ENCRYPTED` under `RSA PRIVATE KEY` is now an RSA key (`EC`
     and `DSA` likewise), size unread, so its `encrypted` entry stays. PKCS #8
