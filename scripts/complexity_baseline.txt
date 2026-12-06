@@ -371,7 +371,6 @@
 7	py:agents/cwe/cwe_agent/skills/auth_check.py:_check_password_hash
 7	py:agents/cwe/cwe_agent/skills/auth_check.py:_check_password_recovery
 7	py:agents/cwe/cwe_agent/skills/buffer_check.py:_analyze_file
-7	py:agents/cwe/cwe_agent/skills/crypto_check.py:_pem_key_bits
 7	py:agents/cwe/cwe_agent/skills/data_handling_check.py:_analyze_file
 7	py:agents/cwe/cwe_agent/skills/info_exposure_check.py:_analyze_file
 7	py:agents/cwe/cwe_agent/skills/injection_check.py:_ssrf_reason
@@ -940,7 +939,6 @@
 5	py:agents/cwe/cwe_agent/skills/catalog_detector.py:_emit_parent_rollups
 5	py:agents/cwe/cwe_agent/skills/catalog_detector.py:_keyword_match_score
 5	py:agents/cwe/cwe_agent/skills/crypto_check.py:_der_read_length
-5	py:agents/cwe/cwe_agent/skills/crypto_check.py:_pem_body
 5	py:agents/cwe/cwe_agent/skills/data_handling_check.py:_mass_assignment_hit
 5	py:agents/cwe/cwe_agent/skills/data_handling_check.py:_storage_key
 5	py:agents/cwe/cwe_agent/skills/dependency_check.py:_load_known_vulnerable_db

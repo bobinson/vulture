@@ -111,7 +111,7 @@ Analyzes source code for Common Weakness Enumeration (CWE v4.19.1) vulnerabiliti
 - **Purpose**: Detects cryptographic weaknesses across algorithms, key sizes, randomness, and hashing
 - **CWE Coverage**:
   - **CWE-327** Broken Cryptographic Algorithm: DES, RC4, Blowfish, 3DES, ECB mode
-  - **CWE-326** Inadequate Encryption Strength: RSA keys under 2048 bits
+  - **CWE-326** Inadequate Encryption Strength: RSA keys under 2048 bits (a written key size, or the decoded modulus of an inline PEM key, its block read by the shared parser `shared.crypto.pem`)
   - **CWE-330** Insufficient Randomness: `random.random()`, `Math.random()`, `rand()`
   - **CWE-328** Reversible One-Way Hash: MD5/SHA1 for integrity (excludes checksum/cache/HMAC)
 - **Severity**: critical (CWE-327, hardcoded keys), high (CWE-326, CWE-330), medium (CWE-328)

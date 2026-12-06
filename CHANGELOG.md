@@ -868,6 +868,10 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
     `shared.crypto.pem`, the CBOM agent's parser, whose body rule
     (`has_body`) moved there from the CBOM agent; each block also carries
     the line of its END marker.
+    The CWE weak-key check (`crypto_check`, an inline key's RSA size) takes
+    its block from the same parser, so all three readers agree on what a
+    block is; a block whose END label is not its BEGIN label is no longer
+    read.
   - **CBOM: a legacy encrypted private key is typed by its label.**
     `Proc-Type: 4,ENCRYPTED` under `RSA PRIVATE KEY` is now an RSA key (`EC`
     and `DSA` likewise), size unread, so its `encrypted` entry stays. PKCS #8

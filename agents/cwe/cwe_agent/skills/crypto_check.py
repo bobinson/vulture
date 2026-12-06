@@ -24,6 +24,8 @@ from cwe_agent.skills.weak_entropy_check import (
 from cwe_agent.skills.weak_entropy_check import (
     _looks_like_flow as _entropy_flow_target,
 )
+from shared.crypto.pem import BEGIN as PEM_BEGIN
+from shared.crypto.pem import PemBlock, body_span, iter_pem_blocks
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -126,8 +128,11 @@ _WEAK_RSA_BITS = frozenset({"512", "768", "1024"})
 # a 256-bit EC key is perfectly strong. For an unlabelled PKCS#8
 # `BEGIN PRIVATE KEY` we require the RSA algorithm OID to be present before
 # interpreting an integer as a modulus.
-PEM_KEY_BEGIN = re.compile(r"-----BEGIN (RSA |)(?:PRIVATE|PUBLIC) KEY-----")
-PEM_KEY_END = re.compile(r"-----END (?:[A-Z]+ )?(?:PRIVATE|PUBLIC) KEY-----")
+#
+# The block comes from the shared parser (`shared.crypto.pem`), as in the secret scan and the
+# CBOM agent (0110). Label -> whether the label itself names RSA.
+_KEY_LABELS = {"RSA PRIVATE KEY": True, "RSA PUBLIC KEY": True,
+               "PRIVATE KEY": False, "PUBLIC KEY": False}
 
 # rsaEncryption OID 1.2.840.113549.1.1.1, DER-encoded content bytes.
 _RSA_OID = bytes.fromhex("2a864886f70d010101")
@@ -807,47 +812,50 @@ def _der_max_integer_bits(data: bytes, depth: int = 0) -> int:
     return best
 
 
-def _pem_body(line: str, lines: list[str], line_num: int) -> str | None:
-    """Collect the base64 body of a PEM block starting on ``line``.
+def _is_key_block(block: PemBlock) -> bool:
+    """A key block (RSA-labelled or generic) that begins on the first line of the window."""
+    return block.line == 1 and block.label in _KEY_LABELS and block.pem is not None
 
-    Handles both a one-line literal (whole PEM in a single string
-    with escaped ``\\r\\n``) and a conventional multi-line block. Returns None
-    when no terminator is found within a sane distance.
-    """
-    header = PEM_KEY_BEGIN.search(line)
-    if header is None:
+
+def _pem_block_at(line: str, lines: list[str], line_num: int) -> PemBlock | None:
+    """The key block whose BEGIN marker is on ``line`` (1-based ``line_num``), read through
+    the shared parser over at most ``_MAX_PEM_LINES`` lines: a one-line escaped literal or a
+    conventional multi-line block."""
+    if PEM_BEGIN not in line:
         return None
-    rest = line[header.end():]
-    parts: list[str] = []
-    for offset in range(_MAX_PEM_LINES):
-        end = PEM_KEY_END.search(rest)
-        if end is not None:
-            parts.append(rest[:end.start()])
-            return "".join(parts)
-        parts.append(rest)
-        nxt = line_num + offset  # 0-indexed: the line after line_num
-        if nxt >= len(lines):
-            return None
-        rest = lines[nxt]
-    return None
+    window = "\n".join([line, *lines[line_num:line_num + _MAX_PEM_LINES - 1]])
+    return next((block for block in iter_pem_blocks(window) if _is_key_block(block)), None)
+
+
+def _pem_base64(block: PemBlock) -> str | None:
+    """The base64 text of ``block``'s body (escapes and stray characters removed), or None
+    when there is too little to be a key."""
+    pem = block.pem or b""
+    start, end = body_span(pem)
+    body = pem[start:end].decode("ascii", errors="replace")
+    b64 = _NON_BASE64.sub("", _PEM_ESCAPE.sub("", body)).rstrip("=")
+    return b64 if len(b64) >= 64 else None
+
+
+def _is_rsa(label: str, der: bytes) -> bool:
+    """An RSA label, or the rsaEncryption OID inside a generic one."""
+    return _KEY_LABELS[label] or _RSA_OID in der
+
+
+def _rsa_der(block: PemBlock) -> bytes | None:
+    """The DER of ``block`` when it is an RSA key, else None."""
+    b64 = _pem_base64(block)
+    if b64 is None:
+        return None
+    der = _b64_decode(b64 + "=" * (-len(b64) % 4))
+    return der if der is not None and _is_rsa(block.label, der) else None
 
 
 def _pem_key_bits(line: str, lines: list[str], line_num: int) -> int | None:
     """RSA modulus bit length of an inline PEM literal, or None."""
-    body = _pem_body(line, lines, line_num)
-    if body is None:
-        return None
-    b64 = _NON_BASE64.sub("", _PEM_ESCAPE.sub("", body))
-    if len(b64) < 64:
-        return None
-    b64 = b64.rstrip("=")
-    der = _b64_decode(b64 + "=" * (-len(b64) % 4))
-    if der is None:
-        return None
-    labelled_rsa = bool(PEM_KEY_BEGIN.search(line).group(1))  # type: ignore[union-attr]
-    if not labelled_rsa and _RSA_OID not in der:
-        return None
-    bits = _der_max_integer_bits(der)
+    block = _pem_block_at(line, lines, line_num)
+    der = _rsa_der(block) if block is not None else None
+    bits = _der_max_integer_bits(der) if der is not None else 0
     return bits if 256 <= bits <= 16384 else None
 
 
