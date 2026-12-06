@@ -56,6 +56,7 @@
     "cweDesc": "CWE v4.19.1 脆弱性検出：インジェクション、バッファ、認証、暗号化、アクセス制御、並行性",
     "xssDesc": "XSS脆弱性検出：反射型、蓄積型、DOM型、テンプレートインジェクション、ヘッダーインジェクション",
     "ssdfDesc": "NIST SSDF v1.1準拠：セキュアな設計、実装、脆弱性対応、ソフトウェアの完全性",
+    "cbomDesc": "コード内の暗号を一覧にし (CycloneDX CBOM)、NSA CNSA 2.0 に基づいて耐量子対応を確認します。選択したときだけ実行されます",
     "asvsDesc": "OWASP ASVS 5.0.0 準拠: 17 章 345 要件を L1/L2/L3 の検証レベルで確認",
     "do178cDesc": "DO-178C 航空機ソフトウェア準拠: 要件トレーサビリティ、カバレッジ、検証",
     "optional": "任意",
@@ -150,6 +151,53 @@
     "priorFindings": "{{count}} 件の過去の検出事項を再利用",
     "duplicatesRemoved": "{{count}} 件の重複を削除",
     "exportReport": "レポートをエクスポート",
+    "downloadCycloneDx": "CycloneDX をダウンロード",
+    "downloadCsv": "CSV をダウンロード",
+    "pqc": {
+      "title": "耐量子対応",
+      "empty": "鍵交換、署名、証明書、TLS の使用は見つかりませんでした",
+      "ready": "対応済み",
+      "classes": "分類別",
+      "byFunction": "用途別",
+      "hndl": "「今保存して後で解読」攻撃にさらされる鍵交換",
+      "downloadFailed": "ダウンロードに失敗しました。もう一度お試しください。",
+      "status": {
+        "complete": "完了",
+        "partial": "一部のみ: 読み取れないファイルがあったため、スコアは 0 です",
+        "failed": "失敗: インベントリを作成できなかったため、スコアは 0 です"
+      },
+      "scope": {
+        "full": "リポジトリ全体",
+        "changed-files": "変更されたファイルのみ"
+      },
+      "class": {
+        "broken": "破られている",
+        "not_approved": "承認されていない",
+        "cnsa1_interim": "CNSA 1.0 (暫定)",
+        "cnsa2_restricted": "CNSA 2.0 (用途限定)",
+        "hybrid_approved": "承認済みハイブリッド",
+        "cnsa2": "CNSA 2.0",
+        "unknown": "不明",
+        "not_covered": "対象外"
+      },
+      "function": {
+        "key_establishment": "鍵交換",
+        "signature": "署名",
+        "certificate": "証明書",
+        "protocol": "TLS とプロトコル",
+        "symmetric": "共通鍵暗号",
+        "hash": "ハッシュ",
+        "kdf": "鍵導出",
+        "mac": "メッセージ認証",
+        "drbg": "乱数生成器"
+      },
+      "documentReason": {
+        "not_requested": "この監査では CBOM エージェントを実行していません。",
+        "not_built": "この監査では CBOM ドキュメントが作成されませんでした。",
+        "dropped_for_size": "CBOM ドキュメントが大きすぎて保存できませんでした。",
+        "not_stored": "CBOM ドキュメントは保存されていません。"
+      }
+    },
     "reportGenerated": "レポートをダウンロードしました",
     "evidence": "証拠",
     "verificationEvidence": "検証証拠",
@@ -169,7 +217,8 @@
       "unverifiable": "この検出結果はスキャンしたファイルと照合できません。",
       "notPermitted": "値は管理者、またはローカルではサインイン中のセッションにのみ表示されます。",
       "error": "値を読み込めませんでした。"
-    }
+    },
+    "scoreNotApplicable": "該当なし"
   },
   "settings": {
     "title": "設定",
@@ -222,6 +271,7 @@
     "logout": "サインアウト"
   },
   "agents": {
+    "cbom": "CBOM",
     "chaos": "Chaos",
     "owasp": "OWASP",
     "soc2": "SOC2",
@@ -318,6 +368,7 @@
     "event_out_of_scope": "このスキャンの範囲外",
     "event_regression": "回帰を検出",
     "event_scope_unknown": "スキャン範囲が不明",
+    "event_severity_changed": "重大度が変更されました",
     "event_skipped_degraded": "スキップ — このスキャンでは AI レビューを利用できませんでした",
     "event_status_change": "ステータス変更",
     "event_unconfirmable": "証跡を確認できなかった",

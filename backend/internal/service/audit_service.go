@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,53 +44,38 @@ type AuditService interface {
 	FindSourceByPath(path string) (*model.Source, error)
 	GetPreviousCompletedAudit(sourceID string, types []string, excludeAuditID string) (*model.Audit, error)
 	ListAuditsBySourcePath(sourcePath string, limit, offset int) ([]model.Audit, error)
+	// SaveDocument stores a document an agent produced for an audit,
+	// replacing the one with the same (audit, agent type, kind) key
+	// (feature 0110 §5.12).
+	SaveDocument(doc *model.AuditDocument) error
+	// GetDocument returns the stored document with the key, or ErrNotFound.
+	GetDocument(auditID, agentType, kind string) (*model.AuditDocument, error)
 }
 
 type auditService struct {
 	repo repository.AuditRepository
+	// docs is repo seen as a document store. The three AuditRepository
+	// implementations all are one; nil only for a store that is not.
+	docs repository.AuditDocumentRepository
 }
 
 func NewAuditService(repo repository.AuditRepository) AuditService {
-	return &auditService{repo: repo}
+	docs, _ := repo.(repository.AuditDocumentRepository)
+	return &auditService{repo: repo, docs: docs}
 }
 
 func (s *auditService) Create(req *model.AuditRequest) (*model.Audit, error) {
-	// Source is optional for discover-only audits (URL-only discovery)
-	if req.SourceID != "" {
-		src, err := s.repo.GetSource(req.SourceID)
-		if err != nil {
-			return nil, fmt.Errorf("get source: %w", err)
-		}
-		if src == nil {
-			return nil, ErrNotFound
-		}
-		// Refresh git info from live repo state
-		if gi, _ := gitutil.GetInfo(src.Path); gi != nil {
-			src.GitBranch = gi.Branch
-			src.GitCommitHash = gi.CommitHash
-			src.GitCommitShort = gi.CommitShort
-			src.GitRemoteURL = gi.RemoteURL
-			_ = s.repo.UpdateSourceGitInfo(src.ID, gi.Branch, gi.CommitHash, gi.CommitShort, gi.RemoteURL)
-		}
+	if err := s.checkSource(req); err != nil {
+		return nil, err
 	}
-	cfg := req.Config
-	if cfg == nil {
-		cfg = json.RawMessage("{}")
-	}
-	// 0036 Phase 3 — webhook SSRF guard. Reject at audit creation
-	// so the caller gets a 400 with a clear message instead of a
-	// silent failure at delivery time. Delivery layer re-validates
-	// to defend against DNS rebinding between create + deliver.
-	if req.WebhookURL != "" {
-		if err := ValidateWebhookURL(context.Background(), req.WebhookURL); err != nil {
-			return nil, classifyWebhookErr(err)
-		}
+	if err := checkWebhook(req.WebhookURL); err != nil {
+		return nil, err
 	}
 	audit := &model.Audit{
 		ID:             generateID(req.SourceID),
 		SourceID:       req.SourceID,
 		Types:          req.Types,
-		Config:         cfg,
+		Config:         configOrEmpty(req.Config),
 		LLMModel:       auditLLMModel(),
 		Status:         model.AuditStatusPending,
 		Scores:         map[string]int{},
@@ -100,6 +87,66 @@ func (s *auditService) Create(req *model.AuditRequest) (*model.Audit, error) {
 		return nil, fmt.Errorf("create audit: %w", err)
 	}
 	return audit, nil
+}
+
+// configOrEmpty is the audit's config, `{}` when none was sent.
+func configOrEmpty(cfg json.RawMessage) json.RawMessage {
+	if cfg == nil {
+		return json.RawMessage("{}")
+	}
+	return cfg
+}
+
+// checkWebhook is the 0036 Phase 3 webhook SSRF guard. Reject at audit
+// creation so the caller gets a 400 with a clear message instead of a silent
+// failure at delivery time. Delivery layer re-validates to defend against DNS
+// rebinding between create + deliver.
+func checkWebhook(url string) error {
+	if url == "" {
+		return nil
+	}
+	if err := ValidateWebhookURL(context.Background(), url); err != nil {
+		return classifyWebhookErr(err)
+	}
+	return nil
+}
+
+// errSourceRequired is the fixed refusal of an audit that names a
+// tree-reading agent but no source.
+var errSourceRequired = errors.New("source_id is required: only discover and prove run without a source")
+
+// checkSource validates the audit's source (feature 0110). With none, every
+// requested type must work from a URL (discover, prove); an empty type list
+// means the default scanners, which read the tree. Without this an empty path
+// reached the agents, each scanned its own working directory and the run was
+// stored as completed. With a source, it must exist; its git info is refreshed
+// from the live repository.
+func (s *auditService) checkSource(req *model.AuditRequest) error {
+	if req.SourceID == "" {
+		return sourceFreeTypes(req.Types)
+	}
+	return s.refreshSource(req.SourceID)
+}
+
+func sourceFreeTypes(types []string) error {
+	if len(types) == 0 || slices.ContainsFunc(types, agentregistry.NeedsSource) {
+		return InvalidInput(errSourceRequired)
+	}
+	return nil
+}
+
+func (s *auditService) refreshSource(id string) error {
+	src, err := s.repo.GetSource(id)
+	if err != nil {
+		return fmt.Errorf("get source: %w", err)
+	}
+	if src == nil {
+		return ErrNotFound
+	}
+	if gi, _ := gitutil.GetInfo(src.Path); gi != nil {
+		_ = s.repo.UpdateSourceGitInfo(src.ID, gi.Branch, gi.CommitHash, gi.CommitShort, gi.RemoteURL)
+	}
+	return nil
 }
 
 func (s *auditService) Get(id string) (*model.Audit, error) {

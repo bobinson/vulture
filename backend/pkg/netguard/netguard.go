@@ -26,19 +26,37 @@ func IsInternalIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
-	if ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified() {
-		return true
-	}
 	// Reserved/non-public ranges net.IP.IsPrivate does NOT cover (RFC1918/4193
 	// only): CGNAT/shared space, "this network", and benchmarking blocks are
 	// routinely used for internal fabric (cloud NAT, Tailscale) and must not be
 	// reachable on a caller's behalf (0065 security-review finding).
+	return matchesStdlibInternal(ip) || inExtraInternalNets(ip)
+}
+
+// stdlibInternalChecks are the net.IP checks that mark an address as not
+// public, in the order they are asked.
+var stdlibInternalChecks = []func(net.IP) bool{
+	net.IP.IsLoopback,
+	net.IP.IsPrivate,
+	net.IP.IsLinkLocalUnicast,
+	net.IP.IsLinkLocalMulticast,
+	net.IP.IsInterfaceLocalMulticast,
+	net.IP.IsMulticast,
+	net.IP.IsUnspecified,
+}
+
+// matchesStdlibInternal reports whether any stdlib check marks ip as internal.
+func matchesStdlibInternal(ip net.IP) bool {
+	for _, check := range stdlibInternalChecks {
+		if check(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// inExtraInternalNets reports whether ip falls in one of extraInternalNets.
+func inExtraInternalNets(ip net.IP) bool {
 	for _, n := range extraInternalNets {
 		if n.Contains(ip) {
 			return true

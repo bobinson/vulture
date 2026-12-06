@@ -158,12 +158,12 @@ func (r *PostgresRepo) CreateAudit(audit *model.Audit) error {
 
 func (r *PostgresRepo) GetAudit(id string) (*model.Audit, error) {
 	row := r.db.QueryRow(
-		`SELECT a.id, a.source_id, COALESCE(s.path, ''), COALESCE(s.target_key, ''), a.types, a.config, a.status, COALESCE(a.scores, '{}'), COALESCE(a.webhook_url, ''), COALESCE(a.degraded_reason, ''), COALESCE(a.llm_model, ''), COALESCE(a.owasp_coverage, ''), COALESCE(a.cancel_reason, ''), a.created_at, a.completed_at
+		`SELECT a.id, a.source_id, COALESCE(s.path, ''), COALESCE(s.target_key, ''), a.types, a.config, a.status, COALESCE(a.scores, '{}'), COALESCE(a.webhook_url, ''), COALESCE(a.degraded_reason, ''), COALESCE(a.llm_model, ''), COALESCE(a.owasp_coverage, ''), COALESCE(a.pqc_readiness, ''), COALESCE(a.cancel_reason, ''), a.created_at, a.completed_at
 		 FROM audits a LEFT JOIN sources s ON a.source_id = s.id WHERE a.id = $1`, id)
 	var audit model.Audit
-	var cfgStr, scoresStr, owaspCovStr string
+	var cfgStr, scoresStr, owaspCovStr, readinessStr string
 	var completedAt sql.NullTime
-	err := row.Scan(&audit.ID, &audit.SourceID, &audit.SourcePath, &audit.TargetKey, pq.Array(&audit.Types), &cfgStr, &audit.Status, &scoresStr, &audit.WebhookURL, &audit.DegradedReason, &audit.LLMModel, &owaspCovStr, &audit.CancelReason, &audit.CreatedAt, &completedAt)
+	err := row.Scan(&audit.ID, &audit.SourceID, &audit.SourcePath, &audit.TargetKey, pq.Array(&audit.Types), &cfgStr, &audit.Status, &scoresStr, &audit.WebhookURL, &audit.DegradedReason, &audit.LLMModel, &owaspCovStr, &readinessStr, &audit.CancelReason, &audit.CreatedAt, &completedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -176,6 +176,7 @@ func (r *PostgresRepo) GetAudit(id string) (*model.Audit, error) {
 	if owaspCovStr != "" {
 		audit.OwaspCoverage = json.RawMessage(owaspCovStr)
 	}
+	audit.PQCReadiness = rawOrNil(readinessStr)
 	if completedAt.Valid {
 		audit.CompletedAt = &completedAt.Time
 	}
@@ -195,9 +196,9 @@ func (r *PostgresRepo) UpdateAudit(audit *model.Audit) error {
 		owaspCov = string(audit.OwaspCoverage)
 	}
 	_, err := r.db.Exec(
-		`UPDATE audits SET status = $1, scores = $2, completed_at = $3, degraded_reason = $4, owasp_coverage = $5, cancel_reason = $6 WHERE id = $7`,
+		`UPDATE audits SET status = $1, scores = $2, completed_at = $3, degraded_reason = $4, owasp_coverage = $5, pqc_readiness = $6, cancel_reason = $7 WHERE id = $8`,
 		string(audit.Status), string(scoresJSON), completedAt, audit.DegradedReason, owaspCov,
-		dbSafeText(audit.CancelReason), audit.ID,
+		textOrNull(audit.PQCReadiness), dbSafeText(audit.CancelReason), audit.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update audit: %w", err)
@@ -237,62 +238,8 @@ func (r *PostgresRepo) saveFindingsChunk(auditID string, findings []model.Findin
 	valueStrings := make([]string, 0, len(findings))
 	valueArgs := make([]interface{}, 0, len(findings)*cols)
 	for i, f := range findings {
-		base := i * cols
-		// Generated, not a hand-written literal. The literal form carried one
-		// `$%d` per column and a matching positional arg, and adding a column
-		// meant editing both by hand in step -- which silently produced a
-		// 22-placeholder string with 23 args the first time feature 0079 added
-		// one. Deriving both from `cols` makes that class of drift impossible.
-		ph := make([]string, cols)
-		for c := 0; c < cols; c++ {
-			ph[c] = fmt.Sprintf("$%d", base+c+1)
-		}
-		valueStrings = append(valueStrings, "("+strings.Join(ph, ", ")+")")
-		refsJSON, _ := json.Marshal(f.References)
-		var validationJSON interface{}
-		if f.Validation != nil {
-			b, _ := json.Marshal(f.Validation)
-			validationJSON = string(b)
-		}
-		var validationStatus interface{}
-		if f.ValidationStatus != "" {
-			validationStatus = f.ValidationStatus
-		}
-		var validationConfidence interface{}
-		if f.ValidationConfidence != 0 {
-			validationConfidence = f.ValidationConfidence
-		}
-		var rolledUpInto interface{}
-		if f.RolledUpInto != "" {
-			rolledUpInto = f.RolledUpInto
-		}
-		var provenance interface{}
-		if f.Provenance != "" {
-			provenance = f.Provenance
-		}
-		var codeSnippet interface{}
-		if f.CodeSnippet != "" {
-			codeSnippet = clampSnippet(f.CodeSnippet)
-		}
-		// Route every source-derived text column through dbSafeText: a NUL or
-		// invalid-UTF-8 byte in ANY of them (not just code_snippet) makes
-		// Postgres reject the row and abort the whole chunk.
-		valueArgs = append(valueArgs,
-			f.ID, auditID, f.AgentType, string(f.Severity),
-			dbSafeText(f.Category), dbSafeText(f.Title), dbSafeText(f.Description),
-			dbSafeText(f.FilePath),
-			f.LineStart, f.LineEnd, dbSafeText(f.Recommendation),
-			string(refsJSON), f.Fingerprint,
-			validationStatus, validationConfidence, validationJSON,
-			f.IsRollup, rolledUpInto, f.InstanceCount, provenance,
-			codeSnippet,
-			// dbSafeText, never nullableString: migration 008 declared this
-			// column NOT NULL DEFAULT '', so a NULL bind violates the
-			// constraint and aborts the entire 1000-row statement.
-			dbSafeText(f.CheckID),
-			dbSafeText(f.FingerprintV2),
-			findingLabelsColumn(f.ComplianceLabels),
-		)
+		valueStrings = append(valueStrings, pgPlaceholderRow(i*cols, cols))
+		valueArgs = appendPGFindingArgs(valueArgs, auditID, f)
 	}
 	stmt := fmt.Sprintf(
 		`INSERT INTO findings (
@@ -309,6 +256,66 @@ func (r *PostgresRepo) saveFindingsChunk(auditID string, findings []model.Findin
 		return fmt.Errorf("insert findings: %w", err)
 	}
 	return nil
+}
+
+// pgPlaceholderRow renders one "($n, $n+1, …)" group of cols placeholders,
+// numbered from base+1.
+//
+// Generated, not a hand-written literal. The literal form carried one `$%d`
+// per column and a matching positional arg, and adding a column meant editing
+// both by hand in step -- which silently produced a 22-placeholder string with
+// 23 args the first time feature 0079 added one. Deriving both from `cols`
+// makes that class of drift impossible.
+func pgPlaceholderRow(base, cols int) string {
+	ph := make([]string, cols)
+	for c := 0; c < cols; c++ {
+		ph[c] = fmt.Sprintf("$%d", base+c+1)
+	}
+	return "(" + strings.Join(ph, ", ") + ")"
+}
+
+// appendPGFindingArgs appends the bound values of one finding row, in column
+// order, to args.
+func appendPGFindingArgs(args []interface{}, auditID string, f model.Finding) []interface{} {
+	refsJSON, _ := json.Marshal(f.References)
+	// Route every source-derived text column through dbSafeText: a NUL or
+	// invalid-UTF-8 byte in ANY of them (not just code_snippet) makes
+	// Postgres reject the row and abort the whole chunk.
+	return append(args,
+		f.ID, auditID, f.AgentType, string(f.Severity),
+		dbSafeText(f.Category), dbSafeText(f.Title), dbSafeText(f.Description),
+		dbSafeText(f.FilePath),
+		f.LineStart, f.LineEnd, dbSafeText(f.Recommendation),
+		string(refsJSON), f.Fingerprint,
+		nullableString(f.ValidationStatus), nullableFloat(f.ValidationConfidence),
+		pgValidationJSON(f.Validation),
+		f.IsRollup, nullableString(f.RolledUpInto), f.InstanceCount, nullableString(f.Provenance),
+		pgCodeSnippet(f.CodeSnippet),
+		// dbSafeText, never nullableString: migration 008 declared this
+		// column NOT NULL DEFAULT '', so a NULL bind violates the
+		// constraint and aborts the entire 1000-row statement.
+		dbSafeText(f.CheckID),
+		dbSafeText(f.FingerprintV2),
+		findingLabelsColumn(f.ComplianceLabels),
+	)
+}
+
+// pgValidationJSON is the validation blob as JSON text, or NULL when the
+// finding has none.
+func pgValidationJSON(v map[string]interface{}) interface{} {
+	if v == nil {
+		return nil
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// pgCodeSnippet is the clamped snippet, or NULL when the finding has none.
+func pgCodeSnippet(s string) interface{} {
+	if s == "" {
+		return nil
+	}
+	return clampSnippet(s)
 }
 
 func (r *PostgresRepo) ListAudits(limit, offset int) ([]model.Audit, error) {

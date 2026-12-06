@@ -128,7 +128,7 @@ func (s *Supervisor) removeStale(ctx context.Context, desired map[string]pluginr
 	out := []Action{}
 	for _, rc := range rcs {
 		slug := rc.Name[len("vulture-agent-"):]
-		if _, ok := desired[slug]; ok {
+		if _, ok := desired[slug]; ok || rc.Owner != s.opts.Owner {
 			continue
 		}
 		// Also accept the sanitised form (alias may differ from slug).
@@ -207,6 +207,11 @@ func (s *Supervisor) launchOne(ctx context.Context, plug pluginregistry.Plugin) 
 	// container holding this name (StopAll stops but does not remove), and
 	// `docker run --name` would then fail with a name conflict. Remove any
 	// existing container first; "no such container" is benign and ignored.
+	if s.foreignRunning(ctx, containerName(name)) {
+		detail := heldByAnotherInstall(containerName(name))
+		s.markFailed(name, detail)
+		return append(out, Action{Plugin: name, Kind: "fail", Detail: detail})
+	}
 	_ = s.docker.Remove(ctx, containerName(name))
 	if _, err := s.docker.Run(ctx, argv, RunEnv(s.opts.RunTokens.ForPlugin(name))); err != nil {
 		s.markFailed(name, fmt.Sprintf("run: %v", err))
@@ -274,6 +279,9 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 			continue
 		}
 		name := containerName(p.Name())
+		if s.foreignRunning(ctx, name) {
+			continue
+		}
 		if err := s.docker.Stop(ctx, name, s.tunables.StopTimeout()); err != nil {
 			s.logger.Printf("[supervisor] stop %s: %v", name, err)
 		}
@@ -301,6 +309,9 @@ func (s *Supervisor) HandleEvent(ev Event) error {
 	case EventDisable, EventRemove:
 		name := containerName(ev.Plugin.Name())
 		s.prober.Stop(ev.Plugin.Name())
+		if s.foreignRunning(context.Background(), name) {
+			return nil
+		}
 		return s.docker.Stop(context.Background(), name, s.tunables.StopTimeout())
 	}
 	return fmt.Errorf("unknown event kind %d", ev.Kind)

@@ -23,7 +23,7 @@ Frontend (React SPA + Vite) → SSE/REST → Go Backend → HTTP/SSE → Python 
 - **Go Backend** (`backend/`): Orchestrator. Receives audit requests, manages sources (git clone / local path), dispatches to Python agents concurrently, aggregates SSE streams, serves structured SSE events to frontend. PostgreSQL (pgvector) for production, SQLite fallback for local dev.
 - **Python Agents** (`agents/`): Each audit type (chaos, owasp, soc2) is a separate FastAPI microservice using OpenAI Agents SDK + LiteLLM. Shared library in `agents/shared/`.
 - **Frontend** (`frontend/`): React SPA (Vite) + Tailwind + react-i18next. Plain React with native EventSource for SSE streaming. Look and feel must be elegant like https://agentation.dev — intuitive, simple, elegant. Warm cream theme, compact sidebar, terminal-style agent output.
-- **CLI** (`cli/`): Go CLI binary for headless audit execution (`vulture scan`, `vulture status`, `vulture results`).
+- **CLI** (`cli/`): Go CLI binary for headless audit execution (`vulture scan`, `vulture status`, `vulture results`), and `vulture check --types cbom`: an offline check of the current repository (no server, no API key, no network) that runs the agent's engine in the bundled Python runtime; alert-only (exit 0) unless `--exit-on <severity>`; whole repository by default, `--changed` / `--base` / named files opt-in. `--output FORMAT[=PATH]` (repeatable, at most one to stdout): `check` writes text, json (`vulture-check/1`), sarif, html, md, cyclonedx, csv; `scan` takes text, json, sarif, html, md, plus cyclonedx and csv when `--types` names `cbom` (exit 2 otherwise); an unknown value warns and falls back to text. Default `--types` lists never include an explicit-only agent; usage lines print them as "opt-in: cbom".
 - **Deployment**: `docker compose` with all services (PostgreSQL, backend, 9 agents, frontend).
 
 ### Deployment Modes
@@ -74,6 +74,7 @@ vulture/
     chaos_engineering/  # Chaos agent (skills: retry, circuit_breaker, timeout, fallback, blast_radius)
     owasp/  # OWASP Top 10 LABELER: labels the CWE-categorised findings of every scan agent with OWASP categories per edition (2021/2025). No detection and no findings of its own; CWE agent is its prerequisite. See owasp_agent/skills/SKILLS.md
     soc2/  # SOC2 agent (skills: access_logging, encryption, change_mgmt, monitoring, data_retention; clauses: CC6, CC7, CC8)
+    cbom/  # CBOM agent (PQC readiness): cryptography inventory as CycloneDX 1.6, classified against NSA PP-26-4956 (CNSA 2.0 / 1.0). Opt-in and explicit-only (registry `ExplicitOnly`): no default set runs it, it runs only when named; `/api/agents` sends `explicit_only: true`. Skills-only, no LLM tier. Vendored schemas in cbom_agent/data/schemas (see NOTICE)
   frontend/  # React SPA (Vite) + TypeScript
     src/
       pages/  # Dashboard, AuditNew, AuditResults, Memories, Settings, Login, Register
@@ -85,7 +86,7 @@ vulture/
       lib/  # api (HTTP client), auth (AuthProvider), types, constants, clipboard, markdown
       i18n/locales/  # en, es, de, fr, ja, pt
     e2e/  # Playwright E2E tests (22 tests)
-  cli/  # Go CLI binary (scan, login, list, watch)
+  cli/  # Go CLI binary (scan, login, list, watch, check)
   docs/
     architecture/  # system_overview, data_flow, agent_protocol, extensibility
     guides/  # cli_usage
@@ -143,7 +144,7 @@ make build  # Build all components
 make test  # Run all tests (Go + Python + Frontend)
 make e2e  # Run E2E test suites
 make coverage  # Measure + report test coverage
-make complexity  # Report cyclomatic-complexity outliers (target < 5)
+make complexity  # Enforce cyclomatic complexity < 5 on product code (ratchet; see rule 4)
 make lint  # Lint all components
 make docker-up  # Start full stack via docker compose
 make docker-down  # Stop all services
@@ -217,7 +218,7 @@ These rules are mandatory for all code in this project:
 1. **E2E tests first**: E2E business logic tests must be written first, then the code. Code must be verified against the business logic after every change.
 2. **NEVER modify E2E business logic tests**: These tests are the source of truth for business requirements. Changing them to make code pass is forbidden.
 3. **DRY**: No duplicated logic. Extract shared code into appropriate shared modules.
-4. **Low cyclomatic complexity (target < 5)**: Keep functions under ~5 independent code paths where practical — use early returns, strategy pattern, and delegation. `make complexity` reports `gocyclo`/`radon` outliers; it's a monitored target, not a hard gate (a known tail of older functions still exceeds it).
+4. **Cyclomatic complexity < 5 (enforced)**: Every product function (Go in `backend/` and `cli/`, Python in `agents/`; tests excluded) must have complexity below 5 — use early returns, strategy pattern, and delegation. `make complexity` (`scripts/complexity_gate.py`, gocyclo v0.6.0 + radon) gates it in CI as a ratchet: the functions already at 5+ when the rule began are listed in `scripts/complexity_baseline.txt`, and the gate fails on any other function at 5+, on a listed one whose complexity grew, and on a listed one now below 5 (run `make complexity-update` and commit the shrunk list). Never add a line to the list: refactor instead. `main()` in `backend/cmd/vulture/main.go` carries `//gocyclo:ignore`, because 0078's docs test reads its command switch.
 5. **High test coverage (target: comprehensive)**: New code should ship with tests; aim to cover every meaningful path. Coverage is measured and reported in CI, not gated at a fixed percentage.
 6. **NO NEW ENVIRONMENT FLAGS.** Fixing a defect by adding a switch institutionalises it: the honest behaviour becomes opt-in, and every operator
    has to discover the interaction to get it. Correct the behaviour instead, and make the DEFAULT the value that is right — derive it from
@@ -280,10 +281,11 @@ To add a new audit type (e.g., GDPR):
 | Method | Path | Purpose |
 |--------|------|---------|
 | POST | `/api/sources` | Submit local path or git URL |
-| POST | `/api/audits` | Start audit (source + types + config) |
+| POST | `/api/audits` | Start audit (source + types + config). A `source_id` is required unless every type is `discover` or `prove` (they work from a URL); an empty `types` list means the default scanners and needs one too (400 otherwise) |
 | GET | `/api/audits` | List audits |
 | GET | `/api/audits/:id` | Get audit status and results. Optional `?provenance=` selects rows by tier: an exact provenance value, `llm_family` (provenance trimmed and lower-cased starts with `llm`), or `both` (`validation.provenance_origins` names an LLM-family AND a deterministic origin; `catalog_rollup` counts as neither). The response carries `origins_recorded` (bool) so an empty `both` on a pre-0074 audit reads as "not recorded". An older backend ignores the parameter. Optional `?detail=full` also serves each finding's merge record (`validation.merged_descriptions`, `merged_descriptions_dropped`); the default response leaves those two keys out. |
 | GET | `/api/audits/:id/stream` | SSE stream (live or replay) |
+| GET | `/api/audits/:id/cbom` | The CBOM agent's stored CycloneDX document, as is (`application/vnd.cyclonedx+json`); `?format=csv` gives a CSV download; any other `format` is a 400. No document: 404 with a `reason` (`not_requested`, `not_built`, `dropped_for_size`, `not_stored`). Same access as `GET /api/audits/:id` |
 | GET | `/api/audits/cache` | Check for cached audit results (merge record only with `?detail=full`, as on `GET /api/audits/:id`) |
 | GET | `/api/audits/:id/findings/:fid/masked` | Locate the masked values in a finding's snippet against the scanned file; the values themselves only to an authorised human (admin; locally, the signed-in session). See `docs/architecture/agent_protocol.md` "Masked values" |
 | GET | `/api/agents` | List available agent types |
@@ -320,7 +322,7 @@ VULTURE_DB_PATH=/data/vulture.db  # SQLite path (fallback)
 VULTURE_DB_DSN=postgres://...  # PostgreSQL DSN (if set, uses Postgres)
 VULTURE_JWT_SECRET=change-me-in-production  # JWT signing key
 VULTURE_LOCAL_MODE=true  # Enable passwordless auth
-VULTURE_AGENT_PROXY_TIMEOUT_SEC=600  # Backend per-agent whole-audit timeout. MARGIN RULE: must be >= VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC, not merely >= MAX_AUDIT — an agent checks its deadline only BETWEEN llm calls, so it can overshoot by one full call and lose its result snapshot. The backend warns at startup when the margin is unsafe
+VULTURE_AGENT_PROXY_TIMEOUT_SEC=  # Backend per-agent whole-audit timeout. Unset (default): VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC (1339 with nothing set), never below 600. MARGIN RULE: must be >= VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC, not merely >= MAX_AUDIT — an agent checks its deadline only BETWEEN llm calls, so it can overshoot by one full call and lose its result snapshot. The backend warns at startup when the margin is unsafe
 VULTURE_AGENT_RESPONSE_HEADER_TIMEOUT_SEC=300  # Backend wait for an agent's HTTP response headers (default 300s)
 VULTURE_AGENT_CHAOS_URL=http://agent-chaos:8001  # Agent endpoints
 VULTURE_AGENT_OWASP_URL=http://agent-owasp:8002
@@ -367,7 +369,7 @@ VULTURE_LLM_MODEL=gpt-4o  # Model: gpt-4o, claude-sonnet, gemini-pro, qwen3:1.7b
 VULTURE_USE_LLM=false  # Enable LLM phase for ALL agents (true = skills + LLM, false = skills only). Default skills-only; opt-in via VULTURE_USE_LLM=true. On-tokens: true, 1, yes, on (case-insensitive); anything else (false/0/no/off, blank, unset, unrecognised — the last logged once) disables. Backend `config.ParseFlag` and the agents' shared `env_flag` read the same token list
 VULTURE_CWE_DISABLE_LLM=false  # CWE agent only: escape hatch to force CWE skills-only even when VULTURE_USE_LLM=true
 VULTURE_CWE_DISABLE_DANGEROUS_FN=false  # CWE agent only: kill switch for the language-aware dangerous_function skill (CWE-676/242); one-release rollback safety
-VULTURE_LLM_CTX_SIZE=  # Override context window (tokens); auto-detected from model if unset
+VULTURE_LLM_CTX_SIZE=  # Override context window (tokens). Unset: the broker asks the model's own API (every provider; loaded_context_length > max_model_len > context_length / max_input_tokens / inputTokenLimit), then the table, then a family guess
 VULTURE_LLM_MAX_FILES=10000  # Cap on files swept by the LLM phase (partial results emitted when hit)
 
 # Scan coverage (scanner-wide; apply to every agent)
@@ -388,7 +390,7 @@ VULTURE_MAX_SOURCE_CHARS=400000  # Pre-existing per-batch character budget for i
 VULTURE_LLM_GATEWAY_GUESS_CTX=32000  # Window ceiling trusted when the resolved context window is a GUESS (family inference or the bare default) AND a custom OPENAI_BASE_URL is set.
 VULTURE_REQUIRE_LOOP_GUARD=false  # Refuse the LLM phase outright when the tool-loop guard cannot be attached, instead of degrading. The guard raises at VULTURE_LOOP_GLOBAL_LIMIT tool calls; without it the only bound on a runaway loop is VULTURE_AGENT_MAX_AUDIT_SECONDS
 VULTURE_LLM_MAX_CONSECUTIVE_FAILURES=3  # Abort the batch sweep after N CONSECUTIVE failing batches (a success resets the counter, so one blip never ends the phase).
-VULTURE_LLM_MAX_TURNS=12  # Cap on agent turns per LLM call (passed to Runner.run). Bounds a model that keeps calling tools without ever producing a final answer; complements the tool-call loop guard, which counts calls rather than turns
+VULTURE_LLM_MAX_TURNS=50  # Cap on agent turns per LLM call (passed to Runner.run). Bounds a model that keeps calling tools without ever producing a final answer; complements the tool-call loop guard, which counts calls rather than turns
 
 # What the LLM tier actually SEES. The prompt is the input to every
 # LLM-citing agent — cwe, asvs, do178c, chaos, soc2, ssdf, xss, owasp all reach the

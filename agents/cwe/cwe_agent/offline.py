@@ -60,6 +60,15 @@ from cwe_agent.skills.secret_scan.pem_blocks import _is_doc_or_example
 from cwe_agent.skills.web_security_check import _DOC_PATH_SEGMENT
 from shared.audit_runner import finalize_skill_findings
 from shared.llm.errors import escape_unprintable, retry_skill
+from shared.offline.output import note, silence, write_quietly
+from shared.offline.selection import real_path
+from shared.offline.verdict import (
+    EXIT_BLOCKED,
+    EXIT_ERROR,
+    EXIT_PASS,
+    SEVERITIES,
+    blocking_findings,
+)
 from shared.tools import suppression
 from shared.tools.file_scanner import (
     autorun_rel_path,
@@ -75,10 +84,7 @@ from shared.tools.file_scanner import (
 )
 
 PROG = "vulture-offline-skills"
-SEVERITIES = ("info", "low", "medium", "high", "critical")
-_RANK = {name: rank for rank, name in enumerate(SEVERITIES)}
 DEFAULT_GATE = "high"
-EXIT_PASS, EXIT_BLOCKED, EXIT_ERROR = 0, 1, 2
 JSON_SCHEMA = 1
 _RUN_ID = "offline"
 _IGNORE_FILES = (".gitignore", ".vultureignore")
@@ -129,16 +135,6 @@ def _resolve_root(root: str | None) -> Path:
         return Path(root).resolve()
     cwd = Path.cwd().resolve()
     return next((d for d in (cwd, *cwd.parents) if (d / ".git").exists()), cwd)
-
-
-def _staged_path(file: str) -> Path:
-    """``file`` made absolute with its directories resolved and its name kept.
-
-    The name is kept so a staged symlink is reported at the path that was
-    staged, and recognised as a symlink rather than read through.
-    """
-    absolute = Path(file).absolute()
-    return absolute.parent.resolve() / absolute.name
 
 
 # ``.gitmodules`` is a git config file. A section header; the ``path`` key of a
@@ -255,7 +251,7 @@ def _first_reason(path: Path, table: tuple[tuple[Callable[[Path], bool], str], .
 def _argument_problem(file: str) -> str:
     """Why ``file`` cannot be a scan argument, or ``""`` when it can."""
     path = Path(file)
-    if path.is_symlink() or _is_gitlink(_staged_path(file)):
+    if path.is_symlink() or _is_gitlink(real_path(file)):
         return ""  # reported as not scanned, not refused
     reason = _first_reason(path, _BAD_ARGUMENT)
     return f"{file}: {reason}" if reason else ""
@@ -647,7 +643,7 @@ def _flag_pruned_cwd(tree: _Tree, result: OfflineResult) -> None:
 def _copyable(files: list[str], result: OfflineResult) -> list[Path]:
     """The distinct files worth copying; the rest are recorded as not scanned."""
     to_copy: list[Path] = []
-    for path in dict.fromkeys(map(_staged_path, files)):
+    for path in dict.fromkeys(map(real_path, files)):
         reason = _first_reason(path, _NOT_COPIED)
         if reason:
             result.not_scanned.append({"path": str(path), "reason": reason})
@@ -676,25 +672,6 @@ def scan_files(files: list[str], root: str | None = None) -> list[dict]:
 # --- the gate and its report --------------------------------------------------
 
 
-def blocking_findings(findings: list[dict], severity: str) -> list[dict]:
-    """Findings at or above ``severity`` that the validate stage did not dismiss.
-
-    A severity the gate does not know never blocks on its own. A rollup parent
-    (``is_rollup``) only groups member rows that are themselves in
-    ``findings``, so it never blocks: it would count each issue twice.
-    """
-    floor = _RANK[severity]
-    return [f for f in findings if _blocks(f, floor)]
-
-
-def _blocks(finding: dict, floor: int) -> bool:
-    return (
-        _RANK.get(str(finding.get("severity", "")).lower(), -1) >= floor
-        and finding.get("validation_status") != "likely_fp"
-        and not finding.get("is_rollup")
-    )
-
-
 def exit_code(result: OfflineResult, blocking: list[dict]) -> int:
     if result.errors:
         return EXIT_ERROR
@@ -707,35 +684,6 @@ def _shown(value: object) -> str:
     return escape_unprintable(str(value))
 
 
-def _silence(stream: Any) -> None:
-    """Point ``stream``'s descriptor at devnull, so the text still buffered in
-    it, and the interpreter's exit flush, cannot fail again."""
-    try:
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, stream.fileno())
-        os.close(devnull)
-    except (OSError, ValueError, AttributeError):
-        pass  # no real descriptor behind the stream: nothing left to flush
-
-
-def _write_quietly(stream: Any, text: str) -> None:
-    """Advisory output: a stream that cannot be written is silenced, never
-    raised, so it cannot change the verdict or cost the stdout report."""
-    try:
-        stream.write(text)
-        stream.flush()
-    except (OSError, ValueError):
-        _silence(stream)
-
-
-def _note(text: str) -> None:
-    """One line on stderr, escaped. stderr is advisory: nothing at all when it
-    is closed (a ``print`` to ``None`` would fall back to stdout, the report),
-    and a failed write is dropped."""
-    if sys.stderr is not None:
-        _write_quietly(sys.stderr, _shown(text) + "\n")
-
-
 def _error_line(error: dict) -> str:
     if "skill" in error:
         return f"Skill {error['skill']} failed: {error['error']}"
@@ -744,23 +692,23 @@ def _error_line(error: dict) -> str:
 
 def _outside_notes(result: OfflineResult) -> None:
     if result.outside_root:
-        _note(f"{len(result.outside_root)} file(s) outside the root, scanned without "
+        note(f"{len(result.outside_root)} file(s) outside the root, scanned without "
               "their repository context:")
     for path in result.outside_root:
-        _note(f"  {path}")
+        note(f"  {path}")
 
 
 def _stderr_notes(result: OfflineResult) -> None:
-    _note(f"{PROG}: root: {result.root}")
+    note(f"{PROG}: root: {result.root}")
     for error in result.errors:
-        _note(_error_line(error))
+        note(_error_line(error))
     _outside_notes(result)
     total = len(result.scanned) + len(result.not_scanned)
-    _note(f"{PROG}: scanned {len(result.scanned)} of {total} file(s)")
+    note(f"{PROG}: scanned {len(result.scanned)} of {total} file(s)")
     if result.not_scanned:
-        _note(f"{len(result.not_scanned)} file(s) not scanned:")
+        note(f"{len(result.not_scanned)} file(s) not scanned:")
     for row in result.not_scanned:
-        _note(f"  {row['path']} ({row['reason']})")
+        note(f"  {row['path']} ({row['reason']})")
 
 
 def _verdict_line(result: OfflineResult, blocking: list[dict]) -> str:
@@ -813,8 +761,8 @@ def _emit(result: OfflineResult, blocking: list[dict], args: argparse.Namespace)
     try:
         _report(result, blocking, args)
     except OSError as exc:  # BrokenPipeError: the reader went away mid-report
-        _silence(sys.stdout)
-        _note(f"{PROG}: error: cannot write the report: {exc.strerror or exc}")
+        silence(sys.stdout)
+        note(f"{PROG}: error: cannot write the report: {exc.strerror or exc}")
         return EXIT_ERROR
     return exit_code(result, blocking)
 
@@ -903,7 +851,7 @@ class _Parser(argparse.ArgumentParser):
     def _print_message(self, message: str, file: Any = None) -> None:
         stream = file or sys.stderr
         if message and stream is not None:
-            _write_quietly(stream, "\n".join(map(escape_unprintable, message.split("\n"))))
+            write_quietly(stream, "\n".join(map(escape_unprintable, message.split("\n"))))
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -937,13 +885,13 @@ def _run(args: argparse.Namespace) -> OfflineResult:
 
 def main(argv: list[str] | None = None) -> int:
     if sys.stdout is None:  # fd 1 closed at startup: no report can be written, so scan nothing
-        _note(f"{PROG}: error: cannot write the report: stdout is closed")
+        note(f"{PROG}: error: cannot write the report: stdout is closed")
         return EXIT_ERROR
     args = _parser().parse_args(argv)
     try:
         result = _run(args)
     except Exception as exc:  # a broken gate is exit 2: never a pass, never "blocked"
-        _note(f"{PROG}: error: {exc}")
+        note(f"{PROG}: error: {exc}")
         return EXIT_ERROR
     return _emit(result, blocking_findings(result.findings, args.severity), args)
 

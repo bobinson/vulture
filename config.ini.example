@@ -22,6 +22,7 @@ agent_ssdf        = 28007
 agent_discover    = 28008
 agent_do178c      = 28009
 agent_asvs        = 28010
+agent_cbom        = 28012
 frontend_internal = 23000
 frontend_host     = 23001
 postgres_internal = 25432

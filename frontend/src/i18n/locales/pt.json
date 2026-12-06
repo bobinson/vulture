@@ -56,6 +56,7 @@
     "cweDesc": "Detecção de fraquezas CWE v4.19.1: injeção, buffer, autenticação, criptografia, controle de acesso, concorrência",
     "xssDesc": "Detecção de vulnerabilidades XSS: refletido, armazenado, baseado em DOM, injeção de templates, injeção de cabeçalhos",
     "ssdfDesc": "Conformidade NIST SSDF v1.1: design seguro, implementação, resposta a vulnerabilidades, integridade do software",
+    "cbomDesc": "Lista a criptografia do seu código (CycloneDX CBOM) e verifica a prontidão pós-quântica segundo a NSA CNSA 2.0. Só é executado quando você o escolhe",
     "asvsDesc": "Conformidade OWASP ASVS 5.0.0: 345 requisitos em 17 capítulos nos níveis de verificação L1/L2/L3",
     "do178cDesc": "Conformidade DO-178C para software de aviónica: rastreabilidade de requisitos, cobertura e verificação",
     "optional": "Opcional",
@@ -150,6 +151,53 @@
     "priorFindings": "{{count}} constatação(ões) anterior(es) reutilizada(s)",
     "duplicatesRemoved": "{{count}} duplicata(s) removida(s)",
     "exportReport": "Exportar Relatório",
+    "downloadCycloneDx": "Baixar CycloneDX",
+    "downloadCsv": "Baixar CSV",
+    "pqc": {
+      "title": "Prontidão pós-quântica",
+      "empty": "Nenhum uso de troca de chaves, assinatura, certificado ou TLS encontrado",
+      "ready": "Prontos",
+      "classes": "Por classe",
+      "byFunction": "Por uso",
+      "hndl": "Troca de chaves exposta a \"guardar agora, decifrar depois\"",
+      "downloadFailed": "O download falhou. Tente novamente.",
+      "status": {
+        "complete": "Completo",
+        "partial": "Parcial: alguns arquivos não puderam ser lidos, por isso a pontuação é 0",
+        "failed": "Falhou: nenhum inventário foi criado, por isso a pontuação é 0"
+      },
+      "scope": {
+        "full": "Repositório inteiro",
+        "changed-files": "Somente arquivos alterados"
+      },
+      "class": {
+        "broken": "Quebrado",
+        "not_approved": "Não aprovado",
+        "cnsa1_interim": "CNSA 1.0 (transitório)",
+        "cnsa2_restricted": "CNSA 2.0 (uso limitado)",
+        "hybrid_approved": "Híbrido aprovado",
+        "cnsa2": "CNSA 2.0",
+        "unknown": "Desconhecido",
+        "not_covered": "Não coberto"
+      },
+      "function": {
+        "key_establishment": "Troca de chaves",
+        "signature": "Assinaturas",
+        "certificate": "Certificados",
+        "protocol": "TLS e protocolos",
+        "symmetric": "Cifras simétricas",
+        "hash": "Hashes",
+        "kdf": "Derivação de chaves",
+        "mac": "Autenticação de mensagens",
+        "drbg": "Geradores de números aleatórios"
+      },
+      "documentReason": {
+        "not_requested": "Esta auditoria não executou o agente CBOM.",
+        "not_built": "Nenhum documento CBOM foi criado para esta auditoria.",
+        "dropped_for_size": "O documento CBOM era grande demais para ser guardado.",
+        "not_stored": "O documento CBOM não foi guardado."
+      }
+    },
     "reportGenerated": "Relatório baixado",
     "evidence": "Evidência",
     "verificationEvidence": "Evidência de Verificação",
@@ -169,7 +217,8 @@
       "unverifiable": "Esta descoberta não pode ser verificada no arquivo analisado.",
       "notPermitted": "Os valores são exibidos apenas a um administrador ou, localmente, à sessão conectada.",
       "error": "Não foi possível carregar os valores."
-    }
+    },
+    "scoreNotApplicable": "n/a"
   },
   "settings": {
     "title": "Configurações",
@@ -222,6 +271,7 @@
     "logout": "Sair"
   },
   "agents": {
+    "cbom": "CBOM",
     "chaos": "Chaos",
     "owasp": "OWASP",
     "soc2": "SOC2",
@@ -318,6 +368,7 @@
     "event_out_of_scope": "Fora do âmbito desta análise",
     "event_regression": "Regressão detectada",
     "event_scope_unknown": "Âmbito da análise desconhecido",
+    "event_severity_changed": "Gravidade alterada",
     "event_skipped_degraded": "Ignorado — a revisão por IA não estava disponível nesta análise",
     "event_status_change": "Status alterado",
     "event_unconfirmable": "Não foi possível verificar a evidência",

@@ -10,6 +10,18 @@ const (
 	SeverityInfo     Severity = "info"
 )
 
+// severityRanks orders the five known severities, worst highest.
+var severityRanks = map[Severity]int{
+	SeverityCritical: 5, SeverityHigh: 4, SeverityMedium: 3, SeverityLow: 2, SeverityInfo: 1,
+}
+
+// SeverityRank orders a severity, worst highest. The match is exact: a caller
+// that accepts any case lower-cases first. Any other value, empty included,
+// ranks 0, below every known severity.
+func SeverityRank(s Severity) int {
+	return severityRanks[s]
+}
+
 type Finding struct {
 	ID             string   `json:"id"`
 	AuditID        string   `json:"audit_id"`
@@ -70,6 +82,15 @@ type Finding struct {
 	// drain, read by the label pass, the coverage recount and the lineage
 	// sighting of the same run, never persisted or sent.
 	AbsorbedCategories []string `json:"-"`
+
+	// AbsorbedRuleSeverity (feature 0110 D37) is set in memory by the dedup on
+	// an LLM-tier survivor: the worst severity of the deterministic rows OF ITS
+	// OWN AGENT merged into it, or "" when it absorbed none. nil means the
+	// dedup recorded nothing (not an LLM survivor of a merge). The lineage
+	// severity rule reads a set, non-empty value as a rule-based finding with
+	// that severity, so the row follows the rule-based check, not the model.
+	// Never persisted.
+	AbsorbedRuleSeverity *Severity `json:"-"`
 
 	// MergedLLM (feature 0074, contract C3) lists the LLM-family rows the
 	// AGENT dropped against this row in its own skill/LLM dedup: each one's

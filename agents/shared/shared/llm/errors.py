@@ -12,12 +12,12 @@ import logging
 import random
 import re
 import time
-import unicodedata
 from collections.abc import Awaitable, Callable
 from enum import Enum
 from typing import Any
 
 from shared.llm.jsonscan import first_json_object
+from shared.text_safety import escape_unprintable as escape_unprintable  # re-exported
 
 logger = logging.getLogger(__name__)
 
@@ -470,28 +470,6 @@ def redact_for_log(text: str) -> str:
     """Sanitise then redact, in that order. One function because the order is a
     correctness property and callers kept getting it wrong."""
     return _mask_shapes(_sanitise(text), "[redacted]", _SECRETISH, judge_words=False)
-
-
-def _escaped(ch: str) -> str:
-    return ch.encode("unicode_escape", "backslashreplace").decode("ascii")
-
-
-# Controls (C0, DEL, C1), format characters (every Bidi_Control character,
-# zero-width and joiner marks, the soft hyphen), lone surrogates, and the line
-# and paragraph separators: none prints as itself, and each can rewrite or hide
-# what a terminal shows.
-_INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
-
-
-def _unprintable(ch: str) -> bool:
-    return unicodedata.category(ch) in _INVISIBLE_CATEGORIES
-
-
-def escape_unprintable(text: str) -> str:
-    """``text`` with every control, format (bidi, zero-width), line-separator
-    and lone-surrogate character written as its Python escape, so it cannot
-    steer a terminal or fail to encode."""
-    return "".join(_escaped(c) if _unprintable(c) else c for c in text)
 
 
 _MAX_CAUSE_LINKS = 3

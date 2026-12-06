@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "vulture",
+          "rules": []
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [],
+      "properties": {
+        "pqc_readiness_score": 100,
+        "scope": "full",
+        "verdict": "pass"
+      }
+    }
+  ]
+}

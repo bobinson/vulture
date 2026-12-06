@@ -59,6 +59,7 @@
     "xssDesc": "XSS vulnerability detection: reflected, stored, DOM-based, template injection, header injection",
     "ssdfDesc": "NIST SSDF v1.1 compliance: secure design, implementation, vulnerability response, software integrity",
     "do178cDesc": "DO-178C avionics software compliance: requirements traceability, coverage, verification",
+    "cbomDesc": "Lists the cryptography in your code (CycloneDX CBOM) and checks it for post-quantum readiness against NSA CNSA 2.0. Runs only when you pick it",
     "asvsDesc": "OWASP ASVS 5.0.0 compliance: 345 requirements across 17 chapters at L1/L2/L3 verification levels"
   },
   "results": {
@@ -156,6 +157,53 @@
     "copyAllTitle": "Copies the {{count}} findings the current filters show",
     "copied": "Copied!",
     "exportReport": "Export Report",
+    "downloadCycloneDx": "Download CycloneDX",
+    "downloadCsv": "Download CSV",
+    "pqc": {
+      "title": "Post-quantum readiness",
+      "empty": "No key-establishment, signature, certificate or TLS use found",
+      "ready": "Ready",
+      "classes": "By class",
+      "byFunction": "By use",
+      "hndl": "Key exchange open to harvest now, decrypt later",
+      "downloadFailed": "Download failed. Please try again.",
+      "status": {
+        "complete": "Complete",
+        "partial": "Partial: some files could not be read, so the score is 0",
+        "failed": "Failed: no inventory was built, so the score is 0"
+      },
+      "scope": {
+        "full": "Whole repository",
+        "changed-files": "Changed files only"
+      },
+      "class": {
+        "broken": "Broken",
+        "not_approved": "Not approved",
+        "cnsa1_interim": "CNSA 1.0 (interim)",
+        "cnsa2_restricted": "CNSA 2.0 (limited use)",
+        "hybrid_approved": "Approved hybrid",
+        "cnsa2": "CNSA 2.0",
+        "unknown": "Unknown",
+        "not_covered": "Not covered"
+      },
+      "function": {
+        "key_establishment": "Key establishment",
+        "signature": "Signatures",
+        "certificate": "Certificates",
+        "protocol": "TLS and protocols",
+        "symmetric": "Symmetric ciphers",
+        "hash": "Hashes",
+        "kdf": "Key derivation",
+        "mac": "Message authentication",
+        "drbg": "Random number generators"
+      },
+      "documentReason": {
+        "not_requested": "This audit did not run the CBOM agent.",
+        "not_built": "No CBOM document was built for this audit.",
+        "dropped_for_size": "The CBOM document was too large to keep.",
+        "not_stored": "The CBOM document was not stored."
+      }
+    },
     "reportGenerated": "Report downloaded",
     "evidence": "Evidence",
     "verificationEvidence": "Verification Evidence",
@@ -169,7 +217,8 @@
       "unverifiable": "This finding cannot be verified against the scanned file.",
       "notPermitted": "Values are shown only to an administrator, or locally to the signed-in session.",
       "error": "The values could not be loaded."
-    }
+    },
+    "scoreNotApplicable": "n/a"
   },
   "settings": {
     "title": "Settings",
@@ -222,6 +271,7 @@
     "logout": "Sign out"
   },
   "agents": {
+    "cbom": "CBOM",
     "chaos": "Chaos",
     "owasp": "OWASP",
     "soc2": "SOC2",
@@ -318,6 +368,7 @@
     "event_out_of_scope": "Outside this scan's scope",
     "event_regression": "Regression detected",
     "event_scope_unknown": "Scan scope unknown",
+    "event_severity_changed": "Severity changed",
     "event_skipped_degraded": "Skipped — AI review was not available on this scan",
     "event_status_change": "Status changed",
     "event_unconfirmable": "Evidence could not be checked",

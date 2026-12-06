@@ -56,6 +56,7 @@
     "cweDesc": "CWE v4.19.1 Schwachstellenerkennung: Injection, Buffer, Auth, Kryptografie, Zugriffskontrolle, Nebenläufigkeit",
     "xssDesc": "XSS-Schwachstellenerkennung: Reflektiert, Gespeichert, DOM-basiert, Template-Injection, Header-Injection",
     "ssdfDesc": "NIST SSDF v1.1 Konformität: sicheres Design, Implementierung, Schwachstellenreaktion, Software-Integrität",
+    "cbomDesc": "Listet die Kryptografie in Ihrem Code auf (CycloneDX CBOM) und prüft die Post-Quanten-Bereitschaft nach NSA CNSA 2.0. Läuft nur, wenn Sie es auswählen",
     "asvsDesc": "OWASP-ASVS-5.0.0-Konformität: 345 Anforderungen in 17 Kapiteln auf den Prüfstufen L1/L2/L3",
     "do178cDesc": "DO-178C-Konformität für Avioniksoftware: Anforderungsverfolgung, Abdeckung, Verifikation",
     "optional": "Optional",
@@ -150,6 +151,53 @@
     "priorFindings": "{{count}} frühere(r) Befund(e) wiederverwendet",
     "duplicatesRemoved": "{{count}} Duplikat(e) entfernt",
     "exportReport": "Bericht Exportieren",
+    "downloadCycloneDx": "CycloneDX herunterladen",
+    "downloadCsv": "CSV herunterladen",
+    "pqc": {
+      "title": "Post-Quanten-Bereitschaft",
+      "empty": "Keine Nutzung von Schlüsselaustausch, Signaturen, Zertifikaten oder TLS gefunden",
+      "ready": "Bereit",
+      "classes": "Nach Klasse",
+      "byFunction": "Nach Verwendung",
+      "hndl": "Schlüsselaustausch, anfällig für „jetzt speichern, später entschlüsseln“",
+      "downloadFailed": "Download fehlgeschlagen. Bitte erneut versuchen.",
+      "status": {
+        "complete": "Vollständig",
+        "partial": "Teilweise: Einige Dateien konnten nicht gelesen werden, daher ist die Bewertung 0",
+        "failed": "Fehlgeschlagen: Kein Inventar erstellt, daher ist die Bewertung 0"
+      },
+      "scope": {
+        "full": "Gesamtes Repository",
+        "changed-files": "Nur geänderte Dateien"
+      },
+      "class": {
+        "broken": "Gebrochen",
+        "not_approved": "Nicht zugelassen",
+        "cnsa1_interim": "CNSA 1.0 (Übergang)",
+        "cnsa2_restricted": "CNSA 2.0 (eingeschränkt)",
+        "hybrid_approved": "Zugelassenes Hybridverfahren",
+        "cnsa2": "CNSA 2.0",
+        "unknown": "Unbekannt",
+        "not_covered": "Nicht abgedeckt"
+      },
+      "function": {
+        "key_establishment": "Schlüsselaustausch",
+        "signature": "Signaturen",
+        "certificate": "Zertifikate",
+        "protocol": "TLS und Protokolle",
+        "symmetric": "Symmetrische Verschlüsselung",
+        "hash": "Hashes",
+        "kdf": "Schlüsselableitung",
+        "mac": "Nachrichtenauthentifizierung",
+        "drbg": "Zufallszahlengeneratoren"
+      },
+      "documentReason": {
+        "not_requested": "Dieses Audit hat den CBOM-Agenten nicht ausgeführt.",
+        "not_built": "Für dieses Audit wurde kein CBOM-Dokument erstellt.",
+        "dropped_for_size": "Das CBOM-Dokument war zu groß zum Speichern.",
+        "not_stored": "Das CBOM-Dokument wurde nicht gespeichert."
+      }
+    },
     "reportGenerated": "Bericht heruntergeladen",
     "evidence": "Beweis",
     "verificationEvidence": "Verifizierungsbeweis",
@@ -169,7 +217,8 @@
       "unverifiable": "Dieser Befund lässt sich nicht gegen die gescannte Datei prüfen.",
       "notPermitted": "Werte werden nur Administratoren angezeigt, lokal der angemeldeten Sitzung.",
       "error": "Die Werte konnten nicht geladen werden."
-    }
+    },
+    "scoreNotApplicable": "k. A."
   },
   "settings": {
     "title": "Einstellungen",
@@ -222,6 +271,7 @@
     "logout": "Abmelden"
   },
   "agents": {
+    "cbom": "CBOM",
     "chaos": "Chaos",
     "owasp": "OWASP",
     "soc2": "SOC2",
@@ -318,6 +368,7 @@
     "event_out_of_scope": "Außerhalb des Scan-Umfangs",
     "event_regression": "Regression erkannt",
     "event_scope_unknown": "Scan-Umfang unbekannt",
+    "event_severity_changed": "Schweregrad geändert",
     "event_skipped_degraded": "Übersprungen — KI-Prüfung war bei diesem Scan nicht verfügbar",
     "event_status_change": "Status geändert",
     "event_unconfirmable": "Beleg konnte nicht geprüft werden",

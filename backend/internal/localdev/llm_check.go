@@ -38,25 +38,39 @@ func reportLLMHealthOrAbort(ctx context.Context, agentURLs []string) {
 	client := &http.Client{Timeout: 4 * time.Second}
 
 	for time.Now().Before(deadline) {
-		for _, url := range agentURLs {
-			body, ok := tryGetAgentLLM(ctx, client, url)
-			if !ok {
-				continue
-			}
-			marker := "✓"
-			if body.LLM.Provider != "disabled" && !body.LLM.Reachable {
-				marker = "⚠"
-			}
-			log.Printf("  %s %s", marker, body.LLMMessage)
-
-			if os.Getenv("VULTURE_REQUIRE_LLM") == "true" && !body.LLM.Reachable && body.LLM.Provider != "disabled" {
-				log.Fatalf("VULTURE_REQUIRE_LLM=true and LLM unreachable; aborting startup")
-			}
+		if body, ok := firstAgentLLM(ctx, client, agentURLs); ok {
+			reportAgentLLM(body)
 			return
 		}
 		time.Sleep(1 * time.Second)
 	}
 	log.Printf("  ⚠ could not query any agent for LLM health within 15s; continuing")
+}
+
+// firstAgentLLM asks each agent in turn and returns the first usable answer.
+func firstAgentLLM(ctx context.Context, client *http.Client, agentURLs []string) (*agentLLMHealth, bool) {
+	for _, url := range agentURLs {
+		if body, ok := tryGetAgentLLM(ctx, client, url); ok {
+			return body, true
+		}
+	}
+	return nil, false
+}
+
+// reportAgentLLM logs the agent's LLM message with a ✓ or ⚠ marker, and
+// ends the process when VULTURE_REQUIRE_LLM=true and the LLM is unreachable.
+// A disabled LLM counts as fine.
+func reportAgentLLM(body *agentLLMHealth) {
+	unreachable := body.LLM.Provider != "disabled" && !body.LLM.Reachable
+	marker := "✓"
+	if unreachable {
+		marker = "⚠"
+	}
+	log.Printf("  %s %s", marker, body.LLMMessage)
+
+	if unreachable && os.Getenv("VULTURE_REQUIRE_LLM") == "true" {
+		log.Fatalf("VULTURE_REQUIRE_LLM=true and LLM unreachable; aborting startup")
+	}
 }
 
 func tryGetAgentLLM(ctx context.Context, client *http.Client, url string) (*agentLLMHealth, bool) {

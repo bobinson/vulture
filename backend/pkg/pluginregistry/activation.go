@@ -29,47 +29,73 @@ func parseActivationSpec(spec string) []string {
 // VULTURE_PLUGINS=opengrep must not switch off the core agents.
 func applyActivationList(plugins []Plugin, spec string) (out []Plugin, unknown []string) {
 	tokens := parseActivationSpec(spec)
-	all, none := false, false
-	want := make(map[string]bool, len(tokens))
-	for _, t := range tokens {
-		switch t {
-		case "all":
-			all = true
-		case "none":
-			none = true
-		default:
-			want[t] = true
-		}
-	}
+	sel := classifyActivationTokens(tokens)
 
 	out = make([]Plugin, len(plugins))
 	copy(out, plugins)
-	matched := make(map[string]bool, len(want))
+	matched := make(map[string]bool, len(sel.want))
 	for i := range out {
 		if out[i].IsInTree() {
 			continue // built-in agents are not governed by VULTURE_PLUGINS
 		}
-		switch {
-		case all:
-			out[i].Enabled = true
-		case none:
-			out[i].Enabled = false
-		default:
-			name := strings.ToLower(out[i].Name())
-			out[i].Enabled = want[name]
-			if want[name] {
-				matched[name] = true
-			}
-		}
+		out[i].Enabled = sel.enabled(&out[i], matched)
 	}
 
-	if all || none {
+	if sel.all || sel.none {
 		return out, nil // sentinels never produce "unknown" warnings
 	}
+	return out, unmatchedTokens(tokens, matched)
+}
+
+// activationSelection is a parsed VULTURE_PLUGINS list: the "all" and
+// "none" sentinels plus the plugin names asked for by name.
+type activationSelection struct {
+	all, none bool
+	want      map[string]bool
+}
+
+// classifyActivationTokens sorts the tokens into the two sentinels and
+// the set of named plugins.
+func classifyActivationTokens(tokens []string) activationSelection {
+	sel := activationSelection{want: make(map[string]bool, len(tokens))}
+	for _, t := range tokens {
+		switch t {
+		case "all":
+			sel.all = true
+		case "none":
+			sel.none = true
+		default:
+			sel.want[t] = true
+		}
+	}
+	return sel
+}
+
+// enabled says whether an external plugin is on under this selection.
+// "all" wins over "none"; otherwise the plugin must be named. A named
+// match is recorded in matched.
+func (sel activationSelection) enabled(p *Plugin, matched map[string]bool) bool {
+	if sel.all {
+		return true
+	}
+	if sel.none {
+		return false
+	}
+	name := strings.ToLower(p.Name())
+	if !sel.want[name] {
+		return false
+	}
+	matched[name] = true
+	return true
+}
+
+// unmatchedTokens returns, in list order, the tokens that matched no
+// plugin (nil when every token matched).
+func unmatchedTokens(tokens []string, matched map[string]bool) (unknown []string) {
 	for _, t := range tokens {
 		if !matched[t] {
 			unknown = append(unknown, t)
 		}
 	}
-	return out, unknown
+	return unknown
 }

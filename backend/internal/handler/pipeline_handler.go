@@ -34,7 +34,7 @@ func (h *PipelineHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	pipeline, err := h.svc.CreatePipeline(&req)
 	if err != nil {
-		writeInternalError(w, r, "create pipeline", err)
+		writeInvalidOrInternal(w, r, "create pipeline", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, pipeline)

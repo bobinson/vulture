@@ -365,6 +365,19 @@ func migrateAddColumns(db *sql.DB) {
 	// so it survives reload/replay of a completed audit.
 	_, _ = db.Exec(`ALTER TABLE audits ADD COLUMN owasp_coverage TEXT`)
 
+	// Feature 0110: the SQLite half of migration 032. audit_id is TEXT here
+	// because audits.id is TEXT; SQLite does not enforce the reference.
+	_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS audit_documents (
+		audit_id     TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+		agent_type   TEXT NOT NULL,
+		kind         TEXT NOT NULL,
+		content_type TEXT NOT NULL,
+		body         TEXT NOT NULL,
+		created_at   TEXT NOT NULL,
+		PRIMARY KEY (audit_id, agent_type, kind)
+	)`)
+	_, _ = db.Exec(`ALTER TABLE audits ADD COLUMN pqc_readiness TEXT`)
+
 	// Feature 0031: webhook deliveries
 	_, _ = db.Exec(`ALTER TABLE audits ADD COLUMN webhook_url TEXT`)
 	_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS audit_webhook_deliveries (
@@ -552,12 +565,12 @@ func (r *SQLiteRepo) CreateAudit(audit *model.Audit) error {
 
 func (r *SQLiteRepo) GetAudit(id string) (*model.Audit, error) {
 	row := r.db.QueryRow(
-		`SELECT a.id, a.source_id, COALESCE(s.path, ''), COALESCE(s.target_key, ''), a.types, a.config, a.status, a.scores, COALESCE(a.webhook_url, ''), COALESCE(a.degraded_reason, ''), COALESCE(a.llm_model, ''), COALESCE(a.owasp_coverage, ''), COALESCE(a.cancel_reason, ''), a.created_at, a.completed_at
+		`SELECT a.id, a.source_id, COALESCE(s.path, ''), COALESCE(s.target_key, ''), a.types, a.config, a.status, a.scores, COALESCE(a.webhook_url, ''), COALESCE(a.degraded_reason, ''), COALESCE(a.llm_model, ''), COALESCE(a.owasp_coverage, ''), COALESCE(a.pqc_readiness, ''), COALESCE(a.cancel_reason, ''), a.created_at, a.completed_at
 		 FROM audits a LEFT JOIN sources s ON a.source_id = s.id WHERE a.id = ?`, id)
 	var audit model.Audit
-	var typesStr, cfgStr, scoresStr, owaspCovStr, createdAt string
+	var typesStr, cfgStr, scoresStr, owaspCovStr, readinessStr, createdAt string
 	var completedAt sql.NullString
-	err := row.Scan(&audit.ID, &audit.SourceID, &audit.SourcePath, &audit.TargetKey, &typesStr, &cfgStr, &audit.Status, &scoresStr, &audit.WebhookURL, &audit.DegradedReason, &audit.LLMModel, &owaspCovStr, &audit.CancelReason, &createdAt, &completedAt)
+	err := row.Scan(&audit.ID, &audit.SourceID, &audit.SourcePath, &audit.TargetKey, &typesStr, &cfgStr, &audit.Status, &scoresStr, &audit.WebhookURL, &audit.DegradedReason, &audit.LLMModel, &owaspCovStr, &readinessStr, &audit.CancelReason, &createdAt, &completedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -571,6 +584,7 @@ func (r *SQLiteRepo) GetAudit(id string) (*model.Audit, error) {
 	if owaspCovStr != "" {
 		audit.OwaspCoverage = json.RawMessage(owaspCovStr)
 	}
+	audit.PQCReadiness = rawOrNil(readinessStr)
 	audit.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	if completedAt.Valid {
 		t, _ := time.Parse(time.RFC3339, completedAt.String)
@@ -594,9 +608,9 @@ func (r *SQLiteRepo) UpdateAudit(audit *model.Audit) error {
 		owaspCov = string(audit.OwaspCoverage)
 	}
 	_, err := r.db.Exec(
-		`UPDATE audits SET status = ?, scores = ?, completed_at = ?, degraded_reason = ?, owasp_coverage = ?, cancel_reason = ? WHERE id = ?`,
+		`UPDATE audits SET status = ?, scores = ?, completed_at = ?, degraded_reason = ?, owasp_coverage = ?, pqc_readiness = ?, cancel_reason = ? WHERE id = ?`,
 		string(audit.Status), string(scoresJSON), completedAt, audit.DegradedReason, owaspCov,
-		audit.CancelReason, audit.ID,
+		textOrNull(audit.PQCReadiness), audit.CancelReason, audit.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update audit: %w", err)

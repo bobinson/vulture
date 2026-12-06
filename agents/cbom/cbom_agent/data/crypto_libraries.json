@@ -1,0 +1,594 @@
+{
+ "_comment": "Crypto library catalog (design \u00a75.4). `name` is exact, or a prefix when `prefix` is true (written with a trailing `*`). `provides` lists the algorithm families the library implements, spelled as CryptoItem families; it drives the heuristic `provides` link between a library and an asset of its own ecosystem. `pqc_capable_since` is set only from a cited release note; none is cited here, so it is left out everywhere (unknown, not \"no\"). A library alone never produces a finding: presence is not use. `source` names the documentation each entry follows [E].",
+ "libraries": [
+  {
+   "ecosystem": "pypi",
+   "name": "cryptography",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "x25519",
+    "x448",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+    "ml-kem",
+    "ml-dsa",
+    "tls"
+   ],
+   "source": "pyca/cryptography docs"
+  },
+  {
+   "ecosystem": "pypi",
+   "name": "pycryptodome",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "rc4",
+    "blowfish",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "pycryptodome docs"
+  },
+  {
+   "ecosystem": "pypi",
+   "name": "pycryptodomex",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "rc4",
+    "blowfish",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "pycryptodome docs"
+  },
+  {
+   "ecosystem": "pypi",
+   "name": "pyopenssl",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "tls",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "pyOpenSSL docs"
+  },
+  {
+   "ecosystem": "pypi",
+   "name": "pynacl",
+   "provides": [
+    "x25519",
+    "eddsa",
+    "chacha20",
+    "blake2b",
+    "sha-512"
+   ],
+   "source": "PyNaCl docs (libsodium)"
+  },
+  {
+   "ecosystem": "pypi",
+   "name": "liboqs-python",
+   "provides": [
+    "ml-kem",
+    "ml-dsa",
+    "kyber",
+    "dilithium",
+    "slh-dsa"
+   ],
+   "source": "Open Quantum Safe liboqs-python README"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "node-forge",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "eddsa",
+    "aes",
+    "3des",
+    "des",
+    "rc4",
+    "tls",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "node-forge README"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "jose",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "eddsa",
+    "x25519",
+    "aes",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "panva/jose docs"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "jsonwebtoken",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "sha-256",
+    "sha-384",
+    "sha-512"
+   ],
+   "source": "auth0/node-jsonwebtoken README"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "crypto-js",
+   "provides": [
+    "aes",
+    "3des",
+    "des",
+    "rc4",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "crypto-js README"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "tweetnacl",
+   "provides": [
+    "x25519",
+    "eddsa",
+    "chacha20",
+    "blake2b",
+    "sha-512"
+   ],
+   "source": "tweetnacl-js README"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@noble/*",
+   "provides": [
+    "ecdsa",
+    "ecdh",
+    "eddsa",
+    "x25519",
+    "x448",
+    "aes",
+    "chacha20",
+    "ml-kem",
+    "ml-dsa",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "paulmillr/noble-* READMEs",
+   "prefix": true
+  },
+  {
+   "ecosystem": "maven",
+   "name": "org.bouncycastle:*",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "x25519",
+    "x448",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+    "ml-kem",
+    "ml-dsa",
+    "slh-dsa",
+    "tls"
+   ],
+   "source": "Bouncy Castle Java docs",
+   "prefix": true
+  },
+  {
+   "ecosystem": "maven",
+   "name": "com.nimbusds:nimbus-jose-jwt",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "eddsa",
+    "aes",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "Nimbus JOSE+JWT docs"
+  },
+  {
+   "ecosystem": "maven",
+   "name": "io.jsonwebtoken:*",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "eddsa",
+    "aes",
+    "sha-256",
+    "sha-384",
+    "sha-512"
+   ],
+   "source": "jjwt README",
+   "prefix": true
+  },
+  {
+   "ecosystem": "golang",
+   "name": "golang.org/x/crypto",
+   "provides": [
+    "eddsa",
+    "x25519",
+    "chacha20",
+    "dsa",
+    "blake2b",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "pkg.go.dev golang.org/x/crypto"
+  },
+  {
+   "ecosystem": "golang",
+   "name": "github.com/cloudflare/circl",
+   "provides": [
+    "ml-kem",
+    "ml-dsa",
+    "kyber",
+    "dilithium",
+    "x25519",
+    "x448",
+    "eddsa"
+   ],
+   "source": "cloudflare/circl README"
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "ring",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "eddsa",
+    "x25519",
+    "aes",
+    "chacha20",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha-1"
+   ],
+   "source": "briansmith/ring docs"
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "rustls",
+   "provides": [
+    "tls"
+   ],
+   "source": "rustls docs"
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "openssl",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "x25519",
+    "x448",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+    "tls"
+   ],
+   "source": "rust-openssl docs"
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "aws-lc-rs",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "eddsa",
+    "x25519",
+    "aes",
+    "chacha20",
+    "ml-kem",
+    "sha-256",
+    "sha-384",
+    "sha-512"
+   ],
+   "source": "aws/aws-lc-rs docs"
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "pqcrypto*",
+   "provides": [
+    "kyber",
+    "dilithium",
+    "ml-kem",
+    "ml-dsa",
+    "slh-dsa"
+   ],
+   "source": "rustpq/pqcrypto README",
+   "prefix": true
+  },
+  {
+   "ecosystem": "composer",
+   "name": "phpseclib/phpseclib",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "rc4",
+    "blowfish",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": "phpseclib docs"
+  },
+  {
+   "ecosystem": "composer",
+   "name": "paragonie/sodium_compat",
+   "provides": [
+    "eddsa",
+    "x25519",
+    "aes",
+    "chacha20-poly1305",
+    "xchacha20-poly1305",
+    "xsalsa20-poly1305",
+    "xsalsa20",
+    "xchacha20",
+    "blake2b",
+    "argon2",
+    "kdf"
+   ],
+   "source": "paragonie/sodium_compat README: pure-PHP polyfill of the ext/sodium API (https://github.com/paragonie/sodium_compat)"
+  },
+  {
+   "ecosystem": "composer",
+   "name": "paragonie/*",
+   "provides": [
+    "x25519",
+    "eddsa",
+    "chacha20",
+    "blake2b",
+    "sha-512"
+   ],
+   "source": "paragonie libraries (libsodium wrappers)",
+   "prefix": true
+  },
+  {
+   "ecosystem": "nuget",
+   "name": "BouncyCastle.Cryptography",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "x25519",
+    "x448",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+    "ml-kem",
+    "ml-dsa",
+    "tls"
+   ],
+   "source": "Bouncy Castle C# docs"
+  },
+  {
+   "ecosystem": "nuget",
+   "name": "System.Security.Cryptography.*",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "aes",
+    "3des",
+    "des",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512"
+   ],
+   "source": ".NET System.Security.Cryptography docs",
+   "prefix": true
+  },
+  {
+   "ecosystem": "gem",
+   "name": "openssl",
+   "provides": [
+    "rsa",
+    "ecdsa",
+    "ecdh",
+    "dsa",
+    "dh",
+    "eddsa",
+    "x25519",
+    "x448",
+    "aes",
+    "3des",
+    "des",
+    "chacha20",
+    "md5",
+    "sha-1",
+    "sha-224",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+    "tls"
+   ],
+   "source": "ruby/openssl docs"
+  },
+  {
+   "ecosystem": "gem",
+   "name": "rbnacl",
+   "provides": [
+    "x25519",
+    "eddsa",
+    "chacha20",
+    "blake2b",
+    "sha-512"
+   ],
+   "source": "RbNaCl README"
+  }
+ ]
+}

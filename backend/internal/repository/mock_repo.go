@@ -18,6 +18,8 @@ type MockAuditRepository struct {
 	GetLatestCompletedAuditFn   func(string, []string) (*model.Audit, error)
 	GetPreviousCompletedAuditFn func(string, []string, string) (*model.Audit, error)
 	ListAuditsBySourcePathFn    func(string, int, int) ([]model.Audit, error)
+	UpsertAuditDocumentFn       func(*model.AuditDocument) error
+	GetAuditDocumentFn          func(string, string, string) (*model.AuditDocument, error)
 }
 
 func (m *MockAuditRepository) CreateSource(src *model.Source) error {
@@ -114,6 +116,22 @@ func (m *MockAuditRepository) GetPreviousCompletedAudit(sourceID string, types [
 func (m *MockAuditRepository) ListAuditsBySourcePath(sourcePath string, limit, offset int) ([]model.Audit, error) {
 	if m.ListAuditsBySourcePathFn != nil {
 		return m.ListAuditsBySourcePathFn(sourcePath, limit, offset)
+	}
+	return nil, nil
+}
+
+// UpsertAuditDocument forwards to UpsertAuditDocumentFn; unset, it stores nothing.
+func (m *MockAuditRepository) UpsertAuditDocument(doc *model.AuditDocument) error {
+	if m.UpsertAuditDocumentFn != nil {
+		return m.UpsertAuditDocumentFn(doc)
+	}
+	return nil
+}
+
+// GetAuditDocument forwards to GetAuditDocumentFn; unset, there is no row.
+func (m *MockAuditRepository) GetAuditDocument(auditID, agentType, kind string) (*model.AuditDocument, error) {
+	if m.GetAuditDocumentFn != nil {
+		return m.GetAuditDocumentFn(auditID, agentType, kind)
 	}
 	return nil, nil
 }

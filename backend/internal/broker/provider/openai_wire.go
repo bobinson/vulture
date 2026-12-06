@@ -235,20 +235,30 @@ func relayToolCalls(wire []wireToolCall) []ToolCall {
 // the Gemini tool-schema 400) from being retried 9× and tripping a false
 // all_providers_down.
 func statusError(status int) error {
-	switch {
-	case status >= 200 && status < 300:
+	if status >= 200 && status < 300 {
 		return nil
-	case status == http.StatusTooManyRequests: // 429
-		return fmt.Errorf("%w: upstream status %d", ErrRateLimited, status)
-	case status == http.StatusRequestTimeout: // 408 — transient
-		return fmt.Errorf("%w: upstream status %d", ErrProviderUnavailable, status)
-	case status == http.StatusUnauthorized || status == http.StatusForbidden: // 401/403
-		return fmt.Errorf("%w: upstream status %d", ErrProviderAuth, status)
-	case status == http.StatusNotFound || status == http.StatusConflict: // 404/409
-		return fmt.Errorf("%w: upstream status %d", ErrModelNotFound, status)
-	case status >= 400 && status < 500: // 400/413/422/other client faults
-		return fmt.Errorf("%w: upstream status %d", ErrProviderBadRequest, status)
-	default: // 5xx and anything else → provider health
-		return fmt.Errorf("%w: upstream status %d", ErrProviderUnavailable, status)
 	}
+	return fmt.Errorf("%w: upstream status %d", statusSentinel(status), status)
+}
+
+// statusSentinelByCode holds the statuses that get their own sentinel. Any
+// other 4xx is a bad request; everything else is provider health.
+var statusSentinelByCode = map[int]error{
+	http.StatusTooManyRequests: ErrRateLimited,         // 429
+	http.StatusRequestTimeout:  ErrProviderUnavailable, // 408 — transient
+	http.StatusUnauthorized:    ErrProviderAuth,        // 401
+	http.StatusForbidden:       ErrProviderAuth,        // 403
+	http.StatusNotFound:        ErrModelNotFound,       // 404
+	http.StatusConflict:        ErrModelNotFound,       // 409
+}
+
+// statusSentinel picks the sentinel for a non-2xx upstream status.
+func statusSentinel(status int) error {
+	if s, ok := statusSentinelByCode[status]; ok {
+		return s
+	}
+	if status >= 400 && status < 500 { // 400/413/422/other client faults
+		return ErrProviderBadRequest
+	}
+	return ErrProviderUnavailable // 5xx and anything else → provider health
 }

@@ -1,0 +1,2541 @@
+{
+ "meta": {
+  "policy_id": "nsa-pp-26-4956-v1",
+  "title": "NSA Cybersecurity Advisory PP-26-4956, “Immediate Actions to Push Toward Post-Quantum”, Ver 1.0",
+  "date": "2026-12",
+  "source_file": "pp-26-4956.txt",
+  "source_sha256": "26efafb229120747ff891a3718bf2f94d18567aa2dfe51b33220213ee03d83b9",
+  "reference_prefix": "nsa:pp-26-4956:",
+  "scope_note": "Footnote 1: “When noting PQC throughout, CNSA 2.0 is the guidance specific for NSS.” Vulture applies this yardstick to every repository [V]."
+ },
+ "classes": [
+  {
+   "id": "broken",
+   "rank": 0,
+   "bucket": "not_ready",
+   "label": "classically broken (outside the advisory, unverified)"
+  },
+  {
+   "id": "not_approved",
+   "rank": 1,
+   "bucket": "not_ready",
+   "label": "not approved in CNSA 2.0 or CNSA 1.0"
+  },
+  {
+   "id": "cnsa1_interim",
+   "rank": 2,
+   "bucket": "not_ready",
+   "label": "CNSA 1.0 interim (Table II): classical and quantum-vulnerable"
+  },
+  {
+   "id": "cnsa2_restricted",
+   "rank": 3,
+   "bucket": "ready",
+   "label": "CNSA 2.0, allowed only in specific applications (Table I)"
+  },
+  {
+   "id": "hybrid_approved",
+   "rank": 4,
+   "bucket": "ready",
+   "label": "hybrid key exchange per IETF RFC 10024 with approved parts"
+  },
+  {
+   "id": "cnsa2",
+   "rank": 5,
+   "bucket": "ready",
+   "label": "CNSA 2.0 (Table I)"
+  },
+  {
+   "id": "unknown",
+   "rank": null,
+   "bucket": "not_ready",
+   "label": "unknown: algorithm or parameter not visible"
+  },
+  {
+   "id": "not_covered",
+   "rank": null,
+   "bucket": "excluded",
+   "label": "not covered by the CNSA 2.0 or CNSA 1.0 tables"
+  }
+ ],
+ "functions": {
+  "ids": [
+   "key_establishment",
+   "signature",
+   "certificate",
+   "protocol",
+   "symmetric",
+   "hash",
+   "kdf",
+   "mac",
+   "drbg"
+  ],
+  "in_scope": [
+   "key_establishment",
+   "signature",
+   "certificate",
+   "protocol"
+  ],
+  "primitive_to_function": {
+   "kem": "key_establishment",
+   "key-agree": "key_establishment",
+   "pke": "key_establishment",
+   "signature": "signature",
+   "block-cipher": "symmetric",
+   "stream-cipher": "symmetric",
+   "ae": "symmetric",
+   "hash": "hash",
+   "mac": "mac",
+   "kdf": "kdf",
+   "drbg": "drbg"
+  },
+  "computed": [
+   "certificate"
+  ],
+  "unresolved_default": "key_establishment"
+ },
+ "rules": {
+  "hybrid": 42,
+  "tls13": 43,
+  "tls12": 44,
+  "tls13_hybrid_approved": 40,
+  "tls13_hybrid_other": 41,
+  "pq_target_row": 11,
+  "tls12_ceiling": "cnsa1_interim",
+  "interim_for_classes": [
+   "broken",
+   "not_approved"
+  ],
+  "target_only_quantum": "pq",
+  "ca_root": {
+   "source_kind": "ca_root",
+   "rsa_families": [
+    "rsa"
+   ],
+   "rsa_min_bits": 3072,
+   "ec_families": [
+    "ecdsa",
+    "ecdh",
+    "ec"
+   ],
+   "ec_base_curves": [
+    "P-384",
+    "P-521"
+   ],
+   "reference": "nsa:pp-26-4956:action-3"
+  }
+ },
+ "severity": {
+  "source": "vulture",
+  "note": "Every cell is a Vulture choice (D11), not advisory text. Harvest now, decrypt later makes key establishment and protocols one step more severe than signatures of the same class. Lookup order per class: the item's quantum, then its function column, then `any`; a missing cell means no severity.",
+  "column": {
+   "key_establishment": "key_establishment",
+   "protocol": "protocol",
+   "signature": "signature",
+   "certificate": "certificate",
+   "symmetric": "signature",
+   "hash": "signature"
+  },
+  "table": {
+   "broken": {
+    "key_establishment": "high",
+    "protocol": "high",
+    "signature": "high",
+    "certificate": "high"
+   },
+   "not_approved": {
+    "pq": "low",
+    "key_establishment": "high",
+    "protocol": "high",
+    "signature": "medium",
+    "certificate": "medium"
+   },
+   "cnsa1_interim": {
+    "key_establishment": "medium",
+    "protocol": "medium",
+    "signature": "low",
+    "certificate": "low"
+   },
+   "unknown": {
+    "shor_vulnerable": "low",
+    "protocol": "low"
+   },
+   "cnsa2_restricted": {
+    "any": "info"
+   },
+   "cnsa2": {
+    "any": null
+   },
+   "hybrid_approved": {
+    "any": null
+   },
+   "not_covered": {
+    "any": null
+   }
+  }
+ },
+ "reasons": {
+  "pq_below_cnsa2": "post-quantum, but not the CNSA 2.0 parameter set",
+  "size_not_visible": "quantum-vulnerable; size not visible",
+  "algorithm_not_visible": "algorithm not visible; quantum-vulnerable unless shown otherwise",
+  "restricted": "allowed in CNSA 2.0 only in specific applications (Table I, “Algorithms Allowed in Specific Applications”); confirm the use",
+  "tls_groups_not_visible": "TLS key-establishment groups are not visible. Footnote 2: “Note that TLS 1.3 selects algorithms differently than TLS 1.2. In particular, the key establishment mechanism must be separately configured.” Action 5: “After upgrading, configure the product to exclusively use the approved cryptography profile. Do not leave non-PQC defaults in place.”",
+  "tls_suites_not_visible": "TLS cipher suite list is not visible; common TLS 1.3 defaults include AES-128 and ChaCha20, so the suites cannot be confirmed.",
+  "ca_root": "Action 3: “Verify the use of RSA 3K or P-384 as the base size for roots when updating infrastructure.”"
+ },
+ "rows": [
+  {
+   "id": 1,
+   "families": [
+    {
+     "name": "AES"
+    }
+   ],
+   "parameter": {
+    "text": "256-bit key",
+    "values": [
+     "256",
+     "AES-256"
+    ]
+   },
+   "function": "symmetric",
+   "class": "cnsa2",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 197",
+   "provenance": [
+    {
+     "kind": "table_i",
+     "quote": "Use 256-bit keys for all classification levels.",
+     "ref": "Table I AES row"
+    }
+   ],
+   "context": [],
+   "note": "The identical cell is in the Table II AES row, so AES-256 is also CNSA 1.0.",
+   "ambiguity": null
+  },
+  {
+   "id": 2,
+   "families": [
+    {
+     "name": "AES"
+    }
+   ],
+   "parameter": {
+    "text": "128- or 192-bit key",
+    "values": [
+     "128",
+     "192",
+     "AES-128",
+     "AES-192"
+    ]
+   },
+   "function": "symmetric",
+   "class": "not_approved",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 197",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I and Table II AES rows (256-bit keys only)"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 3,
+   "families": [
+    {
+     "name": "ChaCha20"
+    },
+    {
+     "name": "ChaCha20-Poly1305"
+    },
+    {
+     "name": "XChaCha20"
+    },
+    {
+     "name": "XChaCha20-Poly1305"
+    },
+    {
+     "name": "Salsa20"
+    },
+    {
+     "name": "Camellia"
+    },
+    {
+     "name": "ARIA"
+    },
+    {
+     "name": "SM4"
+    },
+    {
+     "name": "SEED"
+    },
+    {
+     "name": "IDEA"
+    },
+    {
+     "name": "CAST5"
+    },
+    {
+     "name": "Twofish"
+    },
+    {
+     "name": "Serpent"
+    },
+    {
+     "name": "Rijndael-192"
+    },
+    {
+     "name": "Rijndael-256"
+    }
+   ],
+   "parameter": null,
+   "function": "symmetric",
+   "class": "not_approved",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 197",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "both tables list only AES as “Symmetric block cipher for information protection”"
+    }
+   ],
+   "context": [],
+   "note": "Rijndael with a non-128-bit block is not AES as FIPS PUB 197 defines it [E]. Row 4 wins for the ciphers it names.",
+   "ambiguity": null
+  },
+  {
+   "id": 4,
+   "families": [
+    {
+     "name": "DES"
+    },
+    {
+     "name": "3DES"
+    },
+    {
+     "name": "TDEA"
+    },
+    {
+     "name": "Triple-DES"
+    },
+    {
+     "name": "DES-EDE3"
+    },
+    {
+     "name": "RC4"
+    },
+    {
+     "name": "RC2"
+    },
+    {
+     "name": "Blowfish"
+    }
+   ],
+   "parameter": null,
+   "function": "symmetric",
+   "class": "broken",
+   "quantum": "symmetric",
+   "cwe": "CWE-327",
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "external",
+     "ref": "classical breaks and 64-bit blocks (NIST SP 800-131A; RFC 7465 for RC4) [E], unverified"
+    }
+   ],
+   "context": [],
+   "note": "Also absent from both tables; the advisory does not call them broken. The CWE agent reports them (D10).",
+   "ambiguity": null
+  },
+  {
+   "id": 5,
+   "families": [
+    {
+     "name": "SHA-384"
+    },
+    {
+     "name": "SHA-512"
+    }
+   ],
+   "parameter": null,
+   "function": "hash",
+   "class": "cnsa2",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 180-4",
+   "provenance": [
+    {
+     "kind": "table_i",
+     "quote": "Use SHA-384 or SHA-512 for all classification levels.",
+     "ref": "Table I SHA row"
+    }
+   ],
+   "context": [],
+   "note": "Table II has SHA-384 only (“Use SHA-384 for all classification levels.”); SHA-512 is CNSA 2.0 only.",
+   "ambiguity": null
+  },
+  {
+   "id": 6,
+   "families": [
+    {
+     "name": "SHA-224"
+    },
+    {
+     "name": "SHA-256"
+    },
+    {
+     "name": "SHA-512/224"
+    },
+    {
+     "name": "SHA-512/256"
+    }
+   ],
+   "parameter": null,
+   "function": "hash",
+   "class": "not_approved",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 180-4",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I and Table II SHA rows"
+    }
+   ],
+   "context": [],
+   "note": "SHA-256 inside LMS belongs to row 15. Hashes inside ML-KEM/ML-DSA are part of those algorithms [E] and are not listed on their own.",
+   "ambiguity": null
+  },
+  {
+   "id": 7,
+   "families": [
+    {
+     "name": "SHA3-384"
+    },
+    {
+     "name": "SHA3-512"
+    }
+   ],
+   "parameter": null,
+   "function": "hash",
+   "class": "cnsa2_restricted",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 202",
+   "provenance": [
+    {
+     "kind": "table_i",
+     "quote": "Secure Hash Algorithm 3 (SHA-3)",
+     "ref": "Table I SHA-3 row, algorithm"
+    },
+    {
+     "kind": "table_i",
+     "quote": "SHA3-384 or SHA3-512 allowed for internal hardware functionality only (e.g., boot-up integrity checks)",
+     "ref": "Table I SHA-3 row, parameters"
+    },
+    {
+     "kind": "table_i",
+     "quote": "Algorithms Allowed in Specific Applications",
+     "ref": "Table I section"
+    },
+    {
+     "kind": "table_i",
+     "quote": "Algorithm used for computing a condensed representation of information as part of hardware integrity",
+     "ref": "Table I SHA-3 row, function"
+    }
+   ],
+   "context": [],
+   "note": "Hash: outside the score (D12).",
+   "ambiguity": null
+  },
+  {
+   "id": 8,
+   "families": [
+    {
+     "name": "SHA3-224"
+    },
+    {
+     "name": "SHA3-256"
+    },
+    {
+     "name": "SHAKE128"
+    },
+    {
+     "name": "SHAKE256"
+    }
+   ],
+   "parameter": null,
+   "function": "hash",
+   "class": "not_approved",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 202",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I SHA-3 row"
+    }
+   ],
+   "context": [],
+   "note": "SHA-3 and SHAKE inside ML-KEM and ML-DSA (FIPS PUB 203/204) are part of those algorithms [E] and are not listed on their own.",
+   "ambiguity": null
+  },
+  {
+   "id": 9,
+   "families": [
+    {
+     "name": "MD5"
+    },
+    {
+     "name": "SHA-1"
+    },
+    {
+     "name": "MD4"
+    },
+    {
+     "name": "MD2"
+    }
+   ],
+   "parameter": null,
+   "function": "hash",
+   "class": "broken",
+   "quantum": "symmetric",
+   "cwe": "CWE-327",
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "external",
+     "ref": "practical collisions [E], unverified"
+    }
+   ],
+   "context": [],
+   "note": "Also absent from both SHA rows. A certificate signed with MD5/SHA-1 is reported through the certificate (rule C1).",
+   "ambiguity": null
+  },
+  {
+   "id": 10,
+   "families": [
+    {
+     "name": "BLAKE2"
+    },
+    {
+     "name": "BLAKE2b"
+    },
+    {
+     "name": "BLAKE2s"
+    },
+    {
+     "name": "BLAKE3"
+    },
+    {
+     "name": "RIPEMD-160"
+    },
+    {
+     "name": "SM3"
+    },
+    {
+     "name": "Whirlpool"
+    }
+   ],
+   "parameter": null,
+   "function": "hash",
+   "class": "not_approved",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": "FIPS PUB 180-4",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I SHA and SHA-3 rows"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 11,
+   "families": [
+    {
+     "name": "ML-KEM"
+    }
+   ],
+   "parameter": {
+    "text": "ML-KEM-1024",
+    "values": [
+     "1024",
+     "ML-KEM-1024"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "cnsa2",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 203",
+   "provenance": [
+    {
+     "kind": "table_i",
+     "quote": "ML-KEM-1024 for all classification levels.",
+     "ref": "Table I ML-KEM row"
+    },
+    {
+     "kind": "table_i",
+     "quote": "General Purpose Algorithms",
+     "ref": "Table I section"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 12,
+   "families": [
+    {
+     "name": "ML-KEM"
+    }
+   ],
+   "parameter": {
+    "text": "ML-KEM-512, ML-KEM-768",
+    "values": [
+     "512",
+     "768",
+     "ML-KEM-512",
+     "ML-KEM-768"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 203",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I ML-KEM row"
+    }
+   ],
+   "context": [],
+   "note": "Recommendation: target column only, never a classical interim.",
+   "ambiguity": null
+  },
+  {
+   "id": 13,
+   "families": [
+    {
+     "name": "ML-DSA"
+    }
+   ],
+   "parameter": {
+    "text": "ML-DSA-87",
+    "values": [
+     "87",
+     "ML-DSA-87"
+    ]
+   },
+   "function": "signature",
+   "class": "cnsa2",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 204",
+   "provenance": [
+    {
+     "kind": "table_i",
+     "quote": "ML-DSA-87 for all classification levels.",
+     "ref": "Table I ML-DSA row"
+    },
+    {
+     "kind": "table_i",
+     "quote": "Asymmetric algorithm for digital signatures in any use case, including signing firmware and software",
+     "ref": "Table I ML-DSA row, function"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 14,
+   "families": [
+    {
+     "name": "ML-DSA"
+    }
+   ],
+   "parameter": {
+    "text": "ML-DSA-44, ML-DSA-65",
+    "values": [
+     "44",
+     "65",
+     "ML-DSA-44",
+     "ML-DSA-65"
+    ]
+   },
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 204",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I ML-DSA row"
+    }
+   ],
+   "context": [],
+   "note": "Target column only.",
+   "ambiguity": null
+  },
+  {
+   "id": 15,
+   "families": [
+    {
+     "name": "LMS"
+    },
+    {
+     "name": "XMSS"
+    },
+    {
+     "name": "HSS"
+    },
+    {
+     "name": "XMSS^MT"
+    }
+   ],
+   "parameter": null,
+   "function": "signature",
+   "class": "cnsa2_restricted",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "NIST SP 800-208",
+   "provenance": [
+    {
+     "kind": "table_i",
+     "quote": "Leighton-Micali Signature (LMS) & Xtended Merkle Signature Scheme (XMSS)",
+     "ref": "Table I LMS/XMSS row, algorithm"
+    },
+    {
+     "kind": "table_i",
+     "quote": "All parameters approved for all classification levels.",
+     "ref": "Table I LMS/XMSS row, parameters"
+    },
+    {
+     "kind": "table_i",
+     "quote": "LMS SHA-256/192 is recommended.",
+     "ref": "Table I LMS/XMSS row, parameters"
+    },
+    {
+     "kind": "table_i",
+     "quote": "Asymmetric algorithm for digitally signing firmware and software",
+     "ref": "Table I LMS/XMSS row, function"
+    },
+    {
+     "kind": "table_i",
+     "quote": "Algorithms Allowed in Specific Applications",
+     "ref": "Table I section"
+    }
+   ],
+   "context": [],
+   "note": "Treating HSS and XMSS^MT as LMS/XMSS is a Vulture reading of SP 800-208 [E]. Counts as ready (D12).",
+   "ambiguity": null
+  },
+  {
+   "id": 16,
+   "families": [
+    {
+     "name": "SLH-DSA"
+    },
+    {
+     "name": "SPHINCS+"
+    }
+   ],
+   "parameter": null,
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 204; NIST SP 800-208",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I signature rows (ML-DSA, LMS/XMSS)"
+    }
+   ],
+   "context": [],
+   "note": "SLH-DSA is a NIST standard (FIPS 205) [E], but not in Table I.",
+   "ambiguity": null
+  },
+  {
+   "id": 17,
+   "families": [
+    {
+     "name": "Kyber"
+    }
+   ],
+   "parameter": null,
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 203",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I names “ML-KEM (previously CRYSTALS-Kyber)” with specification FIPS PUB 203; round-3 Kyber is not FIPS PUB 203 [E] (D14)"
+    }
+   ],
+   "context": [],
+   "note": "Never aliased to rows 11-12. Target: ML-KEM-1024.",
+   "ambiguity": null
+  },
+  {
+   "id": 18,
+   "families": [
+    {
+     "name": "Dilithium"
+    }
+   ],
+   "parameter": null,
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 204",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "“ML-DSA (previously CRYSTALS-Dilithium)”, FIPS PUB 204 (D14)"
+    }
+   ],
+   "context": [],
+   "note": "Dilithium5 is not ML-DSA-87. Target: ML-DSA-87.",
+   "ambiguity": null
+  },
+  {
+   "id": 19,
+   "families": [
+    {
+     "name": "FrodoKEM",
+     "function": "key_establishment"
+    },
+    {
+     "name": "Classic-McEliece",
+     "function": "key_establishment"
+    },
+    {
+     "name": "HQC",
+     "function": "key_establishment"
+    },
+    {
+     "name": "BIKE",
+     "function": "key_establishment"
+    },
+    {
+     "name": "NTRU",
+     "function": "key_establishment"
+    },
+    {
+     "name": "NTRU-Prime",
+     "function": "key_establishment"
+    },
+    {
+     "name": "sntrup761",
+     "function": "key_establishment"
+    },
+    {
+     "name": "FN-DSA",
+     "function": "signature"
+    },
+    {
+     "name": "Falcon",
+     "function": "signature"
+    }
+   ],
+   "parameter": null,
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": "FIPS PUB 203; FIPS PUB 204",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table I lists only ML-KEM, ML-DSA and LMS/XMSS"
+    }
+   ],
+   "context": [],
+   "note": "Same treatment as row 16 [V].",
+   "ambiguity": null
+  },
+  {
+   "id": 20,
+   "families": [
+    {
+     "name": "ECDH"
+    },
+    {
+     "name": "ECDHE"
+    }
+   ],
+   "parameter": {
+    "text": "P-384",
+    "values": [
+     "P-384"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "NIST SP 800-56A",
+   "provenance": [
+    {
+     "kind": "table_ii",
+     "quote": "Use Curve P-384 for all classification levels.",
+     "ref": "Table II ECDH row"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 21,
+   "families": [
+    {
+     "name": "ECDSA"
+    }
+   ],
+   "parameter": {
+    "text": "P-384",
+    "values": [
+     "P-384"
+    ]
+   },
+   "function": "signature",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "table_ii",
+     "quote": "Use Curve P-384 for all classification levels.",
+     "ref": "Table II ECDSA row"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 22,
+   "families": [
+    {
+     "name": "ECDH"
+    },
+    {
+     "name": "ECDHE"
+    }
+   ],
+   "parameter": {
+    "text": "P-521",
+    "values": [
+     "P-521"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "NIST SP 800-56A",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "elliptic curves other than P-384 or P-521 for ECDH or ECDSA",
+     "ref": "action 1"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": "Open: Table II lists only P-384. Action 1 names P-521 only by leaving it out of its “e.g.” list of “algorithms not approved in CNSA 2.0 or CNSA 1.0”. Vulture reads that as interim [V]."
+  },
+  {
+   "id": 23,
+   "families": [
+    {
+     "name": "ECDSA"
+    }
+   ],
+   "parameter": {
+    "text": "P-521",
+    "values": [
+     "P-521"
+    ]
+   },
+   "function": "signature",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "elliptic curves other than P-384 or P-521 for ECDH or ECDSA",
+     "ref": "action 1"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": "As row 22."
+  },
+  {
+   "id": 24,
+   "families": [
+    {
+     "name": "ECDH"
+    },
+    {
+     "name": "ECDHE"
+    }
+   ],
+   "parameter": {
+    "text": "any other curve (P-192, P-224, P-256, secp256k1, brainpool*, binary curves)",
+    "otherwise": true
+   },
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "NIST SP 800-56A",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "elliptic curves other than P-384 or P-521 for ECDH or ECDSA",
+     "ref": "action 1"
+    },
+    {
+     "kind": "action_text",
+     "quote": "algorithms not approved in CNSA 2.0 or CNSA 1.0",
+     "ref": "action 1, lead-in"
+    }
+   ],
+   "context": [
+    "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences."
+   ],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 25,
+   "families": [
+    {
+     "name": "ECDSA"
+    }
+   ],
+   "parameter": {
+    "text": "any other curve",
+    "otherwise": true
+   },
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "elliptic curves other than P-384 or P-521 for ECDH or ECDSA",
+     "ref": "action 1"
+    },
+    {
+     "kind": "action_text",
+     "quote": "algorithms not approved in CNSA 2.0 or CNSA 1.0",
+     "ref": "action 1, lead-in"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 26,
+   "families": [
+    {
+     "name": "X25519"
+    },
+    {
+     "name": "X448"
+    }
+   ],
+   "parameter": null,
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "NIST SP 800-56A",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "elliptic curves other than P-384 or P-521 for ECDH or ECDSA",
+     "ref": "action 1"
+    },
+    {
+     "kind": "action_text",
+     "quote": "algorithms not approved in CNSA 2.0 or CNSA 1.0",
+     "ref": "action 1, lead-in"
+    }
+   ],
+   "context": [
+    "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences."
+   ],
+   "note": "The advisory names neither; reading X25519/X448 as ECDH on another curve is a Vulture mapping [V].",
+   "ambiguity": null
+  },
+  {
+   "id": 27,
+   "families": [
+    {
+     "name": "EdDSA"
+    },
+    {
+     "name": "Ed25519"
+    },
+    {
+     "name": "Ed448"
+    }
+   ],
+   "parameter": null,
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "EdDSA",
+     "ref": "action 1"
+    },
+    {
+     "kind": "action_text",
+     "quote": "algorithms not approved in CNSA 2.0 or CNSA 1.0",
+     "ref": "action 1, lead-in"
+    }
+   ],
+   "context": [],
+   "note": "Ed25519 and Ed448 are EdDSA instances [E]; the advisory names neither.",
+   "ambiguity": null
+  },
+  {
+   "id": 28,
+   "families": [
+    {
+     "name": "DSA"
+    }
+   ],
+   "parameter": null,
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "DSA",
+     "ref": "action 1 (whole token)"
+    },
+    {
+     "kind": "action_text",
+     "quote": "algorithms not approved in CNSA 2.0 or CNSA 1.0",
+     "ref": "action 1, lead-in"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 29,
+   "families": [
+    {
+     "name": "RSA"
+    }
+   ],
+   "parameter": {
+    "text": "≥ 3072 bits",
+    "values": [],
+    "min": 3072
+   },
+   "function": "key_establishment",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS SP 800-56B",
+   "provenance": [
+    {
+     "kind": "table_ii",
+     "quote": "Minimum 3072-bit modulus for all classification levels",
+     "ref": "Table II RSA key-establishment row"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 30,
+   "families": [
+    {
+     "name": "RSA"
+    }
+   ],
+   "parameter": {
+    "text": "≥ 3072 bits",
+    "values": [],
+    "min": 3072
+   },
+   "function": "signature",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "table_ii",
+     "quote": "Minimum 3072-bit modulus for all classification levels.",
+     "ref": "Table II RSA signature row"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 31,
+   "families": [
+    {
+     "name": "RSA"
+    }
+   ],
+   "parameter": {
+    "text": "2048-3071 bits",
+    "values": [],
+    "min": 2048,
+    "max": 3071
+   },
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-326",
+   "spec": "FIPS SP 800-56B",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table II RSA key-establishment row"
+    }
+   ],
+   "context": [],
+   "note": "CWE-326. Footnote 3 is about roots only (rule C2).",
+   "ambiguity": null
+  },
+  {
+   "id": 32,
+   "families": [
+    {
+     "name": "RSA"
+    }
+   ],
+   "parameter": {
+    "text": "2048-3071 bits",
+    "values": [],
+    "min": 2048,
+    "max": 3071
+   },
+   "function": "signature",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-326",
+   "spec": "FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table II RSA signature row"
+    }
+   ],
+   "context": [],
+   "note": "CWE-326.",
+   "ambiguity": null
+  },
+  {
+   "id": 33,
+   "families": [
+    {
+     "name": "RSA"
+    }
+   ],
+   "parameter": {
+    "text": "< 2048 bits",
+    "values": [],
+    "max": 2047
+   },
+   "function": "key_establishment",
+   "class": "broken",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-326",
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "external",
+     "ref": "classical factoring margin (NIST SP 800-131A) [E], unverified"
+    }
+   ],
+   "context": [],
+   "note": "CWE-326 (§5.9.10).",
+   "ambiguity": null
+  },
+  {
+   "id": 34,
+   "families": [
+    {
+     "name": "RSA"
+    }
+   ],
+   "parameter": {
+    "text": "< 2048 bits",
+    "values": [],
+    "max": 2047
+   },
+   "function": "signature",
+   "class": "broken",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-326",
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "external",
+     "ref": "classical factoring margin (NIST SP 800-131A) [E], unverified; as row 33"
+    }
+   ],
+   "context": [],
+   "note": "CWE-326.",
+   "ambiguity": null
+  },
+  {
+   "id": 35,
+   "families": [
+    {
+     "name": "DH"
+    },
+    {
+     "name": "DHE"
+    },
+    {
+     "name": "FFDH"
+    }
+   ],
+   "parameter": {
+    "text": "RFC 3526 groups 15-18 (≥ 3072 bits)",
+    "values": [
+     "modp3072",
+     "modp4096",
+     "modp6144",
+     "modp8192"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "IETF RFC 3526",
+   "provenance": [
+    {
+     "kind": "table_ii",
+     "quote": "Minimum 3072-bit modulus for all classification levels",
+     "ref": "Table II DH row"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 36,
+   "families": [
+    {
+     "name": "DH"
+    },
+    {
+     "name": "DHE"
+    },
+    {
+     "name": "FFDH"
+    }
+   ],
+   "parameter": {
+    "text": "≥ 3072 bits outside RFC 3526 (RFC 7919 ffdhe3072-ffdhe8192, custom primes)",
+    "values": [
+     "ffdhe3072",
+     "ffdhe4096",
+     "ffdhe6144",
+     "ffdhe8192"
+    ],
+    "min": 3072
+   },
+   "function": "key_establishment",
+   "class": "cnsa1_interim",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "IETF RFC 3526",
+   "provenance": [
+    {
+     "kind": "derived",
+     "ref": "row 35's size rule",
+     "rows": [
+      35
+     ]
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": "Open: the Table II specification is IETF RFC 3526. Vulture classes other ≥ 3072-bit groups interim by size [V]."
+  },
+  {
+   "id": 37,
+   "families": [
+    {
+     "name": "DH"
+    },
+    {
+     "name": "DHE"
+    },
+    {
+     "name": "FFDH"
+    }
+   ],
+   "parameter": {
+    "text": "< 3072 bits (RFC 3526 group 14, ffdhe2048, IKE groups 1, 2, 5, 14, 22, 23, 24)",
+    "values": [
+     "modp768",
+     "modp1024",
+     "modp1536",
+     "modp2048",
+     "ffdhe2048"
+    ],
+    "max": 3071
+   },
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-326",
+   "spec": "IETF RFC 3526",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "Table II DH row minimum (3072-bit modulus)"
+    },
+    {
+     "kind": "action_text",
+     "quote": "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences.",
+     "ref": "action 2"
+    }
+   ],
+   "context": [
+    "deprecated Diffie-Hellman groups"
+   ],
+   "note": "The advisory names no DH size as deprecated; the 3072 line is Table II's minimum (by omission). Only IKE groups 22-24 are named. CWE-326.",
+   "ambiguity": null
+  },
+  {
+   "id": 38,
+   "families": [
+    {
+     "name": "BLS"
+    },
+    {
+     "name": "BLS12-381"
+    },
+    {
+     "name": "BN254"
+    },
+    {
+     "name": "IBE"
+    }
+   ],
+   "parameter": null,
+   "functions": [
+    "signature",
+    "key_establishment"
+   ],
+   "default_function": "signature",
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "pairing-based cryptography",
+     "ref": "action 1"
+    },
+    {
+     "kind": "action_text",
+     "quote": "algorithms not approved in CNSA 2.0 or CNSA 1.0",
+     "ref": "action 1, lead-in"
+    }
+   ],
+   "context": [],
+   "note": "Function `signature` when the use is not visible [V], so every pairing item can raise a finding.",
+   "ambiguity": null
+  },
+  {
+   "id": 39,
+   "families": [
+    {
+     "name": "SM2",
+     "function": "signature"
+    },
+    {
+     "name": "GOST-R-34.10",
+     "function": "signature"
+    },
+    {
+     "name": "ElGamal",
+     "function": "key_establishment"
+    }
+   ],
+   "parameter": null,
+   "class": "not_approved",
+   "quantum": "shor_vulnerable",
+   "cwe": null,
+   "spec": "NIST SP 800-56A; FIPS PUB 186-4",
+   "provenance": [
+    {
+     "kind": "absent",
+     "ref": "no table row lists them"
+    }
+   ],
+   "context": [],
+   "note": "Vulture mapping.",
+   "ambiguity": null
+  },
+  {
+   "id": 40,
+   "families": [
+    {
+     "name": "hybrid group in TLS 1.3 (approved parts)"
+    }
+   ],
+   "parameter": {
+    "text": "ML-KEM-1024 plus a classical part classed cnsa1_interim or better",
+    "values": [
+     "SecP384r1MLKEM1024"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "hybrid_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications.",
+     "ref": "action 2"
+    },
+    {
+     "kind": "action_text",
+     "quote": "RFC 10024: Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3",
+     "ref": "ref [5]"
+    }
+   ],
+   "context": [],
+   "note": "",
+   "ambiguity": "TLS 1.3 only (ref [5]'s title). The advisory names no components and no group names; “every part approved” and names like SecP384r1MLKEM1024 are [V]/[E]. A P-521 classical part inherits row 22's reading."
+  },
+  {
+   "id": 41,
+   "families": [
+    {
+     "name": "hybrid group in TLS 1.3 (any part below approval)"
+    }
+   ],
+   "parameter": {
+    "text": "X25519MLKEM768, SecP256r1MLKEM768, X25519Kyber768Draft00, ML-KEM-768 + P-384",
+    "values": [
+     "X25519MLKEM768",
+     "SecP256r1MLKEM768",
+     "X25519Kyber768Draft00"
+    ]
+   },
+   "function": "key_establishment",
+   "class": "not_approved",
+   "quantum": "pq",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications.",
+     "ref": "action 2"
+    },
+    {
+     "kind": "derived",
+     "ref": "rows 12, 17, 24, 26, 37 (a part below approval)",
+     "rows": [
+      12,
+      17,
+      24,
+      26,
+      37
+     ]
+    }
+   ],
+   "context": [
+    "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences."
+   ],
+   "note": "",
+   "ambiguity": null
+  },
+  {
+   "id": 42,
+   "families": [
+    {
+     "name": "hybrid"
+    }
+   ],
+   "parameter": null,
+   "function": "key_establishment",
+   "class": "computed",
+   "quantum": "computed",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "derived",
+     "ref": "worst part (rule V1); ref [5] covers TLS 1.3 only",
+     "rows": [
+      11,
+      12,
+      17,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      35,
+      36,
+      37
+     ]
+    }
+   ],
+   "context": [],
+   "note": "Hybrid outside TLS 1.3 (SSH, IKEv2). Never hybrid_approved outside TLS 1.3 [V].",
+   "ambiguity": null
+  },
+  {
+   "id": 43,
+   "families": [
+    {
+     "name": "TLS"
+    }
+   ],
+   "parameter": {
+    "text": "TLS 1.3",
+    "values": [
+     "1.3",
+     "TLSv1.3"
+    ]
+   },
+   "function": "protocol",
+   "class": "computed",
+   "quantum": "computed",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "Move TLS services to TLS 1.3 with approved crypto profiles",
+     "ref": "action 2, heading"
+    },
+    {
+     "kind": "action_text",
+     "quote": "Upgrade and configure them, where possible, to use TLS 1.3",
+     "ref": "action 2"
+    },
+    {
+     "kind": "action_text",
+     "quote": "Internet-Draft Commercial National Security Algorithm (CNSA) Suite 2.0 Profile for TLS 1.3",
+     "ref": "ref [4]"
+    },
+    {
+     "kind": "derived",
+     "ref": "every enabled group and suite part (rule T1)",
+     "rows": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      17,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      35,
+      36,
+      37,
+      40,
+      41
+     ]
+    }
+   ],
+   "context": [
+    "Note that TLS 1.3 selects algorithms differently than TLS 1.2. In particular, the key establishment mechanism must be separately configured.",
+    "After upgrading, configure the product to exclusively use the approved cryptography profile. Do not leave non-PQC defaults in place."
+   ],
+   "note": "No visible group list -> unknown, low finding citing footnote 2 and action 5 [V].",
+   "ambiguity": null
+  },
+  {
+   "id": 44,
+   "families": [
+    {
+     "name": "TLS"
+    }
+   ],
+   "parameter": {
+    "text": "TLS 1.2",
+    "values": [
+     "1.2",
+     "TLSv1.2"
+    ]
+   },
+   "function": "protocol",
+   "class": "computed",
+   "quantum": "computed",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "action_text",
+     "quote": "Where TLS 1.3 is not possible, ensure use of TLS 1.2 and follow CNSA suite 1.0 guidelines.",
+     "ref": "action 2"
+    },
+    {
+     "kind": "derived",
+     "ref": "every enabled suite part and group (rule T2), capped at cnsa1_interim",
+     "rows": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      9,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37
+     ]
+    }
+   ],
+   "context": [],
+   "note": "cnsa1_interim only when every part is a Table II part.",
+   "ambiguity": null
+  },
+  {
+   "id": 45,
+   "families": [
+    {
+     "name": "TLS"
+    }
+   ],
+   "parameter": {
+    "text": "TLS 1.0, TLS 1.1",
+    "values": [
+     "1.0",
+     "1.1",
+     "1",
+     "TLSv1",
+     "TLSv1.0",
+     "TLSv1.1"
+    ]
+   },
+   "function": "protocol",
+   "class": "broken",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-327",
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "external",
+     "ref": "RFC 8996 [E], unverified"
+    }
+   ],
+   "context": [
+    "Record servers that cannot update to TLS 1.3 or TLS 1.2 and include them in the mitigation plan."
+   ],
+   "note": "The advisory names neither version. CWE-327.",
+   "ambiguity": null
+  },
+  {
+   "id": 46,
+   "families": [
+    {
+     "name": "TLS"
+    }
+   ],
+   "parameter": {
+    "text": "SSL 2.0, SSL 3.0",
+    "values": [
+     "SSL2.0",
+     "SSL3.0",
+     "SSL2",
+     "SSL3",
+     "SSLv2",
+     "SSLv3"
+    ]
+   },
+   "function": "protocol",
+   "class": "broken",
+   "quantum": "shor_vulnerable",
+   "cwe": "CWE-327",
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "external",
+     "ref": "RFC 6176 (SSL 2.0), RFC 7568 (SSL 3.0) [E], unverified"
+    }
+   ],
+   "context": [],
+   "note": "CWE-327.",
+   "ambiguity": null
+  },
+  {
+   "id": 47,
+   "families": [
+    {
+     "name": "HKDF",
+     "function": "kdf"
+    },
+    {
+     "name": "PBKDF2",
+     "function": "kdf"
+    },
+    {
+     "name": "scrypt",
+     "function": "kdf"
+    },
+    {
+     "name": "Argon2",
+     "function": "kdf"
+    },
+    {
+     "name": "Argon2id",
+     "function": "kdf"
+    },
+    {
+     "name": "bcrypt",
+     "function": "kdf"
+    },
+    {
+     "name": "KDF",
+     "function": "kdf"
+    },
+    {
+     "name": "HMAC",
+     "function": "mac"
+    },
+    {
+     "name": "CMAC",
+     "function": "mac"
+    },
+    {
+     "name": "GMAC",
+     "function": "mac"
+    },
+    {
+     "name": "KMAC",
+     "function": "mac"
+    },
+    {
+     "name": "Poly1305",
+     "function": "mac"
+    },
+    {
+     "name": "DRBG",
+     "function": "drbg"
+    },
+    {
+     "name": "Hash_DRBG",
+     "function": "drbg"
+    },
+    {
+     "name": "HMAC_DRBG",
+     "function": "drbg"
+    },
+    {
+     "name": "CTR_DRBG",
+     "function": "drbg"
+    }
+   ],
+   "parameter": null,
+   "class": "not_covered",
+   "quantum": "symmetric",
+   "cwe": null,
+   "spec": null,
+   "provenance": [
+    {
+     "kind": "out_of_scope",
+     "ref": "the tables have rows for a block cipher, key establishment, signatures and hashing only"
+    }
+   ],
+   "context": [],
+   "note": "The underlying primitive gets its own row only when the code names it (HMAC-SHA256 -> row 6; Hash_DRBG / HMAC_DRBG -> their hash; CTR_DRBG -> its AES size). bcrypt, scrypt and Argon2 internals are not split out.",
+   "ambiguity": null
+  }
+ ],
+ "aliases": {
+  "secp384r1": {
+   "family": "ec",
+   "parameter": "P-384",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "P-384": {
+   "family": "ec",
+   "parameter": "P-384",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "nistp384": {
+   "family": "ec",
+   "parameter": "P-384",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "1.3.132.0.34": {
+   "family": "ec",
+   "parameter": "P-384",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "prime256v1": {
+   "family": "ec",
+   "parameter": "P-256",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "secp256r1": {
+   "family": "ec",
+   "parameter": "P-256",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "P-256": {
+   "family": "ec",
+   "parameter": "P-256",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "nistp256": {
+   "family": "ec",
+   "parameter": "P-256",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "1.2.840.10045.3.1.7": {
+   "family": "ec",
+   "parameter": "P-256",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "secp521r1": {
+   "family": "ec",
+   "parameter": "P-521",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "P-521": {
+   "family": "ec",
+   "parameter": "P-521",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "nistp521": {
+   "family": "ec",
+   "parameter": "P-521",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "1.3.132.0.35": {
+   "family": "ec",
+   "parameter": "P-521",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "secp224r1": {
+   "family": "ec",
+   "parameter": "P-224",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "P-224": {
+   "family": "ec",
+   "parameter": "P-224",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "prime192v1": {
+   "family": "ec",
+   "parameter": "P-192",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "P-192": {
+   "family": "ec",
+   "parameter": "P-192",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "secp256k1": {
+   "family": "ec",
+   "parameter": "secp256k1",
+   "source": "SEC 2 / RFC 5480 curve names and OIDs [E]"
+  },
+  "2.16.840.1.101.3.4.3.17": {
+   "family": "ml-dsa",
+   "parameter": "44",
+   "source": "NIST CSOR algorithm OIDs [E: unverified here]"
+  },
+  "2.16.840.1.101.3.4.3.18": {
+   "family": "ml-dsa",
+   "parameter": "65",
+   "source": "NIST CSOR algorithm OIDs [E: unverified here]"
+  },
+  "2.16.840.1.101.3.4.3.19": {
+   "family": "ml-dsa",
+   "parameter": "87",
+   "source": "NIST CSOR algorithm OIDs [E: unverified here]"
+  },
+  "2.16.840.1.101.3.4.4.1": {
+   "family": "ml-kem",
+   "parameter": "512",
+   "source": "NIST CSOR algorithm OIDs [E: unverified here]"
+  },
+  "2.16.840.1.101.3.4.4.2": {
+   "family": "ml-kem",
+   "parameter": "768",
+   "source": "NIST CSOR algorithm OIDs [E: unverified here]"
+  },
+  "2.16.840.1.101.3.4.4.3": {
+   "family": "ml-kem",
+   "parameter": "1024",
+   "source": "NIST CSOR algorithm OIDs [E: unverified here]"
+  },
+  "x25519": {
+   "family": "x25519",
+   "parameter": null,
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "x448": {
+   "family": "x448",
+   "parameter": null,
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "MLKEM512": {
+   "family": "ml-kem",
+   "parameter": "512",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "MLKEM768": {
+   "family": "ml-kem",
+   "parameter": "768",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "MLKEM1024": {
+   "family": "ml-kem",
+   "parameter": "1024",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "X25519MLKEM768": {
+   "family": "hybrid",
+   "parameter": "X25519MLKEM768",
+   "source": "IANA TLS Supported Groups registry [E]",
+   "parts": [
+    {
+     "family": "x25519",
+     "parameter": null
+    },
+    {
+     "family": "ml-kem",
+     "parameter": "768"
+    }
+   ]
+  },
+  "SecP256r1MLKEM768": {
+   "family": "hybrid",
+   "parameter": "SecP256r1MLKEM768",
+   "source": "IANA TLS Supported Groups registry [E]",
+   "parts": [
+    {
+     "family": "ecdh",
+     "parameter": "P-256"
+    },
+    {
+     "family": "ml-kem",
+     "parameter": "768"
+    }
+   ]
+  },
+  "SecP384r1MLKEM1024": {
+   "family": "hybrid",
+   "parameter": "SecP384r1MLKEM1024",
+   "source": "IANA TLS Supported Groups registry [E]",
+   "parts": [
+    {
+     "family": "ecdh",
+     "parameter": "P-384"
+    },
+    {
+     "family": "ml-kem",
+     "parameter": "1024"
+    }
+   ]
+  },
+  "X25519Kyber768Draft00": {
+   "family": "hybrid",
+   "parameter": "X25519Kyber768Draft00",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]",
+   "parts": [
+    {
+     "family": "x25519",
+     "parameter": null
+    },
+    {
+     "family": "kyber",
+     "parameter": "768"
+    }
+   ]
+  },
+  "ffdhe2048": {
+   "family": "dh",
+   "parameter": "ffdhe2048",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "ffdhe3072": {
+   "family": "dh",
+   "parameter": "ffdhe3072",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "ffdhe4096": {
+   "family": "dh",
+   "parameter": "ffdhe4096",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "ffdhe6144": {
+   "family": "dh",
+   "parameter": "ffdhe6144",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "ffdhe8192": {
+   "family": "dh",
+   "parameter": "ffdhe8192",
+   "source": "IANA TLS Supported Groups registry [E]"
+  },
+  "ecdh-sha2-nistp256": {
+   "family": "ecdh",
+   "parameter": "P-256",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ecdh-sha2-nistp384": {
+   "family": "ecdh",
+   "parameter": "P-384",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ecdh-sha2-nistp521": {
+   "family": "ecdh",
+   "parameter": "P-521",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "curve25519-sha256": {
+   "family": "x25519",
+   "parameter": null,
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "curve448-sha512": {
+   "family": "x448",
+   "parameter": null,
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "diffie-hellman-group1-sha1": {
+   "family": "dh",
+   "parameter": "modp1024",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "diffie-hellman-group14-sha256": {
+   "family": "dh",
+   "parameter": "modp2048",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "diffie-hellman-group16-sha512": {
+   "family": "dh",
+   "parameter": "modp4096",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "diffie-hellman-group18-sha512": {
+   "family": "dh",
+   "parameter": "modp8192",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "mlkem768x25519-sha256": {
+   "family": "hybrid",
+   "parameter": "mlkem768x25519-sha256",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]",
+   "parts": [
+    {
+     "family": "ml-kem",
+     "parameter": "768"
+    },
+    {
+     "family": "x25519",
+     "parameter": null
+    }
+   ]
+  },
+  "sntrup761x25519-sha512": {
+   "family": "hybrid",
+   "parameter": "sntrup761x25519-sha512",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]",
+   "parts": [
+    {
+     "family": "sntrup761",
+     "parameter": null
+    },
+    {
+     "family": "x25519",
+     "parameter": null
+    }
+   ]
+  },
+  "ssh-ed25519": {
+   "family": "eddsa",
+   "parameter": "Ed25519",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ssh-ed448": {
+   "family": "eddsa",
+   "parameter": "Ed448",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ssh-dss": {
+   "family": "dsa",
+   "parameter": null,
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ssh-rsa": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ecdsa-sha2-nistp256": {
+   "family": "ecdsa",
+   "parameter": "P-256",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ecdsa-sha2-nistp384": {
+   "family": "ecdsa",
+   "parameter": "P-384",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ecdsa-sha2-nistp521": {
+   "family": "ecdsa",
+   "parameter": "P-521",
+   "source": "RFC 9142 / RFC 8709 / RFC 5656 SSH algorithm names [E]"
+  },
+  "ike-group-1": {
+   "family": "dh",
+   "parameter": "modp768",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-2": {
+   "family": "dh",
+   "parameter": "modp1024",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-5": {
+   "family": "dh",
+   "parameter": "modp1536",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-14": {
+   "family": "dh",
+   "parameter": "modp2048",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-15": {
+   "family": "dh",
+   "parameter": "modp3072",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-16": {
+   "family": "dh",
+   "parameter": "modp4096",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-17": {
+   "family": "dh",
+   "parameter": "modp6144",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-18": {
+   "family": "dh",
+   "parameter": "modp8192",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-19": {
+   "family": "ecdh",
+   "parameter": "P-256",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-20": {
+   "family": "ecdh",
+   "parameter": "P-384",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-21": {
+   "family": "ecdh",
+   "parameter": "P-521",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-22": {
+   "family": "dh",
+   "parameter": "1024",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-23": {
+   "family": "dh",
+   "parameter": "2048",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-24": {
+   "family": "dh",
+   "parameter": "2048",
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-31": {
+   "family": "x25519",
+   "parameter": null,
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "ike-group-32": {
+   "family": "x448",
+   "parameter": null,
+   "source": "IANA IKEv2 Diffie-Hellman group registry (RFC 3526, RFC 5114, RFC 5903) [E]"
+  },
+  "Kyber512": {
+   "family": "kyber",
+   "parameter": "512",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]"
+  },
+  "Kyber768": {
+   "family": "kyber",
+   "parameter": "768",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]"
+  },
+  "Kyber1024": {
+   "family": "kyber",
+   "parameter": "1024",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]"
+  },
+  "Dilithium2": {
+   "family": "dilithium",
+   "parameter": "2",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]"
+  },
+  "Dilithium3": {
+   "family": "dilithium",
+   "parameter": "3",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]"
+  },
+  "Dilithium5": {
+   "family": "dilithium",
+   "parameter": "5",
+   "source": "NIST PQC round-3 names, pre-standard (D14) [E]"
+  },
+  "md5WithRSAEncryption": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt long names; RFC 8017 (PKCS #1: md5/sha1WithRSAEncryption) and RFC 4055 (sha224..sha512WithRSAEncryption) [E]"
+  },
+  "sha1WithRSAEncryption": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt long names; RFC 8017 (PKCS #1: md5/sha1WithRSAEncryption) and RFC 4055 (sha224..sha512WithRSAEncryption) [E]"
+  },
+  "sha224WithRSAEncryption": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt long names; RFC 8017 (PKCS #1: md5/sha1WithRSAEncryption) and RFC 4055 (sha224..sha512WithRSAEncryption) [E]"
+  },
+  "sha256WithRSAEncryption": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt long names; RFC 8017 (PKCS #1: md5/sha1WithRSAEncryption) and RFC 4055 (sha224..sha512WithRSAEncryption) [E]"
+  },
+  "sha384WithRSAEncryption": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt long names; RFC 8017 (PKCS #1: md5/sha1WithRSAEncryption) and RFC 4055 (sha224..sha512WithRSAEncryption) [E]"
+  },
+  "sha512WithRSAEncryption": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt long names; RFC 8017 (PKCS #1: md5/sha1WithRSAEncryption) and RFC 4055 (sha224..sha512WithRSAEncryption) [E]"
+  },
+  "RSA-MD5": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt short names (RSA-SHA256 is sha256WithRSAEncryption), as Node createSign and PHP openssl_sign take them [E]"
+  },
+  "RSA-SHA1": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt short names (RSA-SHA256 is sha256WithRSAEncryption), as Node createSign and PHP openssl_sign take them [E]"
+  },
+  "RSA-SHA224": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt short names (RSA-SHA256 is sha256WithRSAEncryption), as Node createSign and PHP openssl_sign take them [E]"
+  },
+  "RSA-SHA256": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt short names (RSA-SHA256 is sha256WithRSAEncryption), as Node createSign and PHP openssl_sign take them [E]"
+  },
+  "RSA-SHA384": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt short names (RSA-SHA256 is sha256WithRSAEncryption), as Node createSign and PHP openssl_sign take them [E]"
+  },
+  "RSA-SHA512": {
+   "family": "rsa",
+   "parameter": null,
+   "source": "OpenSSL objects.txt short names (RSA-SHA256 is sha256WithRSAEncryption), as Node createSign and PHP openssl_sign take them [E]"
+  },
+  "ecdsa-with-SHA1": {
+   "family": "ecdsa",
+   "parameter": null,
+   "source": "RFC 5758 (ecdsa-with-SHA224..SHA512) and RFC 3279 (ecdsa-with-SHA1); OpenSSL objects.txt [E]"
+  },
+  "ecdsa-with-SHA224": {
+   "family": "ecdsa",
+   "parameter": null,
+   "source": "RFC 5758 (ecdsa-with-SHA224..SHA512) and RFC 3279 (ecdsa-with-SHA1); OpenSSL objects.txt [E]"
+  },
+  "ecdsa-with-SHA256": {
+   "family": "ecdsa",
+   "parameter": null,
+   "source": "RFC 5758 (ecdsa-with-SHA224..SHA512) and RFC 3279 (ecdsa-with-SHA1); OpenSSL objects.txt [E]"
+  },
+  "ecdsa-with-SHA384": {
+   "family": "ecdsa",
+   "parameter": null,
+   "source": "RFC 5758 (ecdsa-with-SHA224..SHA512) and RFC 3279 (ecdsa-with-SHA1); OpenSSL objects.txt [E]"
+  },
+  "ecdsa-with-SHA512": {
+   "family": "ecdsa",
+   "parameter": null,
+   "source": "RFC 5758 (ecdsa-with-SHA224..SHA512) and RFC 3279 (ecdsa-with-SHA1); OpenSSL objects.txt [E]"
+  }
+ },
+ "extraction_glue": [
+  {
+   "from": "TLS 1.32.",
+   "to": "TLS 1.3."
+  },
+  {
+   "from": "RSA 3K3",
+   "to": "RSA 3K"
+  },
+  {
+   "from": "(PQC)1,",
+   "to": "(PQC),"
+  },
+  {
+   "from": "1.0approved",
+   "to": "1.0-approved"
+  }
+ ],
+ "replacements": {
+  "columns": {
+   "target": "CNSA 2.0 target (Table I; actions 2–4 for TLS, hybrids, roots, certificates)",
+   "interim": "Interim, CNSA 1.0 (Table II; actions 2 and 6)"
+  },
+  "key_establishment": {
+   "target": "ML-KEM-1024 (FIPS PUB 203)",
+   "interim": "ECDH P-384 (NIST SP 800-56A); RSA ≥ 3072 (FIPS SP 800-56B); DH ≥ 3072 with IETF RFC 3526 groups"
+  },
+  "signature": {
+   "target": "ML-DSA-87 (FIPS PUB 204), for “digital signatures in any use case, including signing firmware and software”; for firmware and software signing LMS or XMSS are also allowed (“LMS SHA-256/192 is recommended.”)",
+   "interim": "ECDSA P-384; RSA ≥ 3072 (FIPS PUB 186-4)"
+  },
+  "certificate": {
+   "target": "Reissue with an ML-DSA-87 key and signature as new hardware allows (action 4, Table I)",
+   "interim": "ECDSA P-384 or RSA ≥ 3072 key, signed with SHA-384 (Table II)"
+  },
+  "protocol": {
+   "target": "“Move TLS services to TLS 1.3 with approved crypto profiles” (profile: ref [4]). Set the key-establishment group explicitly (footnote 2) to ML-KEM-1024, or, if a hybrid is needed, an RFC 10024 hybrid with ML-KEM-1024 and an approved classical part; AES-256 and SHA-384 suites only; remove weaker elliptic-curve and deprecated DH options (action 2).",
+   "interim": "TLS 1.3 with the strongest approved classical options (Table II: P-384, AES-256, SHA-384). “Where TLS 1.3 is not possible, ensure use of TLS 1.2 and follow CNSA suite 1.0 guidelines.” Below TLS 1.2: “Record servers that cannot update to TLS 1.3 or TLS 1.2 and include them in the mitigation plan.”"
+  },
+  "symmetric": {
+   "target": "AES-256",
+   "interim": "AES-256"
+  },
+  "hash": {
+   "target": "SHA-384 or SHA-512; SHA3-384 or SHA3-512 only for internal hardware functionality (e.g., boot-up integrity checks)",
+   "interim": "SHA-384"
+  },
+  "ca_root": {
+   "target": "“Stand up PQC Certificate Authorities and roots of trust”: an ML-DSA-87 root (Table I)",
+   "interim": "RSA 3072 or P-384 as the base size for roots (action 3); “2K may be required for legacy support in certain instances.” (footnote 3)"
+  }
+ },
+ "quantum_levels": {
+  "kind": "external",
+  "ref": "NIST PQC security categories (FIPS PUB 203, 204, 205) and the AES strength categories [E], unverified; Shor-vulnerable algorithms are level 0",
+  "shor_vulnerable": 0,
+  "levels": {
+   "ml-kem:512": 1,
+   "ml-kem:768": 3,
+   "ml-kem:1024": 5,
+   "ml-dsa:44": 2,
+   "ml-dsa:65": 3,
+   "ml-dsa:87": 5,
+   "kyber:512": 1,
+   "kyber:768": 3,
+   "kyber:1024": 5,
+   "dilithium:2": 2,
+   "dilithium:3": 3,
+   "dilithium:5": 5,
+   "aes:128": 1,
+   "aes:192": 3,
+   "aes:256": 5
+  }
+ }
+}

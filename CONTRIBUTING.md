@@ -65,7 +65,7 @@ Every change must follow this sequence:
 ## Code Quality Requirements
 
 - **Tests required**: 100% test coverage. Every line of code must be covered.
-- **Cyclomatic complexity**: No function may exceed a cyclomatic complexity of 10.
+- **Cyclomatic complexity**: Every product function must be below 5 (tests excluded). `make complexity` enforces it; functions already above when the rule began are listed in `scripts/complexity_baseline.txt` and may only improve. Never add to that list.
 - **DRY**: No duplicated logic. Extract shared code into appropriate modules.
 - **Linting**: All code must pass linting (`golangci-lint` for Go, `ruff` for Python, `eslint` for TypeScript).
 

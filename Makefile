@@ -1,11 +1,12 @@
 .PHONY: build build-backend build-agents build-agents-dev build-frontend \
        test test-backend test-race test-agents test-frontend test-mcp \
-       e2e coverage complexity lint \
+       e2e coverage complexity complexity-update lint \
        docker-up docker-down \
        gen-env config-check \
        verify verify-proofs verify-simulate verify-all \
        release-local install-local smoke-install smoke-negative freeze-deps check-lockfile \
-       cwe-corpus cwe-corpus-full build-tools
+       cwe-corpus cwe-corpus-full build-tools \
+       test-cli coverage-0110 coverage-0110-python coverage-0110-go e2e-ui-0110 install-matrix-0110
 
 # Build targets (parallel)
 build:
@@ -40,10 +41,15 @@ build-frontend:
 
 # Test targets (parallel)
 test:
-	$(MAKE) -j3 test-backend test-agents test-frontend test-mcp
+	$(MAKE) -j3 test-backend test-cli test-agents test-frontend test-mcp
 
 test-backend:
 	cd backend && go test ./...
+
+# The CI client module (cli/: `vulture scan`, `prove`, `check`). Feature 0110
+# D21: no Make target ran its tests before.
+test-cli:
+	cd cli && go test ./...
 
 # MCP server tests in mcp/.venv, built from mcp/requirements-dev-frozen.txt:
 # vulture-mcp needs the mcp SDK 1.x, and the agents' set pins 2.x.
@@ -75,6 +81,7 @@ test-agents: build-agents-dev
 	cd agents/discover && $(AGENTS_DEV_PY) -m pytest tests/unit/ -v
 	cd agents/do178c && $(AGENTS_DEV_PY) -m pytest tests/unit/ -v
 	cd agents/asvs && $(AGENTS_DEV_PY) -m pytest tests/unit/ -v
+	cd agents/cbom && $(AGENTS_DEV_PY) -m pytest tests/unit/ -v
 
 test-frontend:
 	cd frontend && npm test
@@ -93,6 +100,7 @@ e2e: build-agents-dev
 	cd agents/discover && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
 	cd agents/do178c && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
 	cd agents/asvs && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
+	cd agents/cbom && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
 	cd frontend && npx playwright test
 
 # Coverage verification (100% required)
@@ -102,10 +110,91 @@ coverage: build-agents-dev
 	cd agents && $(AGENTS_DEV_PY) -m pytest tests/ --cov=. --cov-report=term --cov-fail-under=100
 	cd frontend && npm test -- --coverage --coverageThreshold='{"global":{"lines":100,"branches":100,"functions":100,"statements":100}}'
 
-# Complexity verification (< 10)
-complexity:
-	@cd backend && RESULT=$$(gocyclo -over 9 .); if [ -n "$$RESULT" ]; then echo "$$RESULT"; echo "FAIL: functions exceed cyclomatic complexity 10"; exit 1; fi; echo "Go complexity OK"
-	cd agents && radon cc . -a -nc && echo "Python complexity OK"
+# ─── Feature 0110 (CBOM agent): coverage of the code 0110 adds ──────────
+# Python: line + branch coverage of the new modules, measured over the cbom
+# suites, the shared 0110 suites and the CWE 0098 offline-runner tests (run
+# unedited), appended into one data file and reported once at 100%.
+COV_0110_DIR := $(CURDIR)/dist/coverage-0110
+COV_0110_PY_FILE := $(COV_0110_DIR)/python.coverage
+COV_0110_PY_PKGS := --cov=cbom_agent --cov=shared.offline --cov=shared.sbom \
+	--cov=shared.crypto --cov=shared.tools.codeowners --cov=shared.text_safety \
+	--cov=shared.transport
+COV_0110_PYTEST := COVERAGE_FILE=$(COV_0110_PY_FILE) $(AGENTS_DEV_PY) -m pytest -q \
+	$(COV_0110_PY_PKGS) --cov-branch --cov-append --cov-report=
+# Reported: every new module, plus shared/transport/__init__.py (the lazy
+# transport, 0110 S0). The rest of shared.transport and audit_runner are
+# existing files 0110 only changes, so they are not held to 100% as a whole.
+COV_0110_PY_INCLUDE := */cbom_agent/*,*/shared/offline/*,*/shared/sbom/*,*/shared/crypto/*,*/shared/tools/codeowners.py,*/shared/text_safety.py,*/shared/transport/__init__.py
+
+# Go: statements of the new packages and new files. `vulture check` and the CLI
+# usage run main() in a child test process, so the two packages that spawn one
+# run as -cover test binaries with GOCOVERDIR set: each child writes its own
+# counters there, and `go tool covdata` merges them with the parent's. (`go
+# test` points a child's GOCOVERDIR at its own temp dir, so it cannot be used.)
+COV_0110_GO_DATA := $(COV_0110_DIR)/go-data
+COV_0110_GO_PROFILE := $(COV_0110_DIR)/go.out
+COV_0110_BACKEND_PKGS := ./cmd/vulture/,./pkg/agentregistry/,./pkg/cbomcsv/,./pkg/findingid/,./pkg/fileutil/,./pkg/pyruntime/,./pkg/report/...,./pkg/textutil/
+COV_0110_CLI_PKGS := github.com/vulture/cli,github.com/vulture/backend/pkg/cbomcsv,github.com/vulture/backend/pkg/findingid,github.com/vulture/backend/pkg/pyruntime,github.com/vulture/backend/pkg/report/...
+COV_0110_GO_FILES := /pkg/(cbomcsv|findingid|pyruntime|report)/|/cmd/vulture/check[a-z_]*\.go|/pkg/fileutil/atomic\.go|/cli/(check|output|scan_output)\.go
+
+coverage-0110: coverage-0110-python coverage-0110-go
+
+coverage-0110-python: build-agents-dev
+	mkdir -p $(COV_0110_DIR) && rm -f $(COV_0110_PY_FILE)
+	cd agents/cbom && $(COV_0110_PYTEST) tests/
+	cd agents/shared && $(COV_0110_PYTEST) tests/unit/offline tests/unit/test_0110_*.py
+	cd agents/cwe && $(COV_0110_PYTEST) tests/unit/test_0098_*.py
+	COVERAGE_FILE=$(COV_0110_PY_FILE) $(AGENTS_DEV_PY) -m coverage report \
+		--include='$(COV_0110_PY_INCLUDE)' --show-missing --skip-covered --fail-under=100
+
+coverage-0110-go:
+	mkdir -p $(COV_0110_GO_DATA) && rm -f $(COV_0110_GO_DATA)/covmeta.* $(COV_0110_GO_DATA)/covcounters.*
+	cd backend && go test -count=1 -cover -covermode=atomic -coverpkg=$(COV_0110_BACKEND_PKGS) \
+		./pkg/agentregistry/ ./pkg/cbomcsv/ ./pkg/findingid/ ./pkg/fileutil/ ./pkg/pyruntime/ \
+		./pkg/report/... ./pkg/textutil/ -args -test.gocoverdir=$(COV_0110_GO_DATA)
+	cd backend && go test -c -cover -covermode=atomic -coverpkg=$(COV_0110_BACKEND_PKGS) \
+		-o $(COV_0110_DIR)/vulture.test ./cmd/vulture/
+	cd backend/cmd/vulture && GOCOVERDIR=$(COV_0110_GO_DATA) $(COV_0110_DIR)/vulture.test \
+		-test.gocoverdir=$(COV_0110_GO_DATA)
+	cd cli && go test -c -cover -covermode=atomic -coverpkg=$(COV_0110_CLI_PKGS) \
+		-o $(COV_0110_DIR)/cli.test .
+	cd cli && GOCOVERDIR=$(COV_0110_GO_DATA) $(COV_0110_DIR)/cli.test -test.gocoverdir=$(COV_0110_GO_DATA)
+	go tool covdata textfmt -i=$(COV_0110_GO_DATA) -pkg=github.com/vulture/backend/... -o $(COV_0110_GO_PROFILE).backend
+	go tool covdata textfmt -i=$(COV_0110_GO_DATA) -pkg=github.com/vulture/cli -o $(COV_0110_GO_PROFILE).cli
+	@ROWS=$$( (cd backend && go tool cover -func=$(COV_0110_GO_PROFILE).backend; \
+		cd ../cli && go tool cover -func=$(COV_0110_GO_PROFILE).cli) | grep -E '$(COV_0110_GO_FILES)'); \
+		if [ -z "$$ROWS" ]; then echo "FAIL: no 0110 Go function in the coverage profile"; exit 1; fi; \
+		MISSING=$$(printf '%s\n' "$$ROWS" | awk '$$NF != "100.0%"'); \
+		if [ -n "$$MISSING" ]; then echo "$$MISSING"; echo "FAIL: 0110 Go statements not fully covered"; exit 1; fi; \
+		echo "0110 Go coverage OK (100% of statements in the new packages and files)"
+
+# UI (0110 §9): the CBOM browser specs. Every API call is mocked, so only the
+# dev server is needed; Playwright starts it locally (in CI the job starts it).
+# Runs chromium, firefox and webkit, plus Google Chrome when it is installed.
+e2e-ui-0110:
+	cd frontend && npx playwright test e2e/cbom-agent.spec.ts
+
+# Install matrix (0110 §7): build a release tarball that bundles CPython 3.12,
+# then install it and run `vulture check --types cbom` in bare distro images
+# with no network (scripts/tests/docker/cbom-check-matrix.sh). One PASS/FAIL
+# line per image; any failure fails the target.
+MATRIX_0110_VERSION := v0.0.0-0110matrix
+install-matrix-0110:
+	VULTURE_BUNDLE_PBS=1 scripts/build-release.sh $(MATRIX_0110_VERSION)
+	bash -c 'tb=$$(ls dist/vulture-$(MATRIX_0110_VERSION)-linux-*.tar.gz | head -1); \
+	         scripts/tests/docker/cbom-check-matrix.sh "$$tb"'
+
+# Complexity ratchet: product functions (Go in backend/ and cli/, Python in
+# agents/; tests left out) must be below 5. The functions already at 5+ when
+# the rule began are listed in scripts/complexity_baseline.txt; the gate fails
+# on any other, on a listed one that grew, and on a listed one now fixed (run
+# complexity-update to drop it). Needs gocyclo v0.6.0 on PATH (or ~/go/bin)
+# and the agents' dev venv for radon.
+complexity: build-agents-dev
+	agents/.venv-dev/bin/python scripts/complexity_gate.py
+
+complexity-update: build-agents-dev
+	agents/.venv-dev/bin/python scripts/complexity_gate.py --update
 
 # Lint
 lint: build-tools

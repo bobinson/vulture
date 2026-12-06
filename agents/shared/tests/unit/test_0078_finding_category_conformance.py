@@ -114,6 +114,7 @@ def test_every_declared_agent_is_covered() -> None:
         "do178c/do178c_agent",  # objective ids come from data tables
         "discover/discover_agent",
         "prove/prove_agent",
+        "cbom/cbom_agent",      # categories come from pqc_policy.json (0110)
     }
     present = {
         f"{p.parent.name}/{p.name}"

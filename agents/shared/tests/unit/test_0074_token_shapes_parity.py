@@ -13,7 +13,7 @@ import pytest
 from shared.llm.errors import mask_secret_values
 
 _FIXTURE = (Path(__file__).resolve().parents[4]
-            / "backend/internal/textutil/testdata/token_shapes_0074.json")
+            / "backend/pkg/textutil/testdata/token_shapes_0074.json")
 _CASES = json.loads(_FIXTURE.read_text(encoding="utf-8"))
 _PLACEHOLDER = "***REDACTED***"
 

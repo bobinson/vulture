@@ -6,7 +6,7 @@ import (
 	"log"
 
 	"github.com/vulture/backend/internal/model"
-	"github.com/vulture/backend/internal/textutil"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 // maskUnmarkedMergedLLM masks the token shapes in the merged_llm descriptions
