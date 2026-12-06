@@ -389,28 +389,13 @@ jobs:
   e2e-ui-0110:
     runs-on: ubuntu-latest
     needs: build-frontend
-    env:
-      VITE_DEV_PORT: "23000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
-      - name: Install dependencies and browsers
-        run: cd frontend && npm ci && npx playwright install --with-deps chromium firefox webkit
-      # playwright.config.ts starts no web server when CI is set: start it here.
-      - name: Start the dev server
-        run: |
-          cd frontend
-          nohup npm run dev -- --port "$VITE_DEV_PORT" --strictPort > /tmp/vite.log 2>&1 &
-          for _ in $(seq 1 60); do
-            curl -fsS "http://localhost:$VITE_DEV_PORT/" >/dev/null && exit 0
-            sleep 1
-          done
-          cat /tmp/vite.log; exit 1
-      - name: CBOM browser specs
+      # The specs run inside the Playwright image named in the Makefile
+      # (scripts/tests/docker/e2e-ui.sh): its fonts are the ones the visual
+      # snapshots were made with, so a screenshot matches on every machine.
+      # Playwright starts the dev server itself there (CI is not set inside).
+      - name: CBOM browser specs (in the Playwright image)
         run: make e2e-ui-0110
 
   # ── Docker Build Verification ───────────────────────────────
