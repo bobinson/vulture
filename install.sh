@@ -423,6 +423,29 @@ extract_atomic() {
     log "extracted to $VULTURE_HOME"
 }
 
+# ─── carry_user_state ─────────────────────────────────────────────────────
+# An upgrade keeps the user's state. The release owns only what its tarball
+# holds (bin/, runtime/, VERSION); every other top-level entry of the previous
+# install (data/, config/.env, token, plugins/, learnings/, ...) is the user's
+# and is copied into the new install. Copied, not moved, so OLD_HOME stays whole
+# and an abort before commit_install still restores it exactly. -P keeps
+# symlinks as links; -p keeps modes (config/.env stays 0600).
+carry_user_state() {
+    [ -n "${OLD_HOME:-}" ] && [ -d "$OLD_HOME" ] || return 0
+    for _entry in "$OLD_HOME"/* "$OLD_HOME"/.[!.]* "$OLD_HOME"/..?*; do
+        carry_entry "$_entry"
+    done
+}
+
+# carry_entry <path> — copy one entry of OLD_HOME unless the release ships it.
+# Unmatched globs (no hidden files) arrive as literal patterns and are skipped.
+carry_entry() {
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    _name=$(basename "$1")
+    [ -e "$VULTURE_HOME/$_name" ] || [ -L "$VULTURE_HOME/$_name" ] && return 0
+    cp -pPR "$1" "$VULTURE_HOME/$_name" || err "could not carry $_name over from the previous install"
+}
+
 # ─── commit_install (H2) ──────────────────────────────────────────────────
 # Final commit point: the new install is good, so drop the retained previous
 # install and mark the upgrade committed (the trap no longer rolls back).
@@ -776,6 +799,8 @@ set_permissions() {
     if [ -d "$VULTURE_HOME/config" ]; then chmod 700 "$VULTURE_HOME/config" 2>/dev/null || true; fi
     [ -f "$VULTURE_HOME/config/.env" ] && chmod 600 "$VULTURE_HOME/config/.env"
     [ -f "$VULTURE_HOME/bin/vulture" ] && chmod 755 "$VULTURE_HOME/bin/vulture"
+    # The CI client `vulture check` execs (0110 D18); not linked on PATH.
+    if [ -f "$VULTURE_HOME/bin/vulture-ci" ]; then chmod 755 "$VULTURE_HOME/bin/vulture-ci"; fi
 }
 
 # ─── 11. link_binary ───────────────────────────────────────────────────────
@@ -878,6 +903,7 @@ main() {
     verify_checksum
     acquire_install_lock
     extract_atomic
+    carry_user_state
     generate_jwt_secret
     # After extraction, not as a preflight: whether the agents are installed
     # (see agents_planned) depends on the extracted tree. An abort here is

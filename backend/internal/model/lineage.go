@@ -142,6 +142,15 @@ const (
 	// and showed "Outside the scan's scope" under a row the latest scan had
 	// just re-found. Written by scanPass.markSeen, admitted by migration 029.
 	LineageEventReported LineageEventType = "reported"
+	// LineageEventSeverityChanged: a scan changed the row's severity (feature
+	// 0110 D37). Without it a row kept its first-seen severity for ever, so a
+	// finding accepted at medium that rose to high looked unchanged. Notes are
+	// the machine token "<old>-><new>" (lower case); status is never touched,
+	// so old_status and new_status stay empty. Written once per scan by the
+	// upsert step, and only for a row that existed before the scan: a row the
+	// scan creates takes its severity silently. Not an evidence observation,
+	// so it is not in EvidenceOutcomes. Admitted by migration 033.
+	LineageEventSeverityChanged LineageEventType = "severity_changed"
 )
 
 // FindingLineage tracks a unique finding across multiple audit runs.

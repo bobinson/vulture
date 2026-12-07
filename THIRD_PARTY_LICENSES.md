@@ -258,3 +258,61 @@ verified 2026-10-26 against the pinned build `cpython-3.12.15+20261021`
 PBS `install_only` archives ship only CPython's own `LICENSE.txt` — not the
 upstream libraries' license texts. Source those from the full PBS build's
 `licenses/` manifest (or upstream) and vendor them for completeness.
+
+---
+
+## 7. CycloneDX and SARIF JSON schemas (CBOM agent, feature 0110)
+
+**What:** the JSON schemas the CBOM agent's tests use to validate the documents
+Vulture writes: the CycloneDX 1.6 BOM schema with the two schemas it references,
+and the OASIS SARIF 2.1.0 schema.
+
+| File (under `agents/cbom/cbom_agent/data/schemas/`) | Upstream | License |
+|---|---|---|
+| `bom-1.6.schema.json` | CycloneDX specification, `$id` `http://cyclonedx.org/schema/bom-1.6.schema.json` | Apache-2.0 (its `$comment`: "CycloneDX JSON schema is published under the terms of the Apache License 2.0.") |
+| `jsf-0.82.schema.json` | CycloneDX specification, `$id` `http://cyclonedx.org/schema/jsf-0.82.schema.json`; JSF was developed by Anders Rundgren as part of the OpenKeyStore project | Apache-2.0 (its `$comment` says so) |
+| `spdx.schema.json` | CycloneDX specification, `$id` `http://cyclonedx.org/schema/spdx.schema.json` (SPDX license list v1.0-3.23) | Apache-2.0 (the CycloneDX specification repository's license; the file has no header) |
+| `sarif-2.1.0.schema.json` | OASIS SARIF 2.1.0 errata 01, `https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json` | OASIS copyright notice and IPR Policy (below); the file has no header |
+
+**Upstream URLs:** https://github.com/CycloneDX/specification ·
+https://docs.oasis-open.org/sarif/sarif/v2.1.0/
+
+**Modifications applied:** none by Vulture; the files are vendored from the
+upstream URLs above.
+
+**OASIS terms (applies to `sarif-2.1.0.schema.json`):** the schema is part of
+the OASIS SARIF 2.1.0 standard, Copyright © OASIS Open, All Rights Reserved. It
+is redistributed under the copyright notice in the "Notices" section of the
+SARIF 2.1.0 specification (https://docs.oasis-open.org/sarif/sarif/v2.1.0/) and
+the OASIS Intellectual Property Rights Policy
+(https://www.oasis-open.org/policies-guidelines/ipr/). That notice allows the
+document to be copied and distributed provided the copyright notice and that
+section are kept with it; read the specification's Notices section for its
+exact terms. The schema file itself has no header, so this entry carries the
+attribution.
+
+---
+
+## 8. NSA Cybersecurity Advisory PP-26-4956 (CBOM agent, feature 0110)
+
+**What:** NSA Cybersecurity Advisory PP-26-4956, "Immediate Actions to Push
+Toward Post-Quantum", December 2026, Ver 1.0. Its Appendix Tables I and II
+(CNSA 2.0 and CNSA 1.0 algorithms from CNSS Policy 15) and action text are the
+source of the CBOM agent's policy table.
+
+**License / terms:** a work of the U.S. federal government, so public domain in
+the United States (17 USC §105). The advisory's own "Purpose" section says its
+information "may be shared broadly to reach all appropriate stakeholders".
+
+**What we redistribute:**
+- `agents/cbom/cbom_agent/data/pp-26-4956.txt` — the `pdftotext` output of the
+  published PDF. Its sha256 (`26efafb2…83b9`) is recorded as `source_sha256`
+  in the policy `meta` (`agents/cbom/cbom_agent/data/pqc_policy.json`), and the
+  policy rows quote it verbatim.
+
+**Modifications applied:** text extraction from the PDF only; the wording is
+unchanged.
+
+**Endorsement:** the advisory carries a "Disclaimer of endorsement". Vulture's
+use of it, and of NSA's name, does not imply endorsement of Vulture by NSA or
+the U.S. Government.

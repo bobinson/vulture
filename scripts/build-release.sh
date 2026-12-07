@@ -120,6 +120,15 @@ mkdir -p "$STAGE/bin"
     -ldflags "-s -w -buildid= -X main.Version=${VERSION}" \
     -o "$STAGE/bin/vulture" ./cmd/vulture )
 
+echo "==> Cross-compiling the CI client (vulture-ci) for ${OS}/${ARCH}"
+# Same flags as bin/vulture, so the tarball's cosign signature and SHA256SUMS
+# cover it; the native `vulture check` execs it from this directory (0110 D18).
+( cd "$REPO_ROOT/cli" && \
+  GOOS="$OS" GOARCH="$ARCH" CGO_ENABLED=0 \
+  go build -trimpath \
+    -ldflags "-s -w -buildid= -X main.Version=${VERSION}" \
+    -o "$STAGE/bin/vulture-ci" . )
+
 # Regression guard: the binary MUST embed the real SPA, not the placeholder.
 # (Before this ordering fix, `go build` ran before the dist was staged, so every
 # release embedded the placeholder and Mode-E showed "Frontend assets not
@@ -131,10 +140,17 @@ fi
 
 echo "==> Copying agents source"
 mkdir -p "$STAGE/runtime/agents"
-for agent in shared chaos_engineering owasp soc2 cwe xss ssdf asvs do178c discover prove; do
-    [ -d "$REPO_ROOT/agents/$agent" ] || continue
+# Derived from agents/*/pyproject.toml, like the Makefile's AGENT_DIRS, so a
+# new agent ships without an edit here (feature 0110 §6 row 4). No manifest at
+# all fails the build instead of shipping a runtime with no agents.
+_agent_manifests=("$REPO_ROOT"/agents/*/pyproject.toml)
+if [ ! -f "${_agent_manifests[0]}" ]; then
+    echo "Error: no agents/*/pyproject.toml found under $REPO_ROOT" >&2
+    exit 1
+fi
+for _manifest in "${_agent_manifests[@]}"; do
     rsync -a --exclude='__pycache__' --exclude='.venv' --exclude='*.egg-info' \
-        "$REPO_ROOT/agents/$agent" "$STAGE/runtime/agents/"
+        "$(dirname "$_manifest")" "$STAGE/runtime/agents/"
 done
 
 echo "==> Copying plugin manifests"

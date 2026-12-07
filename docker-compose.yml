@@ -120,6 +120,7 @@ services:
       - VULTURE_AGENT_DISCOVER_URL=http://agent-discover:${VULTURE_AGENT_DISCOVER_PORT:-28008}
       - VULTURE_AGENT_DO178C_URL=http://agent-do178c:${VULTURE_AGENT_DO178C_PORT:-28009}
       - VULTURE_AGENT_ASVS_URL=http://agent-asvs:${VULTURE_AGENT_ASVS_PORT:-28010}
+      - VULTURE_AGENT_CBOM_URL=http://agent-cbom:${VULTURE_AGENT_CBOM_PORT:-28012}
       - "VULTURE_JWT_SECRET=${VULTURE_JWT_SECRET:?VULTURE_JWT_SECRET must be set - generate with openssl rand -hex 32}"
       # Shared agent secret. REQUIRED in non-local mode — the backend fails
       # closed at startup without it (security.go); when set it's sent to agents
@@ -201,6 +202,8 @@ services:
       agent-do178c:
         condition: service_healthy
       agent-asvs:
+        condition: service_healthy
+      agent-cbom:
         condition: service_healthy
     restart: unless-stopped
 
@@ -1288,6 +1291,117 @@ services:
       - agent-asvs-cache:/root/.vulture
     restart: unless-stopped
 
+  # Feature 0110: cryptography inventory (CBOM) with post-quantum readiness.
+  # Opt-in on every path (registry ExplicitOnly): it runs only when an audit
+  # names it. Same environment as every agent, so each shared switch reaches it.
+  agent-cbom:
+    build:
+      context: ./agents
+      dockerfile: cbom/Dockerfile
+    expose:
+      - "${VULTURE_AGENT_CBOM_PORT:-28012}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # Feature 0064 key isolation (N1): in broker mode the launcher sets
+      # VULTURE_AGENT_*_API_KEY="" so NO provider key is exposed to the agent
+      # container; unset (non-broker) falls back to the real key. The `-`
+      # (unset-only) default preserves an intentionally-empty value.
+      - OPENAI_API_KEY=${VULTURE_AGENT_OPENAI_API_KEY-${OPENAI_API_KEY}}
+      # §30: withheld in broker mode too — the agent routes via the broker, and a
+      # leaked base URL would make it litellm-wrap the model and skip the token.
+      - OPENAI_BASE_URL=${VULTURE_AGENT_OPENAI_BASE_URL-${OPENAI_BASE_URL}}
+      - ANTHROPIC_API_KEY=${VULTURE_AGENT_ANTHROPIC_API_KEY-${ANTHROPIC_API_KEY}}
+      # Broker OFF by default. When on, the agent reaches the backend's internal
+      # broker instead of the provider directly, using its per-run token.
+      - VULTURE_LLM_BROKER=${VULTURE_LLM_BROKER:-off}
+      - VULTURE_LLM_BROKER_URL=${VULTURE_LLM_BROKER_URL:-http://backend:8090/v1}
+      - VULTURE_LLM_MODEL=${VULTURE_LLM_MODEL:-${VULTURE_LLM_MODEL_DEFAULT:-gpt-4o}}
+      - VULTURE_USE_LLM=${VULTURE_USE_LLM:-false}
+      - OLLAMA_API_BASE=${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+      - VULTURE_AGENT_PORT=${VULTURE_AGENT_CBOM_PORT:-28012}
+      - VULTURE_BACKEND_URL=http://backend:${VULTURE_BACKEND_PORT:-28080}
+      - VULTURE_LLM_CTX_SIZE=${VULTURE_LLM_CTX_SIZE:-}
+      # Widen the LLM sweep past skill-flagged + entry/config files; empty
+      # keeps the agent's default (off). A per-audit llm_tier3 still wins.
+      - VULTURE_LLM_TIER3=${VULTURE_LLM_TIER3:-}
+      - VULTURE_AGENT_MAX_AUDIT_SECONDS=${VULTURE_AGENT_MAX_AUDIT_SECONDS:-900}
+      - VULTURE_LLM_CALL_TIMEOUT_SEC=${VULTURE_LLM_CALL_TIMEOUT_SEC:-120}
+      - VULTURE_AUDIT_EXECUTOR_WORKERS=${VULTURE_AUDIT_EXECUTOR_WORKERS:-8}
+      - GEMINI_API_KEY=${VULTURE_AGENT_GEMINI_API_KEY-${GEMINI_API_KEY:-}}
+      - VULTURE_LLM_MAX_OUTPUT_TOKENS=${VULTURE_LLM_MAX_OUTPUT_TOKENS:-}
+      - VULTURE_LOOP_GLOBAL_LIMIT=${VULTURE_LOOP_GLOBAL_LIMIT:-}
+      - OPENAI_AGENTS_DISABLE_TRACING=1
+      # Feature 0072 validation gate + L5 judge — forwarded so a plain
+      # `docker compose up` can enable them without an override file.
+      - VULTURE_OBLIGATION_MODE=${VULTURE_OBLIGATION_MODE:-observe}
+      - VULTURE_OBLIGATION_STRICT_SCOPE=${VULTURE_OBLIGATION_STRICT_SCOPE:-}
+      - VULTURE_L5_OBLIGATIONS=${VULTURE_L5_OBLIGATIONS:-true}
+      - VULTURE_CALIBRATION_FILE=${VULTURE_CALIBRATION_FILE:-}
+      - VULTURE_USE_VALIDATE_LLM=${VULTURE_USE_VALIDATE_LLM:-}
+      - VULTURE_VALIDATE_LLM_MODEL=${VULTURE_VALIDATE_LLM_MODEL:-}
+      - VULTURE_VALIDATE_LLM_TOP_N=${VULTURE_VALIDATE_LLM_TOP_N:-}
+      - VULTURE_VALIDATE_LLM_BATCH_SIZE=${VULTURE_VALIDATE_LLM_BATCH_SIZE:-}
+      - VULTURE_VALIDATE_LLM_MAX_CONCURRENCY=${VULTURE_VALIDATE_LLM_MAX_CONCURRENCY:-}
+      - VULTURE_VALIDATE_LLM_TIMEOUT_MS=${VULTURE_VALIDATE_LLM_TIMEOUT_MS:-}
+      - VULTURE_VALIDATE_LLM_PER_BATCH_TIMEOUT_MS=${VULTURE_VALIDATE_LLM_PER_BATCH_TIMEOUT_MS:-}
+      - VULTURE_L5_CLOSURE_GATE=${VULTURE_L5_CLOSURE_GATE:-}
+      - VULTURE_L5_PROMOTION_CLOSURE=${VULTURE_L5_PROMOTION_CLOSURE:-}
+      # Feature 0076 evidence quotation + anchor verification — forwarded so a
+      # plain `docker compose up` can tune or roll the feature back without an
+      # override file. Since 0074 (O6) QUOTE_VERIFY defaults to enforce and the
+      # LINE actuator QUOTE_REANCHOR to true, so a row whose quote sits on another
+      # line of its own file is moved there (claimed_line retained); the demoting
+      # actuator QUOTE_DEMOTE_ABSENT stays off. Runtime rollback of the move:
+      # VULTURE_LLM_QUOTE_REANCHOR=false (the backend receives it too). The three
+      # quote switches and the eight numeric knobs pass through EMPTY on purpose
+      # so the agent's own default is the single source of truth (compose must
+      # not pin a copy of it). Rollback order: QUOTE_DEMOTE_ABSENT -> QUOTE_REANCHOR ->
+      # QUOTE_VERIFY=off -> QUOTE_REQUIRED=false -> TRUST_MODEL_SNIPPET=true ->
+      # COERCE_LINES=false -> JSON_SCAN=false.
+      - VULTURE_LLM_JSON_SCAN=${VULTURE_LLM_JSON_SCAN:-true}
+      - VULTURE_LLM_JSON_SALVAGE=${VULTURE_LLM_JSON_SALVAGE:-true}
+      - VULTURE_LLM_COERCE_LINES=${VULTURE_LLM_COERCE_LINES:-true}
+      - VULTURE_LLM_TRUST_MODEL_SNIPPET=${VULTURE_LLM_TRUST_MODEL_SNIPPET:-false}
+      - VULTURE_LLM_QUOTE_REQUIRED=${VULTURE_LLM_QUOTE_REQUIRED:-true}
+      - VULTURE_LLM_QUOTE_VERIFY=${VULTURE_LLM_QUOTE_VERIFY:-}
+      - VULTURE_LLM_QUOTE_REANCHOR=${VULTURE_LLM_QUOTE_REANCHOR:-}
+      - VULTURE_LLM_QUOTE_DEMOTE_ABSENT=${VULTURE_LLM_QUOTE_DEMOTE_ABSENT:-}
+      - VULTURE_LLM_QUOTE_KEEP_TEXT=${VULTURE_LLM_QUOTE_KEEP_TEXT:-false}
+      - VULTURE_LLM_QUOTE_MIN_CHARS=${VULTURE_LLM_QUOTE_MIN_CHARS:-}
+      - VULTURE_LLM_QUOTE_MIN_TOKENS=${VULTURE_LLM_QUOTE_MIN_TOKENS:-}
+      - VULTURE_LLM_QUOTE_MAX_LINES=${VULTURE_LLM_QUOTE_MAX_LINES:-}
+      - VULTURE_LLM_QUOTE_MAX_LINE_CHARS=${VULTURE_LLM_QUOTE_MAX_LINE_CHARS:-}
+      - VULTURE_LLM_QUOTE_MAX_CHARS=${VULTURE_LLM_QUOTE_MAX_CHARS:-}
+      - VULTURE_LLM_QUOTE_RADIUS=${VULTURE_LLM_QUOTE_RADIUS:-}
+      - VULTURE_LLM_QUOTE_MAX_DELTA=${VULTURE_LLM_QUOTE_MAX_DELTA:-}
+      - VULTURE_LLM_QUOTE_NEAR_MISS_MIN=${VULTURE_LLM_QUOTE_NEAR_MISS_MIN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:${VULTURE_AGENT_CBOM_PORT:-28012}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+    volumes:
+      - source-cache:/tmp/sources:ro
+      - ${VULTURE_SOURCE_DIR:-./}:/mnt/source:ro
+      # Feature 0091 §6.2 / LLD §15 Q3: the agent-local cache that holds the L5
+      # verdicts AND the evidence quotes the lineage checks verify against.
+      # It was ephemeral until now — every `docker compose up` started the
+      # fleet with an empty ~/.vulture, so a container restart already cost
+      # every cached verdict and would cost every quote, resolving each check
+      # to `unconfirmable` (S9) rather than confirming or closing anything.
+      # One named volume per agent, not a shared one: agents run concurrently
+      # against one SQLite file only within a process, and per-service volumes
+      # keep a wedged cache blast-radius-limited to the agent that wedged it.
+      - agent-cbom-cache:/root/.vulture
+    restart: unless-stopped
+
 volumes:
   pgdata:
   source-cache:
@@ -1301,3 +1415,4 @@ volumes:
   agent-discover-cache:
   agent-do178c-cache:
   agent-asvs-cache:
+  agent-cbom-cache:

@@ -13,6 +13,17 @@ collapse of duplicate rows on one line, and the same deterministic validate
 stage (L1/L2). For example, a `# nosec` waiver marks a finding `likely_fp` and
 it does not block.
 
+> **See also `vulture check`.** `vulture check` is the newer offline command
+> in the CLI. It runs an engine on your machine with no server, no API key and
+> no network, scans the whole repository by default (`--changed`, `--base REF`
+> or file names for a change set), and writes `text`, `json`, `sarif`, `html`,
+> `md`, `cyclonedx` and `csv`. Today its one engine is `cbom` (cryptography
+> inventory and post-quantum readiness): `vulture check --types cbom`. It does
+> not run the CWE skills yet, so for a CWE gate keep using
+> `vulture-offline-skills` as described here. See
+> [cli_usage.md](cli_usage.md#vulture-check) and
+> [cbom_agent.md](cbom_agent.md).
+
 ---
 
 ## Install

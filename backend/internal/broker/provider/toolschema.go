@@ -70,20 +70,7 @@ func resolveRefs(v any, defs map[string]any, depth int) any {
 	}
 	switch t := v.(type) {
 	case map[string]any:
-		if ref, ok := t["$ref"].(string); ok {
-			if target := lookupDef(ref, defs); target != nil {
-				return resolveRefs(target, defs, depth+1)
-			}
-			return map[string]any{} // unresolvable ref → empty (projection drops it)
-		}
-		out := make(map[string]any, len(t))
-		for k, val := range t {
-			if k == "$defs" || k == "definitions" {
-				continue
-			}
-			out[k] = resolveRefs(val, defs, depth)
-		}
-		return out
+		return resolveRefsInMap(t, defs, depth)
 	case []any:
 		out := make([]any, len(t))
 		for i := range t {
@@ -93,6 +80,30 @@ func resolveRefs(v any, defs map[string]any, depth int) any {
 	default:
 		return v
 	}
+}
+
+// resolveRefsInMap resolves one schema object: a string $ref is replaced by
+// its target, and every other object is copied without its $defs blocks.
+func resolveRefsInMap(t map[string]any, defs map[string]any, depth int) any {
+	if ref, ok := t["$ref"].(string); ok {
+		return resolveOneRef(ref, defs, depth)
+	}
+	out := make(map[string]any, len(t))
+	for k, val := range t {
+		if k == "$defs" || k == "definitions" {
+			continue
+		}
+		out[k] = resolveRefs(val, defs, depth)
+	}
+	return out
+}
+
+// resolveOneRef inlines the target of ref one level deeper.
+func resolveOneRef(ref string, defs map[string]any, depth int) any {
+	if target := lookupDef(ref, defs); target != nil {
+		return resolveRefs(target, defs, depth+1)
+	}
+	return map[string]any{} // unresolvable ref → empty (projection drops it)
 }
 
 // lookupDef resolves the trailing name of a local $ref against defs.
@@ -111,17 +122,23 @@ func lookupDef(ref string, defs map[string]any) any {
 // value arrays (copied verbatim). Every other allowed key is a scalar. Keys not
 // in geminiSchemaAllow are dropped; unsupported `format` values are dropped.
 func geminiProject(v any) any {
-	m, ok := v.(map[string]any)
-	if !ok {
-		if list, isList := v.([]any); isList {
-			out := make([]any, len(list))
-			for i := range list {
-				out[i] = geminiProject(list[i])
-			}
-			return out
+	switch t := v.(type) {
+	case map[string]any:
+		return geminiProjectMap(t)
+	case []any:
+		out := make([]any, len(t))
+		for i := range t {
+			out[i] = geminiProject(t[i])
 		}
+		return out
+	default:
 		return v
 	}
+}
+
+// geminiProjectMap projects one schema object: Optional anyOf is collapsed
+// first, then each allowed key is kept or projected and the rest dropped.
+func geminiProjectMap(m map[string]any) map[string]any {
 	if collapsed := collapseNullableAnyOf(m); collapsed != nil {
 		m = collapsed
 	}
@@ -130,26 +147,41 @@ func geminiProject(v any) any {
 		if !geminiSchemaAllow[k] {
 			continue
 		}
-		switch k {
-		case "properties":
-			if pm, ok := val.(map[string]any); ok {
-				np := make(map[string]any, len(pm))
-				for name, sub := range pm {
-					np[name] = geminiProject(sub) // values are schemas; names are kept
-				}
-				out[k] = np
-			}
-		case "items", "anyOf":
-			out[k] = geminiProject(val) // nested schema(s)
-		case "format":
-			if s, ok := val.(string); !ok || geminiFormatAllow[s] {
-				out[k] = val // keep only supported format values (§32.1 #14)
-			}
-		default:
-			out[k] = val // type/description/nullable/required/enum/min*/max*/pattern
+		if nv, keep := geminiProjectValue(k, val); keep {
+			out[k] = nv
 		}
 	}
 	return out
+}
+
+// geminiProjectValue projects the value of one allowed key. keep is false
+// when the key must be left out of the result.
+func geminiProjectValue(k string, val any) (projected any, keep bool) {
+	switch k {
+	case "properties":
+		return geminiProjectProperties(val)
+	case "items", "anyOf":
+		return geminiProject(val), true // nested schema(s)
+	case "format":
+		s, ok := val.(string)
+		return val, !ok || geminiFormatAllow[s] // keep only supported format values (§32.1 #14)
+	default:
+		return val, true // type/description/nullable/required/enum/min*/max*/pattern
+	}
+}
+
+// geminiProjectProperties projects a `properties` object. Its values are
+// schemas and its names are kept; a value that is not an object is dropped.
+func geminiProjectProperties(val any) (any, bool) {
+	pm, ok := val.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	np := make(map[string]any, len(pm))
+	for name, sub := range pm {
+		np[name] = geminiProject(sub) // values are schemas; names are kept
+	}
+	return np, true
 }
 
 // collapseNullableAnyOf turns pydantic's Optional/Union shape
@@ -160,23 +192,51 @@ func collapseNullableAnyOf(m map[string]any) map[string]any {
 	if !ok {
 		return nil
 	}
-	var nonNull map[string]any
-	hasNull, nonNullCount := false, 0
-	for _, b := range raw {
-		bm, ok := b.(map[string]any)
-		if !ok {
-			return nil
-		}
-		if tp, _ := bm["type"].(string); tp == "null" {
-			hasNull = true
-			continue
-		}
-		nonNull = bm
-		nonNullCount++
-	}
-	if !hasNull || nonNullCount != 1 || nonNull == nil {
+	nonNull := singleNonNullBranch(raw)
+	if nonNull == nil {
 		return nil // genuine multi-branch union — leave anyOf for Gemini to handle
 	}
+	return mergeNullable(m, nonNull)
+}
+
+// anyOfBranches counts the branches of an anyOf list.
+type anyOfBranches struct {
+	nonNull map[string]any // the last non-null branch seen
+	nulls   int
+	others  int
+}
+
+// countAnyOfBranches sorts anyOf branches into null and non-null ones. ok is
+// false when a branch is not an object.
+func countAnyOfBranches(raw []any) (c anyOfBranches, ok bool) {
+	for _, b := range raw {
+		bm, isMap := b.(map[string]any)
+		if !isMap {
+			return anyOfBranches{}, false
+		}
+		if tp, _ := bm["type"].(string); tp == "null" {
+			c.nulls++
+		} else {
+			c.nonNull = bm
+			c.others++
+		}
+	}
+	return c, true
+}
+
+// singleNonNullBranch returns X for an anyOf of exactly one X plus null
+// branch(es), and nil for any other shape.
+func singleNonNullBranch(raw []any) map[string]any {
+	c, ok := countAnyOfBranches(raw)
+	if !ok || c.nulls == 0 || c.others != 1 {
+		return nil
+	}
+	return c.nonNull
+}
+
+// mergeNullable merges the sibling keys of m (without anyOf) with the
+// non-null branch, the branch winning, and marks the result nullable.
+func mergeNullable(m, nonNull map[string]any) map[string]any {
 	merged := make(map[string]any, len(m)+len(nonNull))
 	for k, v := range m {
 		if k != "anyOf" {

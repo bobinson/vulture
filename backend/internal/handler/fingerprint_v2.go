@@ -1,11 +1,8 @@
 package handler
 
 import (
-	"crypto/sha256"
-	"fmt"
-	"strings"
-
 	"github.com/vulture/backend/internal/model"
+	"github.com/vulture/backend/pkg/findingid"
 )
 
 // Feature 0079 A3: a finding identity the LLM tier can keep across runs.
@@ -30,8 +27,6 @@ import (
 // stable per-detector identity satisfies both — check_id, which A2 now
 // persists. That is why A3 lands last in this feature and not first.
 
-const ()
-
 // fingerprintV2 is the stable identity: per-detector where one exists, and
 // deployment-invariant either way.
 //
@@ -53,23 +48,7 @@ const ()
 //     the fingerprint is intentionally shared across rows of one lineage class.
 //     Adding it took the LLM tier's cross-run intersection from 2 to 0.
 func fingerprintV2(f model.Finding, sourceRoot string) string {
-	agent := strings.ToLower(strings.TrimSpace(f.AgentType))
-	if f.IsRollup {
-		// v1 uses the literal "rollup-parent" as its fourth component, worth +68
-		// distinct fingerprints on the reference target. Keep the distinction.
-		agent = "rollup-parent"
-	}
-	identity := strings.TrimSpace(f.CheckID)
-	if identity == "" {
-		identity = "title:" + strings.ToLower(strings.TrimSpace(f.Title))
-	}
-	norm := fmt.Sprintf("v2|%s|%s|%s|%s",
-		identity,
-		canonicalFindingPath(strings.TrimSpace(f.FilePath), sourceRoot),
-		strings.ToLower(strings.TrimSpace(f.Category)),
-		agent)
-	h := sha256.Sum256([]byte(norm))
-	return fmt.Sprintf("%x", h[:16])
+	return findingid.V2(f.CheckID, f.Title, f.FilePath, sourceRoot, f.Category, f.AgentType, f.IsRollup)
 }
 
 // stampIdentity fills FingerprintV2 for a batch of findings.

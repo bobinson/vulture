@@ -16,9 +16,9 @@ import (
 	"github.com/vulture/backend/internal/model"
 	"github.com/vulture/backend/internal/pathutil"
 	"github.com/vulture/backend/internal/repository"
-	"github.com/vulture/backend/internal/textutil"
 	"github.com/vulture/backend/pkg/fileutil"
 	"github.com/vulture/backend/pkg/gitutil"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 type SourceService interface {

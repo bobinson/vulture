@@ -30,6 +30,10 @@ const (
 	anthropicMaxTokensFloor = 4096 // Messages requires max_tokens > 0
 )
 
+// AnthropicAPIVersion is the anthropic-version header every Anthropic request
+// carries; the broker's window probe sends the same one.
+const AnthropicAPIVersion = anthropicVersion
+
 // NewAnthropicAdapter builds the native Anthropic Messages adapter.
 func NewAnthropicAdapter(httpClient *http.Client) Adapter {
 	return &anthropicAdapter{name: "anthropic", http: clientOrDefault(httpClient), defaultURL: anthropicDefaultBaseURL, version: anthropicVersion}
@@ -136,27 +140,10 @@ func buildAnthropicRequest(req CompletionRequest) anthRequest {
 	}
 	var sys []string
 	for _, m := range req.Messages {
-		switch m.Role {
-		case "system":
-			if m.Content != "" {
-				sys = append(sys, m.Content)
-			}
-		case "tool":
-			out.Messages = append(out.Messages, anthMessage{Role: "user", Content: []anthToolResultBlock{{
-				Type: "tool_result", ToolUseID: m.ToolCallID, Content: m.Content,
-			}}})
-		case "assistant":
-			if len(m.ToolCalls) > 0 {
-				blocks := make([]anthToolUseBlock, 0, len(m.ToolCalls))
-				for _, tc := range m.ToolCalls {
-					blocks = append(blocks, anthToolUseBlock{Type: "tool_use", ID: tc.ID, Name: tc.Name, Input: json.RawMessage(orJSONNull(tc.Arguments))})
-				}
-				out.Messages = append(out.Messages, anthMessage{Role: "assistant", Content: blocks})
-			} else {
-				out.Messages = append(out.Messages, anthMessage{Role: "assistant", Content: m.Content})
-			}
-		default: // user
-			out.Messages = append(out.Messages, anthMessage{Role: "user", Content: m.Content})
+		if m.Role != "system" {
+			out.Messages = append(out.Messages, anthMessageFor(m))
+		} else if m.Content != "" {
+			sys = append(sys, m.Content)
 		}
 	}
 	if len(sys) > 0 {
@@ -165,21 +152,62 @@ func buildAnthropicRequest(req CompletionRequest) anthRequest {
 	for _, t := range req.Tools {
 		out.Tools = append(out.Tools, anthTool{Name: t.Name, InputSchema: anthropicInputSchema(t.Parameters)})
 	}
-	// §32.1 #8: Anthropic 400s on tool_choice without tools — only emit it when
-	// tools are actually attached.
-	if len(out.Tools) > 0 {
-		if tc := mapAnthToolChoice(req.ToolChoice); tc != nil {
-			out.ToolChoice = tc
-		}
-	}
-	// §32.1 #4: send temperature only when explicitly set AND the model accepts
-	// sampling params (newest Anthropic models removed them). Clamp to Anthropic's
-	// [0,1] range (an OpenAI-range value like 1.5 would 400).
-	if req.HasTemperature && acceptsSamplingParams(req.Model) {
-		temp := clampTemp(req.Temperature, 0, 1)
-		out.Temperature = &temp
-	}
+	out.ToolChoice = anthToolChoice(len(out.Tools) > 0, req.ToolChoice)
+	out.Temperature = anthTemperature(req)
 	return out
+}
+
+// anthToolChoice returns the wire tool_choice, or a nil interface to leave it
+// out. §32.1 #8: Anthropic 400s on tool_choice without tools — only emit it
+// when tools are actually attached.
+func anthToolChoice(hasTools bool, choice string) any {
+	if !hasTools {
+		return nil
+	}
+	if tc := mapAnthToolChoice(choice); tc != nil {
+		return tc
+	}
+	return nil // never a nil map inside the interface: that would be sent as null
+}
+
+// anthMessageFor turns one non-system message into its Messages wire form.
+// A tool result goes back as a user message; an unknown role counts as user.
+func anthMessageFor(m Message) anthMessage {
+	switch m.Role {
+	case "tool":
+		return anthMessage{Role: "user", Content: []anthToolResultBlock{{
+			Type: "tool_result", ToolUseID: m.ToolCallID, Content: m.Content,
+		}}}
+	case "assistant":
+		return anthAssistantMessage(m)
+	default: // user
+		return anthMessage{Role: "user", Content: m.Content}
+	}
+}
+
+// anthAssistantMessage sends an assistant turn as tool_use blocks when it
+// called tools, and as plain text when it did not.
+func anthAssistantMessage(m Message) anthMessage {
+	if len(m.ToolCalls) == 0 {
+		return anthMessage{Role: "assistant", Content: m.Content}
+	}
+	blocks := make([]anthToolUseBlock, 0, len(m.ToolCalls))
+	for _, tc := range m.ToolCalls {
+		blocks = append(blocks, anthToolUseBlock{Type: "tool_use", ID: tc.ID, Name: tc.Name, Input: json.RawMessage(orJSONNull(tc.Arguments))})
+	}
+	return anthMessage{Role: "assistant", Content: blocks}
+}
+
+// anthTemperature returns the temperature to send, or nil to leave it out.
+// §32.1 #4: send temperature only when explicitly set AND the model accepts
+// sampling params (newest Anthropic models removed them). Clamp to Anthropic's
+// [0,1] range (an OpenAI-range value like 1.5 would 400).
+func anthTemperature(req CompletionRequest) *float64 {
+	if !req.HasTemperature || !acceptsSamplingParams(req.Model) {
+		return nil
+	}
+	temp := clampTemp(req.Temperature, 0, 1)
+	return &temp
 }
 
 // anthropicInputSchema ensures a tool's input_schema has an object root

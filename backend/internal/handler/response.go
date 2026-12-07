@@ -9,7 +9,7 @@ import (
 
 	"github.com/vulture/backend/internal/requestid"
 	"github.com/vulture/backend/internal/service"
-	"github.com/vulture/backend/internal/textutil"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
@@ -20,6 +20,13 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// writeNoCbomDocument answers GET /api/audits/{id}/cbom for an audit with no
+// stored document: 404 {"error":"no cbom document","reason":reason}, reason
+// one of the curated literals cbomMissingReason returns (feature 0110).
+func writeNoCbomDocument(w http.ResponseWriter, reason string) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "no cbom document", "reason": reason})
 }
 
 // writeInternalError answers a failure the caller cannot fix (CWE-209): the

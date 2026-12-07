@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/vulture/backend/internal/model"
-	"github.com/vulture/backend/internal/textutil"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 // Feature 0074 P4: what the cross-agent merge records beside the verdict. The
@@ -23,14 +23,6 @@ const (
 	mergedDescMaxEntries = 8
 	mergedDescMarker     = "…"
 )
-
-// secretBearingCWEs mirrors the agent's _SECRET_BEARING_CWES: categories
-// whose findings embed an actual secret value, so a displaced description is
-// redacted before it is persisted (0074 #15).
-var secretBearingCWEs = map[string]bool{
-	"CWE-798": true, "CWE-319": true, "CWE-312": true, "CWE-256": true,
-	"CWE-259": true, "CWE-321": true, "CWE-522": true,
-}
 
 // recordMergedRows stamps a merge survivor with every contributing tier
 // (validation.provenance_origins) and the other rows' descriptions
@@ -124,7 +116,7 @@ func (c *descCollector) add(agentType, category, provenance, desc string) {
 		c.dropped++
 		return
 	}
-	c.entries = append(c.entries, mergedDescEntry(agentType, provenance, redactDescription(category, desc)))
+	c.entries = append(c.entries, mergedDescEntry(agentType, provenance, textutil.RedactFindingText(category, desc)))
 }
 
 func (c *descCollector) writeTo(v map[string]interface{}) {
@@ -134,18 +126,6 @@ func (c *descCollector) writeTo(v map[string]interface{}) {
 	if c.dropped > 0 {
 		v["merged_descriptions_dropped"] = c.dropped
 	}
-}
-
-// redactDescription masks secret values in a displaced description before it
-// is persisted: a secret-bearing finding's with the full redactor (the agent's
-// line redactor plus the prose pass), any other category's with the prose
-// pass alone (re-audit #15), which masks only credential-shaped text and so
-// leaves ordinary prose verbatim.
-func redactDescription(category, desc string) string {
-	if !secretBearingCWEs[strings.ToUpper(strings.TrimSpace(category))] {
-		return textutil.MaskTokenShapes(textutil.RedactProseSecrets(desc))
-	}
-	return textutil.MaskTokenShapes(textutil.RedactSecretText(desc))
 }
 
 // mergedDescEntry is one displaced row's description, capped at

@@ -64,8 +64,10 @@ func attemptsAfterReads(t *testing.T, target probeTarget, calls *atomic.Int32) i
 	return calls.Load()
 }
 
-// R5: a public target (not local) and an SSRF-refused target are permanent
-// verdicts: one attempt, never another, however often the window is read.
+// R5: an SSRF-refused target is a permanent verdict: one attempt, never
+// another, however often the window is read. (0110: a public target is now
+// probed, so its "not local" case is gone; a rejected key is covered by
+// TestProbe_RejectedKeyIsAPermanentVerdict_0110.)
 func TestProbe_PermanentVerdictStopsReprobing_0074(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -73,7 +75,6 @@ func TestProbe_PermanentVerdictStopsReprobing_0074(t *testing.T) {
 		ip         string
 		allowLocal bool
 	}{
-		{"not local", "https://gateway.example.com/v1", "93.184.216.34", false},
 		{"ssrf refused", "https://lmstudio.test:1234/v1", "127.0.0.1", false},
 		{"link-local refused", "http://lmstudio.test:1234/v1", "169.254.169.254", true},
 	}

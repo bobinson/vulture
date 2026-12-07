@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
-import type { FindingLineage, LineageEvent, LineageEvidence } from "./types.ts";
+import { SEVERITY_ORDER } from "./constants.ts";
+import type { FindingLineage, LineageEvent, LineageEvidence, Severity } from "./types.ts";
 
 interface WrappedLineageDetail {
   lineage: FindingLineage;
@@ -60,6 +61,15 @@ const MACHINE_NOTE_EVENTS: ReadonlySet<string> = new Set([
   "fixed",
   "reported",
 ]);
+
+/**
+ * Feature 0110 (D37): a scan that changes a lineage row's severity records a
+ * `severity_changed` event whose notes are the machine token "<old>-><new>".
+ * The timeline draws that change itself, so `eventNoteText` never prints the
+ * token. The event's own label always shows; the severities only when the
+ * token is exactly two known severities.
+ */
+const SEVERITY_CHANGED = "severity_changed";
 
 /** Machine reasons carrying a variable tail, longest prefix first. */
 const REASON_PREFIXES: ReadonlyArray<readonly [string, string]> = [
@@ -137,9 +147,34 @@ export function eventNoteText(
   notes: string | undefined,
   t: TFunction,
 ): string | null {
-  if (!notes) return null;
+  if (!notes || eventType === SEVERITY_CHANGED) return null;
   if (!MACHINE_NOTE_EVENTS.has(eventType)) return notes;
   return reasonText(notes, t);
+}
+
+export interface SeverityChange {
+  from: Severity;
+  to: Severity;
+}
+
+/** A known severity, by own key (never anything on Object's prototype). */
+function isSeverity(value: string): value is Severity {
+  return Object.hasOwn(SEVERITY_ORDER, value);
+}
+
+/** The two severities of a `severity_changed` event, or `null`. */
+export function severityChangeOf(
+  eventType: string,
+  notes: string | undefined,
+): SeverityChange | null {
+  if (eventType !== SEVERITY_CHANGED || !notes) return null;
+  const parts = notes.split("->");
+  return parts.length === 2 ? severityPair(parts[0], parts[1]) : null;
+}
+
+/** Two known severities as a change, or `null`. */
+function severityPair(from: string, to: string): SeverityChange | null {
+  return isSeverity(from) && isSeverity(to) ? { from, to } : null;
 }
 
 /**

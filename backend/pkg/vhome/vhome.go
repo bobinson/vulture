@@ -41,3 +41,18 @@ func IsInstall() bool {
 	}
 	return true
 }
+
+// RuntimeDir is the runtime asset root of a native install at home.
+func RuntimeDir(home string) string {
+	return filepath.Join(home, "runtime")
+}
+
+// PythonBin is the bundled interpreter of a native install at home.
+func PythonBin(home string) string {
+	return filepath.Join(RuntimeDir(home), "python", "bin", "python3.12")
+}
+
+// AgentsDir is the per-agent Python source root of a native install at home.
+func AgentsDir(home string) string {
+	return filepath.Join(RuntimeDir(home), "agents")
+}

@@ -12,6 +12,9 @@ import { ScoreCard } from "@/components/results/ScoreCard.tsx";
 import { SeveritySummary } from "@/components/results/SeveritySummary.tsx";
 import { TokenSavings } from "@/components/results/TokenSavings.tsx";
 import { OwaspCoverage } from "@/components/results/OwaspCoverage.tsx";
+import { PqcReadinessCard } from "@/components/shared/PqcReadinessCard.tsx";
+import { DocumentDownloadButtons } from "@/components/shared/DocumentDownloadButtons.tsx";
+import { DownloadButton } from "@/components/shared/DownloadButton.tsx";
 import { GitContextHeader } from "@/components/results/GitContextHeader.tsx";
 import { ScanHistoryRail } from "@/components/results/ScanHistoryRail.tsx";
 import { CarriedForwardBanner } from "@/components/results/CarriedForwardBanner.tsx";
@@ -39,6 +42,8 @@ function AuditIdCopy({ id }: { id: string }) {
 }
 import { api } from "@/lib/api.ts";
 import { auditReportToMarkdown } from "@/lib/markdown.ts";
+import { downloadBlob } from "@/lib/download.ts";
+import { CBOM, scoreNotApplicable } from "@/lib/cbom.ts";
 import { applyComplianceMapping, owaspCategoryOptions } from "@/lib/compliance.ts";
 import { ProveResults } from "@/components/results/ProveResults.tsx";
 import type { AuditStatus, AgentStep, Finding, Source, StreamLine } from "@/lib/types.ts";
@@ -80,7 +85,7 @@ function AuditResultsView({ id }: { id: string | undefined }) {
   const [hadLiveStream, markLiveStream] = useReducer(() => true, false);
 
   // Disable SSE when audit already terminal and we never had a live stream
-  const { lines: streamLines, steps: streamSteps, connected, done: streamDone, tokenSavings, dedupStats, validationUpdates, owaspCoverage, owaspMapping, liveFindings = NO_FINDINGS } = useAgentStream(id, isTerminal && !hadLiveStream);
+  const { lines: streamLines, steps: streamSteps, connected, done: streamDone, tokenSavings, dedupStats, validationUpdates, owaspCoverage, owaspMapping, pqcReadiness, liveFindings = NO_FINDINGS } = useAgentStream(id, isTerminal && !hadLiveStream);
 
   // Feature 0063: while the run is live, show the streamed manifest. Feature
   // 0096: once the audit is terminal, only the persisted one. The backend
@@ -90,6 +95,12 @@ function AuditResultsView({ id }: { id: string | undefined }) {
   const coverage = isTerminal
     ? (audit?.owasp_coverage ?? null)
     : (owaspCoverage ?? audit?.owasp_coverage ?? null);
+
+  // Feature 0110: the CBOM agent's readiness, by the same rule — the stream's
+  // while the run is live, the stored block once it is terminal.
+  const readiness = isTerminal
+    ? (audit?.pqc_readiness ?? null)
+    : (pqcReadiness ?? audit?.pqc_readiness ?? null);
 
   // 0096 follow-up: the backend leaves findings triaged false positive out of
   // the coverage it serves, computed when the audit is READ. A status saved in
@@ -203,6 +214,8 @@ function AuditResultsView({ id }: { id: string | undefined }) {
   );
   const proveResults = audit?.prove_results ?? [];
   const scores = audit?.scores ?? {};
+  // While the run is live `scores.cbom` is not there yet; the card then shows no score.
+  const readinessCard = readiness && <PqcReadinessCard readiness={readiness} score={scores[CBOM]} />;
   const hasScores = Object.keys(scores).length > 0;
 
   // For prove-only audits, original findings live in config.prove.findings
@@ -249,26 +262,19 @@ function AuditResultsView({ id }: { id: string | undefined }) {
             </span>
             <span className="text-[11px] text-muted-light font-mono" title={id}>{id?.slice(0, 11)}</span>
             {findings.length > 0 && audit && (
-              <button
-                type="button"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors cursor-pointer text-muted hover:text-foreground hover:bg-cream-dark"
+              <DownloadButton
+                label={t("results.exportReport")}
                 onClick={() => {
                   const md = auditReportToMarkdown(audit, findings, audit.source_path);
-                  const blob = new Blob([md], { type: "text/markdown" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `vulture-audit-${(id ?? "report").slice(0, 8)}.md`;
-                  a.click();
-                  URL.revokeObjectURL(url);
+                  downloadBlob(
+                    new Blob([md], { type: "text/markdown" }),
+                    `vulture-audit-${(id ?? "report").slice(0, 8)}.md`,
+                  );
                 }}
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                {t("results.exportReport")}
-              </button>
+              />
             )}
+            {/* Feature 0110: the CBOM documents, whether or not there are findings */}
+            {audit && id && <DocumentDownloadButtons auditId={id} types={audit.types ?? []} />}
           </div>
           {audit?.source_path && (
             <div className="flex items-center gap-2 text-[12px] text-muted">
@@ -313,7 +319,13 @@ function AuditResultsView({ id }: { id: string | undefined }) {
             {hasScores && (
               <div className="flex gap-3">
                 {Object.entries(scores).map(([agent, score]) => (
-                  <ScoreCard key={agent} label={agentLabel(agent, t)} score={score} />
+                  <ScoreCard
+                    key={agent}
+                    label={agentLabel(agent, t)}
+                    score={score}
+                    notApplicable={scoreNotApplicable(agent, readiness)}
+                    reason={t("results.pqc.empty")}
+                  />
                 ))}
               </div>
             )}
@@ -325,6 +337,9 @@ function AuditResultsView({ id }: { id: string | undefined }) {
 
         {/* OWASP Top 10 coverage (feature 0063); categories filter (0096) */}
         {coverageCard}
+
+        {/* Post-quantum readiness (feature 0110) */}
+        {readinessCard}
 
         {/* Agent timeline - compact horizontal for completed */}
         {steps.length > 0 && (
@@ -458,7 +473,13 @@ function AuditResultsView({ id }: { id: string | undefined }) {
               <h3 className="label mb-3">{t("results.scores")}</h3>
               <div className="grid grid-cols-1 gap-3">
                 {Object.entries(scores).map(([agent, score]) => (
-                  <ScoreCard key={agent} label={agentLabel(agent, t)} score={score} />
+                  <ScoreCard
+                    key={agent}
+                    label={agentLabel(agent, t)}
+                    score={score}
+                    notApplicable={scoreNotApplicable(agent, readiness)}
+                    reason={t("results.pqc.empty")}
+                  />
                 ))}
               </div>
             </div>
@@ -471,6 +492,9 @@ function AuditResultsView({ id }: { id: string | undefined }) {
 
       {/* OWASP Top 10 coverage (feature 0063); categories filter (0096) */}
       {coverageCard}
+
+      {/* Post-quantum readiness (feature 0110) */}
+      {readinessCard}
 
       {/* Findings as they arrive */}
       {findings.length > 0 && (

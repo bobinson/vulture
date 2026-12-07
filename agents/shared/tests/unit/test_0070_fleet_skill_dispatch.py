@@ -103,6 +103,7 @@ AGENTS: list[AgentSpec] = [
     AgentSpec("asvs", "asvs_agent", "categories", "asvs_agent.skills"),
     AgentSpec("xss", "xss_agent", "categories", "xss_agent.skills"),
     AgentSpec("do178c", "do178c_agent", "categories", "do178c_agent.skills"),
+    AgentSpec("cbom", "cbom_agent", "categories", "cbom_agent.skills"),
 ]
 
 SCAN_AGENTS = [s for s in AGENTS if s.dispatches_skills]

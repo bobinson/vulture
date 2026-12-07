@@ -23,6 +23,49 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Added
 
+- **Feature 0110 — CBOM agent: a cryptography inventory with post-quantum
+  readiness.** A new agent, `cbom`, lists the cryptography a repository uses
+  (libraries from lock files and manifests, algorithm uses in code, keys and
+  certificates, TLS settings in code and server config, owners from
+  `CODEOWNERS`) and classes each item against NSA advisory PP-26-4956 (CNSA
+  2.0 and CNSA 1.0): a class (`cnsa2`, `hybrid_approved`, `cnsa2_restricted`,
+  `cnsa1_interim`, `not_approved`, `broken`, `unknown`, `not_covered`) and a
+  quantum status (`shor_vulnerable`, `pq`, `symmetric`). Key establishment,
+  signature, certificate and protocol items raise findings with the id
+  `cbom.<function>.<family>`; symmetric and hash items are listed only. The
+  result carries a readiness score over the in-scope items and a
+  `pqc_readiness` block, and the agent writes a CycloneDX 1.6 document, stored
+  per audit and served by `GET /api/audits/{id}/cbom` (`?format=csv` for a CSV
+  download; a 404 names the reason: `not_requested`, `not_built`,
+  `dropped_for_size`, `not_stored`). Skills only: no LLM, no network. The
+  agent is **opt-in**: it runs only when `cbom` is named in `--types` or ticked
+  in the UI, and no default type list includes it (`/api/agents` sends
+  `explicit_only: true`; usage lines print `opt-in: cbom`). The results page
+  gains a post-quantum readiness card and "Download CycloneDX" / "Download
+  CSV" buttons, in all six locales; the Dashboard average leaves `cbom` out.
+  Storage: Postgres migration 032 adds `audit_documents` and
+  `audits.pqc_readiness` (SQLite gets the same at startup). The vendored
+  CycloneDX 1.6, JSF, SPDX and SARIF 2.1.0 schemas and the advisory text are
+  listed in `NOTICE` and `THIRD_PARTY_LICENSES.md`. See
+  [docs/guides/cbom_agent.md](docs/guides/cbom_agent.md).
+
+- **`vulture check`: an offline check of the current repository.** `vulture
+  check --types cbom` runs the CBOM engine on your machine with the bundled
+  Python runtime: no server, no API key, no network. It scans the whole
+  repository by default, with the same ignore rules as a server audit;
+  `--changed` (staged files), `--base REF` (changed since the merge base) or
+  file names check a change set instead. It alerts only: exit 0 whatever it
+  finds, unless you pass `--exit-on <severity>` (exit 1); exit 2 is a failed
+  check, never a pass. `--output FORMAT[=PATH]` is repeatable, at most one to
+  stdout, and writes `text`, `json` (`vulture-check/1`), `sarif`, `html`,
+  `md`, `cyclonedx` and `csv`. The release ships the CI client as
+  `vulture-ci` in `~/.vulture/bin` (signed and checksummed with the tarball,
+  not linked on `PATH`); the native `vulture check` hands over to it. The CLI
+  client's `vulture scan --output` gains `sarif`, `html` and `md`, plus
+  `cyclonedx` and `csv` when `cbom` is in `--types`. See
+  [docs/guides/cli_usage.md](docs/guides/cli_usage.md) and
+  [docs/guides/ci_integration.md](docs/guides/ci_integration.md).
+
 - **Feature 0102 — Shared AST layer (`shared.ast`).** A structural layer in the
   shared agent library: tree-sitter parse tree → normalised file model → scopes
   and def-use → data flow inside one file, for JavaScript, TypeScript, Python,
@@ -129,6 +172,46 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   the CWE agent's SKILLS.md lists what they do not reach.
 
 ### Changed
+
+- **Cyclomatic complexity below 5 is now enforced in CI.** `make complexity`
+  (`scripts/complexity_gate.py`) measures every product function in
+  `backend/`, `cli/` and `agents/` (tests excluded) with gocyclo v0.6.0 and
+  radon, and a new `complexity` CI job runs it; the old report-only steps,
+  which always passed, are gone. The 1,129 functions already at 5 or more are
+  listed in `scripts/complexity_baseline.txt`: any other function at 5+, a
+  listed one that grew, or a listed one now fixed but still listed fails the
+  gate, so the list only shrinks (`make complexity-update`). 44 older Go
+  functions over 10 were refactored below 10 first.
+
+- **An unknown `vulture scan --output` value now warns.** It still writes the
+  text summary with the usual exit code, so older CI jobs keep passing, but
+  stderr now says `Warning: unknown --output "<value>", writing the text
+  summary (want ...)`. The same holds for `vulture prove --output`. `vulture
+  check --output` is strict (exit 2). Before, the fallback was silent.
+
+- **The CBOM score ring reads "n/a" when there is nothing to score.** When a
+  `cbom` run completes and finds no key-establishment, signature, certificate
+  or TLS use (`pqc_readiness.status` is `complete` and `in_scope_total` is 0),
+  the results page shows "n/a" instead of a bare 100. A failed or partial run
+  keeps its 0. The stored score is unchanged (100), so API readers should
+  check `in_scope_total`.
+
+- **Callee names are resolved only at call sites where they can affect a finding
+  (feature 0106.1), a follow-up to feature 0102.** On a file the AST layer parses, a
+  bare call's name is now resolved to a definition only where the answer can shape the
+  site: where it could change the site's key, bind a partial application, name an
+  import, or resolve to a function defined in the same file. Elsewhere the name stays
+  unresolved and the callee's function scope is never analysed.
+  - **No change in findings.** Findings are unchanged on every corpus and target
+    measured.
+  - **Faster where the analysis was being discarded.** Analysis of TypeScript code
+    was about 13% faster on one large TypeScript corpus, a gain within that
+    corpus's run-to-run spread; other languages are unchanged within measurement
+    noise.
+
+  No new flag, no wire, schema or backend change. Upgrade: restart the agents; rebuild
+  `vulture-agent-base` before the agent images. Rollback is a code revert and a redeploy
+  of the agents. See [docs/architecture/ast_layer.md](docs/architecture/ast_layer.md).
 
 - **L5 judge: a refuted claim dismisses a finding.** The judge now answers a second question
   per finding, `claim_holds`: does the weakness the finding claims exist at all, separately
@@ -726,6 +809,172 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   `cwe.next_middleware_matcher.bypass` must filter on that check id instead.
 
 ### Fixed
+
+- **0110 live CBOM scans: four defects found scanning OpenStack 2025.1 and a
+  large private repository.**
+  - **An audit with no source is refused unless it only names discover or
+    prove.** `POST /api/audits` (and a pipeline's scan stage) used to accept an
+    empty `source_id` with any agent: each agent then scanned its own working
+    directory, and the run was stored as `completed`, scope `full`, score 100.
+    It is now a 400 (`source_id is required: only discover and prove run
+    without a source`); an empty `types` list (the default scanners) needs a
+    source too. The agents' shared runner also refuses an empty or blank
+    source path: one `ERROR:` line, no result, run `failed`.
+  - **A pipeline with only a target URL runs discover, then prove.** Asking
+    for `prove` used to add a scan stage even with no source; that scan read
+    the agents' own folder, and its findings were fed to discover. Without a
+    source, prove now needs discover alone: discover maps the live target and
+    prove probes the endpoints it found. A `scan` stage without a source is
+    refused with a 400 before anything is stored (it was a 500).
+  - **One unreadable folder no longer fails a whole source.** The file count
+    behind `POST /api/sources` stopped at the first folder it could not read
+    (a database backup owned by another user) and answered 500. A folder below
+    the root that cannot be read is now skipped, as the scanner skips it; an
+    unreadable root still fails.
+    Staging (the copy of a source a container plugin scans) had the same
+    fault, for folders and for files: it now skips a folder or file it may
+    not read; an unreadable root, and any error but permission, still fail.
+  - **A folder the scanner cannot read is reported, not skipped in silence.**
+    Before, a folder it was not allowed to list was skipped and the run still
+    said complete; a folder it could not even search (mode 000) crashed the
+    whole run on its `pyvenv.cfg` or `.gitignore` lookup. Now every agent's
+    result carries `unreadable_dirs`, a `WARNING:` line names the folders, and
+    `degraded_reason` says so (the results page shows it). Each such folder is
+    also a pruned prefix, so lineage never marks a finding beneath it fixed.
+    The CBOM agent lists each in `incomplete_sources` (`unreadable`), and its
+    readiness is `partial` with score 0, as for any incomplete inventory (the
+    run is not failed); its CycloneDX document says `incomplete`, and
+    `vulture check` lists each folder as not scanned.
+  - **CBOM: a PEM marker with no encoded body is not key material.** A
+    `-----BEGIN CERTIFICATE-----` in a string constant, a regular expression
+    or placeholder text was listed as an `unknown` certificate or key, with a
+    finding and an `incomplete_sources` entry (5 of the 10 `UNKNOWN` findings
+    on OpenStack). Such a block now gives nothing. A body counts when one of
+    its lines is base64 alone or it holds a base64 run of 16 or more
+    characters, so damaged, truncated or elided material is still `unknown`.
+  - **CBOM: a PEM block never holds another BEGIN marker.** A list of
+    marker constants (`b"-----BEGIN CERTIFICATE-----", b"-----BEGIN PKCS7-----",
+    ...`) was paired with an END marker hundreds of lines later, and the code
+    between was read as an `unknown` certificate (pqhunter); a truncated test
+    block was likewise merged with the whole block after it. Each END marker
+    now closes only the last BEGIN since the END before it (RFC 7468), so
+    those give nothing, and the whole block is still read, at its own line.
+  - **CWE: private keys are read with the shared PEM parser.** The CWE
+    secret scan had its own PEM regex, with three flaws: a key written on one
+    line with escaped `\n` (JSON, a string literal) kept its key material in
+    the finding's snippet, unredacted; a pair of marker constants with code
+    between them was a critical "Hardcoded private key"; and a key after a
+    list of marker constants was reported at the first constant. It now uses
+    `shared.crypto.pem`, the CBOM agent's parser, whose body rule
+    (`has_body`) moved there from the CBOM agent; each block also carries
+    the line of its END marker.
+    The CWE weak-key check (`crypto_check`, an inline key's RSA size) takes
+    its block from the same parser, so all three readers agree on what a
+    block is; a block whose END label is not its BEGIN label is no longer
+    read.
+  - **CBOM: a legacy encrypted private key is typed by its label.**
+    `Proc-Type: 4,ENCRYPTED` under `RSA PRIVATE KEY` is now an RSA key (`EC`
+    and `DSA` likewise), size unread, so its `encrypted` entry stays. PKCS #8
+    `ENCRYPTED PRIVATE KEY` names no family and stays `unknown`.
+
+- **0110 live LLM check: four defects that kept an LLM run from working.**
+  Found running the LLM tier against a local model (strata) on juice-shop and
+  this repository.
+  - **The context window is now asked from the model's own API, for every
+    provider.** With `VULTURE_LLM_CTX_SIZE` unset, the broker asks the API in
+    the background, with the same base URL and key as the LLM calls and through
+    the same egress checks: `GET {base}/models` for OpenAI-style servers
+    (local, remote gateways and OpenAI), `GET {base}/v1/models/{id}` for
+    Anthropic, `GET {base}/models/{id}` for Gemini. A local OpenAI-compatible
+    server is still asked LM Studio's listing first. The first field present
+    wins: `loaded_context_length`, `max_model_len`, then the provider's
+    published limit (`context_length`, `max_input_tokens`, `inputTokenLimit`).
+    LM Studio's `max_context_length` and llama.cpp's `n_ctx` are still not read
+    (they name an advertised maximum, not the loaded window). An answer may be
+    larger than any built-in table entry (up to 16M tokens). With no window in
+    the answer, the table, then the family guess, then the default answer as
+    before. A rejected key (401/403) stops the asking, and so does a listing
+    larger than 16 MiB; after a context overflow, a published limit that does
+    not lower the window that overflowed is not used again (a loaded window
+    is re-measured and kept, as before).
+    Before, cloud and remote models were never asked, and a local server
+    without LM Studio's listing (strata, vLLM) was sized at a 32K guess. This
+    replaces 0074's "cloud and remote are never probed" rule.
+  - **The backend's per-agent timeout now covers the agent's own ceiling.**
+    Unset, `VULTURE_AGENT_PROXY_TIMEOUT_SEC` is now
+    `VULTURE_AGENT_MAX_AUDIT_SECONDS + VULTURE_LLM_CALL_TIMEOUT_SEC` (1339 s
+    with nothing set), never below 600 s. Before, the 600 s default cut agents
+    off mid-sweep. An explicit value is kept as given and still warns when too
+    low.
+  - **The LLM preflight reads the right field.** It read `status.healthy`,
+    which does not exist, so every check reported "unreachable", and
+    `VULTURE_LLM_PREFLIGHT=enforce` skipped the LLM tier on every run.
+  - **Each native install has its own L5 cache.** The launcher now gives the
+    agents `VULTURE_L5_CACHE_PATH=<VULTURE_HOME>/l5_cache.db` (unless set).
+    The default install keeps the file it has, so its stored evidence quotes
+    are kept; any other install stops sharing that file. Dev mode is unchanged.
+  - **The default turn limit per LLM call is now 50** (was 12). At 12, every
+    batch on a local reasoning model stopped with `MaxTurnsExceeded`, so a
+    default run added no LLM findings; with the limit raised, the same chaos
+    scan of juice-shop added 43. `VULTURE_LLM_MAX_TURNS` still overrides it.
+
+- **A project kept under a folder named `tests`, `build`, `data`, `.cache`
+  and the like is no longer treated as test or build code.** Two path checks
+  read the whole absolute path, so the folders above the project counted: a
+  project at `~/tests/app` had every file skipped as a test by the skills and
+  the LLM tier, and one at `/srv/data/app` or `~/.cache/x` had every finding
+  demoted by L1. Both now read only the part of the path below the scan root.
+  Other path classifiers (fixture, generated, docs) still read the whole path;
+  `vulture check` already avoids them by choosing a neutral temp folder.
+
+- **One install no longer stops another install's plugin containers.** Plugin
+  containers are named `vulture-agent-<plugin>` by every install, and two
+  installs on one machine share one docker daemon, so at start the plugin
+  supervisor stopped any such container its own install did not use, including
+  another install's running plugin; with that plugin enabled it would have
+  force-removed it. The supervisor now labels each container it starts with
+  its install's owner id (`vulture.owner`, a hash of the database location),
+  and never stops or removes a running container without its own label. Upgrade
+  note: a plugin with `restart: always` or `unless-stopped` keeps running
+  through a restart, unlabelled, so after upgrading it is reported as held by
+  another install; free it once with `docker rm -f vulture-agent-<plugin>`.
+  Scope: this covers native installs, which keep their data in different
+  places. Two docker compose stacks would get the same id (both backends see
+  the same DSN), but the compose backend has no docker CLI or socket and runs
+  no plugins.
+
+- **A finding report page no longer sorts a target's whole lineage.** A new
+  index (migration 034 on Postgres; created at start on SQLite) holds one
+  target's unmerged rows in the page's order, so a page is read in index
+  order instead of sorting every row of the target first.
+  `TestPGTargetPageUsesIndex` and `TestSQLiteTargetPageUsesIndex` fail
+  without it.
+
+- **Upgrading the native install no longer deletes your data.** Re-running
+  `install.sh` over an existing `~/.vulture` swapped in the new release and
+  then deleted the old folder, taking the database (`data/`), `config/.env`
+  (so a new JWT secret signed everyone out), `token` and plugin choices with
+  it, although the upgrade guide said `.env` was kept. The installer now
+  copies every entry the release does not ship into the new install before
+  the old one is removed; an aborted upgrade still restores the old install
+  whole. Tested by `scripts/tests/test_install_upgrade_state.sh` (run in CI).
+
+- **A lineage row's severity now follows the latest scan.** A row kept the
+  severity of the scan that first raised it, so a finding accepted at medium
+  that later rose to high still showed medium. Now every row a scan touches
+  gets one severity per scan, for every agent. If a rule-based
+  (deterministic) finding resolves to the row, the row takes the worst
+  rule-based severity, up or down. If only LLM findings resolve to it, the
+  severity can only rise, never fall (lowering an LLM row is a human call).
+  When the dedup merged one of the agent's own rule findings into an LLM
+  finding, the row follows that rule finding, not the model; another agent's
+  merged rule finding never decides it. A row that existed before the scan
+  and changes severity gets one `severity_changed` lineage event (notes
+  `<old>-><new>`), shown in the finding's timeline as "Severity changed" with
+  the old and new severity (for example medium → high), in all six locales; a
+  row the scan creates takes its severity silently.
+  Status, title and category are never changed. Postgres migration 033 lets
+  `lineage_events` accept the new event type (SQLite needs nothing).
 
 - **The Apple Silicon release tarball builds again.** Its release job ran on the `macos-14`
   runner image, which GitHub retired on 2026-11-02, so the job was refused before it started

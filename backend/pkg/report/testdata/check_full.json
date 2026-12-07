@@ -1,0 +1,169 @@
+{
+  "schema": "vulture-check/1",
+  "tool_version": "0.0.0-test",
+  "policy": {
+    "id": "nsa-pp-26-4956",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "verdict": "pass",
+  "exit_on": null,
+  "selection": {
+    "mode": "full"
+  },
+  "files_selected": 3,
+  "scanned": [
+    "crypto/keys.go",
+    "crypto/tls.go",
+    "svc/sign.py"
+  ],
+  "not_scanned": [
+    {
+      "path": "vendor/big.jar",
+      "reason": "too_large"
+    },
+    {
+      "path": "docs/old.md",
+      "reason": "unreadable"
+    }
+  ],
+  "engines": [
+    {
+      "type": "cbom",
+      "status": "complete",
+      "errors": [],
+      "inventory": {
+        "score": 43,
+        "pqc_readiness": {
+          "status": "complete",
+          "scope": "full",
+          "policy": {
+            "id": "nsa-pp-26-4956",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "in_scope_total": 7,
+          "ready": 3,
+          "not_ready": 4,
+          "counts": {
+            "cnsa2": 3,
+            "not_approved": 3,
+            "cnsa1_interim": 1
+          },
+          "by_function": {
+            "key_establishment": {
+              "not_approved": 2
+            },
+            "signature": {
+              "cnsa1_interim": 1,
+              "cnsa2": 3
+            },
+            "protocol": {
+              "not_approved": 1
+            }
+          },
+          "quantum": {
+            "shor_vulnerable": 4,
+            "pq": 3,
+            "symmetric": 0
+          },
+          "shor_vulnerable_key_establishment": 3,
+          "libraries": 2,
+          "incomplete_sources": [],
+          "incomplete_sources_total": 0,
+          "document": "not_built"
+        }
+      }
+    }
+  ],
+  "files_skipped": 0,
+  "findings": [
+    {
+      "check_id": "cbom.key_establishment.rsa",
+      "agent_type": "cbom",
+      "title": "RSA-2048 key generation",
+      "description": "Class not_approved. Seen next to AKIAIOSFODNN7EXAMPLE in the same file.",
+      "severity": "high",
+      "category": "CWE-326",
+      "file_path": "crypto/keys.go",
+      "line_start": 12,
+      "line_end": 12,
+      "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+      "recommendation": "Move key establishment to ML-KEM-1024.",
+      "references": [
+        "cbom:crypto-rsa-2048",
+        "owner:@crypto-team",
+        "nsa:pp-26-4956:31"
+      ]
+    },
+    {
+      "check_id": "cbom.signature.ecdsa",
+      "agent_type": "cbom",
+      "title": "ECDSA-P256 signature",
+      "description": "Class cnsa1_interim.",
+      "severity": "medium",
+      "category": "pqc.signature",
+      "file_path": "svc/sign.py",
+      "line_start": 40,
+      "line_end": 40,
+      "code_snippet": "snippetMarkerXYZ = ec.generate_private_key(ec.SECP256R1())",
+      "recommendation": "Move signatures to ML-DSA-87.",
+      "references": [
+        "cbom:crypto-ecdsa-p256",
+        "owner:@platform",
+        "nsa:pp-26-4956:20"
+      ]
+    },
+    {
+      "check_id": "cbom.signature.ecdsa",
+      "agent_type": "cbom",
+      "title": "ECDSA-P384 signature",
+      "description": "Class cnsa1_interim.",
+      "severity": "low",
+      "category": "pqc.signature",
+      "file_path": "svc/sign.py",
+      "line_start": 88,
+      "line_end": 88,
+      "code_snippet": "key = ec.generate_private_key(ec.SECP384R1())",
+      "recommendation": "Move signatures to ML-DSA-87.",
+      "references": [
+        "cbom:crypto-ecdsa-p384",
+        "owner:@platform",
+        "nsa:pp-26-4956:21"
+      ]
+    },
+    {
+      "check_id": "cbom.protocol.tls",
+      "agent_type": "cbom",
+      "title": "TLS 1.0 enabled",
+      "description": "Class broken. Rotate the token ghp_abcdefghijklmnopqrstuvwxyz0123 found nearby.",
+      "severity": "high",
+      "category": "CWE-327",
+      "file_path": "crypto/tls.go",
+      "line_start": 5,
+      "line_end": 5,
+      "code_snippet": "MinVersion: tls.VersionTLS10,",
+      "recommendation": "Disable TLS below 1.2; rotate ghp_abcdefghijklmnopqrstuvwxyz0123.",
+      "references": [
+        "cbom:crypto-tls-10",
+        "owner:@crypto-team",
+        "nsa:pp-26-4956:45"
+      ]
+    },
+    {
+      "check_id": "cbom.certificate.rsa",
+      "agent_type": "cbom",
+      "title": "<script>alert(1)</script> Certificate",
+      "description": "<b>bold</b> description",
+      "severity": "info",
+      "category": "pqc.certificate",
+      "file_path": "certs/<evil>.pem",
+      "line_start": 1,
+      "line_end": 1,
+      "code_snippet": "<img src=x onerror=alert(1)>",
+      "recommendation": "Confirm the use.",
+      "references": [
+        "cbom:crypto-cert-1",
+        "nsa:pp-26-4956:4"
+      ]
+    }
+  ]
+}

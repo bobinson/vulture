@@ -557,6 +557,15 @@ func (r *PostgresLineageRepo) MarkSeen(id, auditID string) error {
 	return nil
 }
 
+// UpdateSeverity: see LineageRepository.UpdateSeverity.
+func (r *PostgresLineageRepo) UpdateSeverity(id, severity string) error {
+	if _, err := r.db.Exec(`UPDATE finding_lineage SET severity = $1, updated_at = now() WHERE id = $2`,
+		severity, id); err != nil {
+		return fmt.Errorf("update lineage severity: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresLineageRepo) ApplyEvidence(id string, ev LineageEvidenceUpdate) error {
 	sets := "evidence_file_hash = $1, last_seen_audit_id = $2, updated_at = now()"
 	args := []interface{}{ev.FileHash, nullIfEmpty(ev.AuditID)}

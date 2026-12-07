@@ -10,6 +10,7 @@ cached; this layer doesn't trust that and re-caches defensively).
 from __future__ import annotations
 
 import functools
+import os
 import pathlib
 import re
 from collections.abc import Sequence
@@ -18,6 +19,7 @@ from typing import Any
 from shared.anchor import ANCHOR_CHECK_ID, anchor_weight
 from shared.env import env_truthy
 from shared.lines import parse_line
+from shared.tools.file_scanner import path_below_root
 
 from .refutation import REFUTATION_MAP, Scope, obligation_check, route_model_for
 from .types import ValidationCheck
@@ -193,20 +195,38 @@ SANITIZER_MAP: dict[str, list[re.Pattern[str]]] = {
 }
 
 
+def _path_in_project(file_path: str) -> str:
+    """The part of *file_path* below the scan root (see path_below_root).
+
+    Rule findings carry absolute paths, and the folders ABOVE the scan root are
+    where the user keeps the project, not part of it: a project stored under
+    `/srv/data/` or `~/build/` must not be classified as data or build output.
+    """
+    if not _l1_source_root:
+        return file_path
+    return path_below_root(file_path, os.path.normpath(_l1_source_root))
+
+
 def _path_check(file_path: str) -> ValidationCheck:
-    """Path classifier — neutral / demote / promote based on the path."""
+    """Path classifier — neutral / demote / promote based on the path inside
+    the scanned project."""
     if not file_path:
         return ValidationCheck(
             id="path", result="neutral", weight=0.0,
             reason="file_path is empty (dependency-policy finding)",
         )
-    if _DEMOTING_PATH_RE.search(file_path):
+    return _classify_path(file_path, _path_in_project(file_path))
+
+
+def _classify_path(file_path: str, inner: str) -> ValidationCheck:
+    """Demote / promote / neutral by *inner*; the extras keep *file_path*."""
+    if _DEMOTING_PATH_RE.search(inner):
         return ValidationCheck(
             id="path", result="demoted", weight=-0.20,
             reason="path matches test/vendor/docs/examples",
             extras={"file_path": file_path},
         )
-    if _PROMOTING_PATH_RE.search(file_path):
+    if _PROMOTING_PATH_RE.search(inner):
         return ValidationCheck(
             id="path", result="promoted", weight=0.10,
             reason="path matches production entry point",

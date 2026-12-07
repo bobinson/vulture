@@ -1,6 +1,19 @@
-import { defineConfig, devices } from "@playwright/test";
+import { existsSync } from "node:fs";
+import { defineConfig, devices, type Project } from "@playwright/test";
 
 const devPort = parseInt(process.env.VITE_DEV_PORT ?? "23000", 10);
+
+// Feature 0110 (D21): Google Chrome runs as its own project when it is
+// installed at its standard place; the bundled chromium, firefox and webkit
+// always run. Detected, not configured, so no switch is needed.
+const CHROME_PATHS = [
+  "/opt/google/chrome/chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+];
+const chromeProjects: Project[] = CHROME_PATHS.some((p) => existsSync(p))
+  ? [{ name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } }]
+  : [];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -28,6 +41,7 @@ export default defineConfig({
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
     },
+    ...chromeProjects,
   ],
   webServer: process.env.CI
     ? undefined

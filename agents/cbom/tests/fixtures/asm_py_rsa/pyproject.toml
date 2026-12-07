@@ -1,0 +1,9 @@
+[tool.poetry]
+name = "keysvc"
+version = "0.1.0"
+description = "key service"
+authors = ["Example <dev@example.invalid>"]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+cryptography = "42.0.5"

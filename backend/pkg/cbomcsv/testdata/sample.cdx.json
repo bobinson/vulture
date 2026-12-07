@@ -1,0 +1,72 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-04T00:00:00Z",
+    "tools": {"components": [{"type": "application", "name": "vulture cbom agent", "version": "0.0.0"}]},
+    "component": {"type": "application", "name": "sample", "bom-ref": "source"},
+    "properties": [
+      {"name": "vulture:scope", "value": "full"},
+      {"name": "vulture:status", "value": "complete"},
+      {"name": "vulture:policy", "value": "test"}
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/aes/256/symmetric",
+      "name": "AES",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {"primitive": "ae", "parameterSetIdentifier": "256", "mode": "gcm", "nistQuantumSecurityLevel": 5}
+      },
+      "evidence": {"occurrences": [
+        {"location": "svc/main.go", "line": 7, "additionalContext": "owners=dev@example.com"}
+      ]},
+      "properties": [
+        {"name": "vulture:pqc_class", "value": "cnsa2"},
+        {"name": "vulture:quantum", "value": "symmetric"},
+        {"name": "vulture:policy_row", "value": "1"}
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa/2048/key_establishment",
+      "name": "RSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {"primitive": "pke", "parameterSetIdentifier": "2048", "nistQuantumSecurityLevel": 0}
+      },
+      "evidence": {"occurrences": [
+        {"location": "app/keys.py", "line": 12, "additionalContext": "owners=@team-a @team-b"},
+        {"location": "app/other.py", "line": 40}
+      ]},
+      "properties": [
+        {"name": "vulture:pqc_class", "value": "not_approved"},
+        {"name": "vulture:quantum", "value": "shor_vulnerable"},
+        {"name": "vulture:policy_row", "value": "31"}
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/cryptography@42.0.5",
+      "name": "cryptography",
+      "version": "42.0.5",
+      "purl": "pkg:pypi/cryptography@42.0.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/requests@2.31.0",
+      "name": "requests",
+      "version": "2.31.0",
+      "purl": "pkg:pypi/requests@2.31.0"
+    }
+  ],
+  "dependencies": [
+    {"ref": "pkg:pypi/cryptography@42.0.5", "provides": ["crypto/rsa/2048/key_establishment"]},
+    {"ref": "pkg:pypi/requests@2.31.0"}
+  ],
+  "compositions": [{"aggregate": "complete"}]
+}

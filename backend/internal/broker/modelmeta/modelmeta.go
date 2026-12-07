@@ -140,7 +140,7 @@ func ResolveMeasuredContextWindow(model, override string, measured int) (int, st
 	if n, ok := parseOverride(override); ok {
 		return n, SourceEnv
 	}
-	if measured > 0 && measured <= MaxRegistryWindow {
+	if measured > 0 && measured <= MaxMeasuredWindow {
 		return measured, SourceProbe
 	}
 	return contextWindowWithSource(model)
@@ -150,6 +150,11 @@ func ResolveMeasuredContextWindow(model, override string, measured int) (int, st
 // family). A measured window above it is not a value (0074 #13): a probe may
 // correct the registry, never raise the window without bound.
 var MaxRegistryWindow = registryMax()
+
+// MaxMeasuredWindow is the largest window a provider's answer may set (0110):
+// above the registry, because a provider may publish a larger window than any
+// entry, yet bounded, so a garbage number is no value. 16M tokens.
+const MaxMeasuredWindow = 1 << 24
 
 func registryMax() int {
 	m := DefaultContextWindow

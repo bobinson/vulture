@@ -78,18 +78,16 @@ func (s *pipelineService) SetRunner(r PipelineRunner) {
 }
 
 func (s *pipelineService) CreatePipeline(req *model.PipelineRequest) (*model.Pipeline, error) {
-	stages := expandStages(req.Stages, req.SourceID != "")
-	cfg := req.Config
-	if cfg == nil {
-		cfg = json.RawMessage("{}")
+	stages, err := pipelineStages(req)
+	if err != nil {
+		return nil, err
 	}
-
 	pipeline := &model.Pipeline{
 		ID:        generateID(req.SourceID),
 		TargetURL: req.TargetURL,
 		SourceID:  req.SourceID,
 		Stages:    stages,
-		Config:    cfg,
+		Config:    configOrEmpty(req.Config),
 		Status:    model.PipelineStatusPending,
 		CreatedAt: time.Now().UTC(),
 	}
@@ -335,16 +333,30 @@ func scanTypesFromConfig(pipelineConfig json.RawMessage) []string {
 	return types
 }
 
+// pipelineStages expands the requested stages and refuses a scan stage
+// without a source (feature 0110), before anything is stored.
+func pipelineStages(req *model.PipelineRequest) ([]string, error) {
+	stages := expandStages(req.Stages, req.SourceID != "")
+	if req.SourceID == "" && slices.Contains(stages, "scan") {
+		return nil, InvalidInput(errSourceRequired)
+	}
+	return stages, nil
+}
+
+// stagePrereqs maps each stage to the stages it needs first. With a source,
+// discover is enriched by the scan's findings and prove verifies them. Without
+// one there is nothing to scan (feature 0110): prove needs discover alone, so
+// it probes the surface discover mapped.
+func stagePrereqs(hasSource bool) map[string][]string {
+	if !hasSource {
+		return map[string][]string{"scan": {}, "discover": {}, "prove": {"discover"}}
+	}
+	return map[string][]string{"scan": {}, "discover": {"scan"}, "prove": {"scan", "discover"}}
+}
+
 // expandStages auto-expands requested stages to include prerequisites.
 func expandStages(requested []string, hasSource bool) []string {
-	prereqs := map[string][]string{
-		"scan":     {},
-		"discover": {},
-		"prove":    {"scan", "discover"},
-	}
-	if hasSource {
-		prereqs["discover"] = []string{"scan"}
-	}
+	prereqs := stagePrereqs(hasSource)
 
 	seen := make(map[string]bool)
 	var result []string

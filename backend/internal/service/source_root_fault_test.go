@@ -13,7 +13,7 @@ import (
 
 	"github.com/vulture/backend/internal/model"
 	"github.com/vulture/backend/internal/pathutil"
-	"github.com/vulture/backend/internal/textutil"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 // Local ingest when the source root itself is unavailable (feature 0102), and

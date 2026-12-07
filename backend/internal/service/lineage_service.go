@@ -389,27 +389,71 @@ func (s *lineageService) checkableRows(target TargetIdentity, source *model.Sour
 // the row was closed) for one that has. mapping is the run's compliance
 // mapping (feature 0096 §4.2), nil on a run without one; every sighting then
 // carries the labels it implies for that mapping's edition, and only those.
+//
+// Feature 0110 D37: once every finding is recorded, each row the scan touched
+// gets ONE severity (lineage_severity.go). It runs here, before the closure
+// pass, so a severity_changed event is never newer than the scan's own
+// `reported` observation of the row.
 func (s *lineageService) upsertFindings(audit *model.Audit, source *model.Source, target TargetIdentity,
 	findings []model.Finding, mapping *model.ComplianceMapping) {
 	if source == nil || len(findings) == 0 {
 		return
 	}
-	now := time.Now().UTC()
-	existingMap := s.lookupExisting(findings, target, source)
+	u := &scanUpsert{
+		audit: audit, source: source, target: target, mapping: mapping, now: time.Now().UTC(),
+		existing:   s.lookupExisting(findings, target, source),
+		severities: severityTally{},
+	}
 	for i := range findings {
-		f := findings[i]
-		if f.Fingerprint == "" {
-			continue
-		}
-		if existing := resolveExisting(existingMap, &f); existing != nil {
-			if err := s.updateExistingLineage(existing, audit, source, target, &f, mapping.LineagePatch(f.Category, f.AbsorbedCategories...), now); err != nil {
-				log.Printf("[lineage] update error id=%s: %v", existing.ID, err)
-			}
-			continue
-		}
-		if err := s.createNewLineage(audit, source, target, &f, mapping.LineagePatch(f.Category, f.AbsorbedCategories...), now); err != nil {
-			log.Printf("[lineage] create error: %v", err)
-		}
+		s.recordFinding(u, &findings[i])
+	}
+	s.applySeverities(u.severities, audit, source)
+}
+
+// scanUpsert is the state one upsertFindings call shares across its findings.
+type scanUpsert struct {
+	audit      *model.Audit
+	source     *model.Source
+	target     TargetIdentity
+	mapping    *model.ComplianceMapping
+	now        time.Time
+	existing   map[string]*model.FindingLineage
+	severities severityTally
+}
+
+func (u *scanUpsert) labels(f *model.Finding) map[string][]string {
+	return u.mapping.LineagePatch(f.Category, f.AbsorbedCategories...)
+}
+
+func (s *lineageService) recordFinding(u *scanUpsert, f *model.Finding) {
+	if f.Fingerprint == "" {
+		return
+	}
+	if existing := resolveExisting(u.existing, f); existing != nil {
+		s.recordExisting(u, existing, f)
+		return
+	}
+	s.recordNew(u, f)
+}
+
+// recordExisting notes the row's severity BEFORE the update: the update never
+// writes it, and the shared pointer in u.existing keeps the pre-scan value.
+func (s *lineageService) recordExisting(u *scanUpsert, existing *model.FindingLineage, f *model.Finding) {
+	u.severities.note(existing.ID, existing.Severity, false, f)
+	if err := s.updateExistingLineage(existing, u.audit, u.source, u.target, f, u.labels(f), u.now); err != nil {
+		log.Printf("[lineage] update error id=%s: %v", existing.ID, err)
+	}
+}
+
+// recordNew creates the row. A row that was written counts for severity even
+// when its detected event failed.
+func (s *lineageService) recordNew(u *scanUpsert, f *model.Finding) {
+	id, err := s.createNewLineage(u.audit, u.source, u.target, f, u.labels(f), u.now)
+	if err != nil {
+		log.Printf("[lineage] create error: %v", err)
+	}
+	if id != "" {
+		u.severities.note(id, string(f.Severity), true, f)
 	}
 }
 
@@ -505,8 +549,10 @@ func resolveExisting(existingMap map[string]*model.FindingLineage, f *model.Find
 	return nil
 }
 
+// createNewLineage writes a new row and returns its id ("" when the write
+// failed). The id is what lets the severity step treat the row as one.
 func (s *lineageService) createNewLineage(audit *model.Audit, source *model.Source, target TargetIdentity,
-	f *model.Finding, labels map[string][]string, now time.Time) error {
+	f *model.Finding, labels map[string][]string, now time.Time) (string, error) {
 	l := &model.FindingLineage{
 		Fingerprint:   f.Fingerprint,
 		SourcePath:    source.Path,
@@ -543,9 +589,9 @@ func (s *lineageService) createNewLineage(audit *model.Audit, source *model.Sour
 		ComplianceLabels: labels,
 	}
 	if err := s.repo.UpsertLineage(l); err != nil {
-		return fmt.Errorf("create lineage: %w", err)
+		return "", fmt.Errorf("create lineage: %w", err)
 	}
-	return s.repo.AddEvent(&model.LineageEvent{
+	return l.ID, s.repo.AddEvent(&model.LineageEvent{
 		LineageID: l.ID,
 		EventType: model.LineageEventDetected,
 		AuditID:   audit.ID,

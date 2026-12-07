@@ -21,8 +21,8 @@ import (
 	"github.com/vulture/backend/internal/model"
 	"github.com/vulture/backend/internal/pathutil"
 	"github.com/vulture/backend/internal/service"
-	"github.com/vulture/backend/internal/textutil"
 	"github.com/vulture/backend/pkg/agentregistry"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 type StreamHandler struct {
@@ -235,12 +235,12 @@ func (h *StreamHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// synchronously by POST, then the run goroutine blocks in drainResult for the
 	// whole scan) is live — attaching is correct, and treating it as an orphan
 	// would mark a running audit FAILED and hand the client a fake RunFinished.
-	if b, ok := h.runs.Get(auditID); ok && (!b.IsEmpty() || !b.Closed()) {
+	if b, ok := h.attachableRun(auditID); ok {
 		h.attachToRun(r, sseWriter, auditID, b)
 		return
 	}
 
-	if audit.Status == model.AuditStatusCompleted || audit.Status == model.AuditStatusFailed {
+	if isTerminalAuditStatus(audit.Status) {
 		h.replayCompletedAudit(sseWriter, audit)
 		return
 	}
@@ -255,21 +255,52 @@ func (h *StreamHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 2. Otherwise nothing owns this audit — the process restarted mid-run (the
 	//    registry is per-process, with no durable claim). Say so, rather than
 	//    silently re-dispatching every agent over the earlier partial results.
-	if !autoDispatchEnabled() {
-		log.Printf("[stream] audit=%s lazy dispatch (VULTURE_AUDIT_AUTODISPATCH is off)", auditID)
-		if b, ok := h.runs.Open(auditID, historyFrames()); ok {
-			go h.runAudit(auditID, b)
-			h.attachToRun(r, sseWriter, auditID, b)
-			return
-		}
-		// Lost the race to a concurrent connection; attach to the winner.
-		if b, ok := h.runs.Get(auditID); ok {
-			h.attachToRun(r, sseWriter, auditID, b)
-			return
-		}
+	if h.lazyDispatch(r, sseWriter, auditID) {
+		return
 	}
 
 	h.notifyOrphaned(sseWriter, audit)
+}
+
+// attachableRun returns the audit's broadcaster when a client should attach
+// to it: it has events, or it is still live. A closed, empty one is left out
+// (see ServeHTTP).
+func (h *StreamHandler) attachableRun(auditID string) (*broadcaster, bool) {
+	b, ok := h.runs.Get(auditID)
+	if !ok || (b.IsEmpty() && b.Closed()) {
+		return nil, false
+	}
+	return b, true
+}
+
+// isTerminalAuditStatus reports whether an audit has finished, well or not.
+func isTerminalAuditStatus(s model.AuditStatus) bool {
+	return s == model.AuditStatusCompleted || s == model.AuditStatusFailed
+}
+
+// lazyDispatch is the pre-0071 path, used only when the rollback switch
+// turned dispatch-on-create off: it starts the run here and attaches to it.
+// It reports whether it attached the client to a run.
+func (h *StreamHandler) lazyDispatch(r *http.Request, sseWriter *agui.SSEWriter, auditID string) bool {
+	if autoDispatchEnabled() {
+		return false
+	}
+	log.Printf("[stream] audit=%s lazy dispatch (VULTURE_AUDIT_AUTODISPATCH is off)", auditID)
+	b, ok := h.lazyRun(auditID)
+	if ok {
+		h.attachToRun(r, sseWriter, auditID, b)
+	}
+	return ok
+}
+
+// lazyRun opens the audit's run and starts it. If another connection opened
+// it first (it lost the race), it returns that winner's run instead.
+func (h *StreamHandler) lazyRun(auditID string) (*broadcaster, bool) {
+	if b, ok := h.runs.Open(auditID, historyFrames()); ok {
+		go h.runAudit(auditID, b)
+		return b, true
+	}
+	return h.runs.Get(auditID)
 }
 
 // attachToRun streams a run's history-so-far followed by its live tail. The
@@ -315,7 +346,7 @@ func (h *StreamHandler) attachToRun(r *http.Request, sseWriter *agui.SSEWriter, 
 // owner. On a read-only replica the write simply fails and is logged.
 func (h *StreamHandler) notifyOrphaned(sseWriter *agui.SSEWriter, audit *model.Audit) {
 	log.Printf("[stream] audit=%s is %s but no run owns it (orphaned by a restart?)", audit.ID, audit.Status)
-	if audit.Status != model.AuditStatusCompleted && audit.Status != model.AuditStatusFailed {
+	if !isTerminalAuditStatus(audit.Status) {
 		h.failAudit(audit.ID, "interrupted: the backend restarted while this audit was running")
 	}
 	sink := newDirectSink(sseWriter, audit.ID)
@@ -427,6 +458,10 @@ func (h *StreamHandler) runAudit(auditID string, b *broadcaster) {
 	log.Printf("[dispatch] run complete audit=%s findings=%d proveResults=%d scores=%v",
 		audit.ID, len(res.Findings), len(res.ProveResults), res.Scores)
 	audit.OwaspCoverage = res.OwaspCoverage
+	// Feature 0110 §5.12: the document first, so a failed save can still mark
+	// the readiness block and the degraded reason the terminal update writes.
+	h.storeCbomDocument(audit.ID, &res)
+	audit.PQCReadiness = res.PQCReadiness
 	// Feature 0080: a cancelled run must never be recorded as a success. The
 	// ctx error is downgraded upstream to an agentUnavailable notice that lacks
 	// the "ERROR:" prefix collectErrorText requires, so res.AgentError is empty
@@ -544,6 +579,11 @@ type DrainResult struct {
 	// "completed" — the one signal from an agent, like prove, that reports
 	// without a result snapshot (see missingRequestedAgents).
 	Finished map[string]bool
+	// PQCReadiness and CbomDocument are the pqc_readiness block and the
+	// CycloneDX document of the result whose backend-assigned agent type is
+	// cbom (feature 0110 §5.12); nil when it sent none.
+	PQCReadiness json.RawMessage
+	CbomDocument json.RawMessage
 }
 
 func drainResult(eventCh <-chan *model.AgUIEvent, auditID string, sink EventSink) DrainResult {
@@ -575,6 +615,8 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 	// Feature 0096: the OWASP agent's validated mapping, if it sent one.
 	var mapping *model.ComplianceMapping
 	finished := map[string]bool{}
+	// Feature 0110: the cbom readiness block and document.
+	var cbom cbomCapture
 	for evt := range eventCh {
 		if evt == nil {
 			// processEvent and WriteEvent both dereference evt.Type unguarded.
@@ -583,14 +625,7 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 		if finishedRun(evt) {
 			finished[evt.AgentType] = true
 		}
-		if evt.Type == model.EventStateSnapshot && evt.AgentType != "" {
-			snapshotAgents[evt.AgentType] = true
-			// Read the 0091 keys off the same bytes the findings parser reads,
-			// via its own envelope so neither half can cost the other.
-			prev := scanOutcomes[evt.AgentType]
-			scanOutcomes[evt.AgentType] = agui.ParseScanOutcome(evt.Snapshot)
-			mapping = noteOwaspAnswer(evt, prev, scanOutcomes, mapping)
-		}
+		mapping = noteAgentSnapshot(evt, snapshotAgents, scanOutcomes, mapping)
 		if dr := extractDegradedReason(evt); dr != "" {
 			degradedReason = dr
 		}
@@ -605,23 +640,14 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 		// loop is the run's only reducer, and its caller persists the result, so
 		// a `break` here truncated the persisted finding set whenever a client
 		// disconnected mid-run (fixed in feature 0071).
+		cbom.take(evt) // clears evt.Document before any sink sees the event
 		sink.Send(evt)
 	}
 	// Merge: keep all snapshot findings + delta findings ONLY for agents
 	// that never sent a snapshot. Previously this was all-or-nothing
 	// (`len(findings) == 0 ...`) which dropped deltas from one stalled
 	// agent whenever any other agent had completed cleanly.
-	rescued := 0
-	for _, f := range deltaFindings {
-		if f.AgentType == "" || !snapshotAgents[f.AgentType] {
-			findings = append(findings, f)
-			rescued++
-		}
-	}
-	if rescued > 0 {
-		log.Printf("[stream] rescued %d delta findings from agents that never sent a snapshot (audit=%s)",
-			rescued, auditID)
-	}
+	findings = rescueDeltaFindings(findings, deltaFindings, snapshotAgents, auditID)
 	findings = withoutMapperFindings(findings, scanOutcomes)
 	merged := dedupCrossAgentDetailed(findings, sourceRoot)
 	findings, rollupShadowed := merged.kept, merged.shadowed
@@ -631,10 +657,7 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 	// it shadows are routinely different agents — so it is stamped on every
 	// agent's outcome rather than split per agent. The 0096 mapping likewise:
 	// the mapper sends it, every other agent's lineage sightings write it.
-	for at := range scanOutcomes {
-		scanOutcomes[at].RollupShadowed = rollupShadowed
-		scanOutcomes[at].ComplianceMapping = mapping
-	}
+	stampRunWideOutcomes(scanOutcomes, rollupShadowed, mapping)
 	// Feature 0096 §3.1: label the FINAL set — after dedup, so a label can
 	// only land on a finding that is persisted; before identity stamping and
 	// the memory prior, so everything downstream (SaveFindings, webhook,
@@ -659,6 +682,50 @@ func drainResultAt(eventCh <-chan *model.AgUIEvent, auditID, sourceRoot string, 
 		DegradedReason: degradedReason,
 		ScanOutcomes:   scanOutcomes,
 		Finished:       finished,
+		PQCReadiness:   cbom.readiness,
+		CbomDocument:   cbom.document,
+	}
+}
+
+// noteAgentSnapshot records an agent's result snapshot: the agent is marked as
+// having sent one, its feature-0091 scope and evidence keys are read, and the
+// OWASP answer, if any, is taken. It returns the mapping to keep. Any other
+// event changes nothing.
+func noteAgentSnapshot(evt *model.AgUIEvent, snapshotAgents map[string]bool, scanOutcomes map[string]*model.ScanResult, mapping *model.ComplianceMapping) *model.ComplianceMapping {
+	if evt.Type != model.EventStateSnapshot || evt.AgentType == "" {
+		return mapping
+	}
+	snapshotAgents[evt.AgentType] = true
+	// Read the 0091 keys off the same bytes the findings parser reads,
+	// via its own envelope so neither half can cost the other.
+	prev := scanOutcomes[evt.AgentType]
+	scanOutcomes[evt.AgentType] = agui.ParseScanOutcome(evt.Snapshot)
+	return noteOwaspAnswer(evt, prev, scanOutcomes, mapping)
+}
+
+// rescueDeltaFindings appends the delta findings of agents that never sent a
+// snapshot (or that carry no agent type) to findings, and logs how many.
+func rescueDeltaFindings(findings, deltaFindings []model.Finding, snapshotAgents map[string]bool, auditID string) []model.Finding {
+	rescued := 0
+	for _, f := range deltaFindings {
+		if f.AgentType == "" || !snapshotAgents[f.AgentType] {
+			findings = append(findings, f)
+			rescued++
+		}
+	}
+	if rescued > 0 {
+		log.Printf("[stream] rescued %d delta findings from agents that never sent a snapshot (audit=%s)",
+			rescued, auditID)
+	}
+	return findings
+}
+
+// stampRunWideOutcomes puts the run-wide shadowed set and OWASP mapping on
+// every agent's scan outcome.
+func stampRunWideOutcomes(scanOutcomes map[string]*model.ScanResult, shadowed map[string]bool, mapping *model.ComplianceMapping) {
+	for at := range scanOutcomes {
+		scanOutcomes[at].RollupShadowed = shadowed
+		scanOutcomes[at].ComplianceMapping = mapping
 	}
 }
 
@@ -781,12 +848,7 @@ func (h *StreamHandler) replayCompletedAudit(sseWriter *agui.SSEWriter, audit *m
 			StepID:   "step-" + at,
 		})
 
-		agentFindings := findingsByAgent[at]
-		score := audit.Scores[at]
-		snapshot, _ := json.Marshal(map[string]interface{}{
-			"findings": agentFindings,
-			"score":    score,
-		})
+		snapshot := replaySnapshot(at, findingsByAgent[at], audit.Scores[at], audit.PQCReadiness)
 		_ = sseWriter.WriteEvent(&model.AgUIEvent{
 			Type:      model.EventStateSnapshot,
 			Snapshot:  snapshot,
@@ -1076,6 +1138,7 @@ func mergeSurvivor(f model.Finding, members []int, findings []model.Finding) mod
 	// L3 cross-agent merge (feature 0045): each additional confirming agent
 	// adds +0.10 weight (capped at +0.30) and re-votes.
 	f = applyCrossAgentValidation(f)
+	f.AbsorbedRuleSeverity = absorbedRuleSeverity(f, members, findings)
 	return recordMergedRows(f, members, findings)
 }
 
@@ -1172,23 +1235,43 @@ func applyCrossAgentValidation(f model.Finding) model.Finding {
 	if f.Validation == nil {
 		f.Validation = newValidationSeed(f)
 	}
+	replaceCheckAndRevote(&f, "cross_agent", newCheck)
+	return f
+}
+
+// replaceCheckAndRevote swaps newCheck into f's validation checks, dropping
+// any earlier check with this id (so it is idempotent), then re-votes and
+// stores the verdict on both the finding and its validation blob.
+// f.Validation must not be nil.
+func replaceCheckAndRevote(f *model.Finding, id string, newCheck map[string]interface{}) {
 	checks, _ := f.Validation["checks"].([]interface{})
-	// Strip any prior cross_agent check (idempotency).
+	keep := append(withoutCheck(checks, id), newCheck)
+	f.Validation["checks"] = keep
+
+	res := service.Vote(voterChecksOf(keep))
+	f.ValidationStatus = res.Status
+	f.ValidationConfidence = res.Confidence
+	f.Validation["status"] = res.Status
+	f.Validation["confidence"] = res.Confidence
+}
+
+// withoutCheck removes the checks whose id equals id, filtering in place.
+func withoutCheck(checks []interface{}, id string) []interface{} {
 	keep := checks[:0]
 	for _, c := range checks {
-		if m, ok := c.(map[string]interface{}); ok {
-			if m["id"] == "cross_agent" {
-				continue
-			}
+		if m, ok := c.(map[string]interface{}); ok && m["id"] == id {
+			continue
 		}
 		keep = append(keep, c)
 	}
-	keep = append(keep, newCheck)
-	f.Validation["checks"] = keep
+	return keep
+}
 
-	// Re-vote: collect (id, weight) pairs and call the Go voter.
-	voterChecks := make([]service.VoterCheck, 0, len(keep))
-	for _, c := range keep {
+// voterChecksOf collects the (id, weight, result) of every map-shaped check
+// for the Go voter.
+func voterChecksOf(checks []interface{}) []service.VoterCheck {
+	voterChecks := make([]service.VoterCheck, 0, len(checks))
+	for _, c := range checks {
 		m, ok := c.(map[string]interface{})
 		if !ok {
 			continue
@@ -1202,12 +1285,7 @@ func applyCrossAgentValidation(f model.Finding) model.Finding {
 		res, _ := m["result"].(string)
 		voterChecks = append(voterChecks, service.VoterCheck{ID: id, Weight: w, Result: res})
 	}
-	res := service.Vote(voterChecks)
-	f.ValidationStatus = res.Status
-	f.ValidationConfidence = res.Confidence
-	f.Validation["status"] = res.Status
-	f.Validation["confidence"] = res.Confidence
-	return f
+	return voterChecks
 }
 
 // memoryLookup is set by server.New() when a DB is available.
@@ -1231,82 +1309,74 @@ func applyMemoryPriorIfEnabled(findings []model.Finding) []model.Finding {
 	if memoryLookup == nil || len(findings) == 0 {
 		return findings
 	}
+	labels := lookupMemoryLabels(nonEmptyFingerprints(findings))
+	if len(labels) == 0 {
+		return findings
+	}
+	for i := range findings {
+		applyMemoryLabel(&findings[i], labels)
+	}
+	return findings
+}
+
+// nonEmptyFingerprints lists the findings' fingerprints, skipping empty ones.
+func nonEmptyFingerprints(findings []model.Finding) []string {
 	fps := make([]string, 0, len(findings))
 	for _, f := range findings {
-		if f.Fingerprint != "" {
-			fps = append(fps, f.Fingerprint)
-		}
+		fps = appendNonEmpty(fps, f.Fingerprint)
 	}
+	return fps
+}
+
+// lookupMemoryLabels batch-loads the user labels for fps in one round-trip.
+// On a lookup error it logs and returns nil, so the caller changes nothing.
+func lookupMemoryLabels(fps []string) map[string]string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	labels, err := memoryLookup.LookupLabels(ctx, fps)
 	if err != nil {
 		log.Printf("[validate.l4] lookup failed (skipping): %v", err)
-		return findings
+		return nil
 	}
 	memoryLookup.LogQueryStats(len(fps), len(labels))
-	if len(labels) == 0 {
-		return findings
-	}
-	for i := range findings {
-		label, ok := labels[findings[i].Fingerprint]
-		if !ok {
-			continue
-		}
-		var weight float64
-		var result string
-		switch label {
-		case "fp":
-			weight = -0.40
-			result = "inherited_fp"
-		case "tp":
-			weight = 0.40
-			result = "inherited_tp"
-		default:
-			continue
-		}
-		newCheck := map[string]interface{}{
-			"id":     "memory",
-			"result": result,
-			"weight": weight,
-			"reason": "exact-fingerprint match against labelled prior finding",
-			"extras": map[string]interface{}{"label": label},
-		}
-		if findings[i].Validation == nil {
-			findings[i].Validation = newValidationSeed(findings[i])
-		}
-		checks, _ := findings[i].Validation["checks"].([]interface{})
-		// Strip prior memory check (idempotency).
-		keep := checks[:0]
-		for _, c := range checks {
-			if m, ok := c.(map[string]interface{}); ok && m["id"] == "memory" {
-				continue
-			}
-			keep = append(keep, c)
-		}
-		keep = append(keep, newCheck)
-		findings[i].Validation["checks"] = keep
+	return labels
+}
 
-		// Re-vote.
-		voterChecks := make([]service.VoterCheck, 0, len(keep))
-		for _, c := range keep {
-			m, ok := c.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			id, _ := m["id"].(string)
-			w, _ := m["weight"].(float64)
-			// Feature 0072 G1: carry `result` — see the L3 site above.
-			res, _ := m["result"].(string)
-			voterChecks = append(voterChecks, service.VoterCheck{ID: id, Weight: w, Result: res})
-		}
-		res := service.Vote(voterChecks)
-		findings[i].ValidationStatus = res.Status
-		findings[i].ValidationConfidence = res.Confidence
-		findings[i].Validation["status"] = res.Status
-		findings[i].Validation["confidence"] = res.Confidence
+// memoryVerdict is the check a user label turns into.
+type memoryVerdict struct {
+	weight float64
+	result string
+}
+
+// memoryVerdicts maps a user label to its memory check. Any other label is
+// ignored.
+var memoryVerdicts = map[string]memoryVerdict{
+	"fp": {weight: -0.40, result: "inherited_fp"},
+	"tp": {weight: 0.40, result: "inherited_tp"},
+}
+
+// applyMemoryLabel adds the `memory` check for f's labelled prior, if it has
+// one, and re-votes f.
+func applyMemoryLabel(f *model.Finding, labels map[string]string) {
+	label, ok := labels[f.Fingerprint]
+	if !ok {
+		return
 	}
-	return findings
+	v, ok := memoryVerdicts[label]
+	if !ok {
+		return
+	}
+	newCheck := map[string]interface{}{
+		"id":     "memory",
+		"result": v.result,
+		"weight": v.weight,
+		"reason": "exact-fingerprint match against labelled prior finding",
+		"extras": map[string]interface{}{"label": label},
+	}
+	if f.Validation == nil {
+		f.Validation = newValidationSeed(*f)
+	}
+	replaceCheckAndRevote(f, "memory", newCheck)
 }
 
 func deduplicateStrings(ss []string) []string {
@@ -1482,20 +1552,7 @@ func findingDetailScore(f model.Finding) int {
 }
 
 func severityRank(s model.Severity) int {
-	switch s {
-	case model.SeverityCritical:
-		return 5
-	case model.SeverityHigh:
-		return 4
-	case model.SeverityMedium:
-		return 3
-	case model.SeverityLow:
-		return 2
-	case model.SeverityInfo:
-		return 1
-	default:
-		return 0
-	}
+	return model.SeverityRank(s)
 }
 
 // Cap on the size of the `validation` JSON blob we accept on a
@@ -1504,12 +1561,15 @@ func severityRank(s model.Severity) int {
 // L5 verdict JSON is realistically < 2 KiB.
 const maxValidationBytes = 32 * 1024
 
+// findingPatch is one JSON-Patch-like op in an agent's StateDelta.
+type findingPatch struct {
+	Op    string          `json:"op"`
+	Path  string          `json:"path"`
+	Value json.RawMessage `json:"value"`
+}
+
 func extractDeltaFindings(delta json.RawMessage, auditID string, agentType string, findings *[]model.Finding) {
-	var patches []struct {
-		Op    string          `json:"op"`
-		Path  string          `json:"path"`
-		Value json.RawMessage `json:"value"`
-	}
+	var patches []findingPatch
 	if json.Unmarshal(delta, &patches) != nil {
 		return
 	}
@@ -1521,44 +1581,71 @@ func extractDeltaFindings(delta json.RawMessage, auditID string, agentType strin
 	for _, p := range patches {
 		switch {
 		case p.Op == "add" && p.Path == "/findings/-":
-			f, ok := agui.DecodeAgentFinding(p.Value)
-			if !ok {
-				continue
-			}
-			f.AuditID = auditID
-			// Feature 0050 BLOCKER #2: unconditional overwrite — a
-			// container plugin must not be able to spoof another
-			// plugin's identity in its SSE payload.
-			f.AgentType = agentType
-			// V6 (feature 0045): preserve rollup-parent IDs verbatim
-			// (SHA-derived, used for cross-audit idempotency).
-			if f.IsRollup {
-				// preserve rollup-parent id verbatim — cross-audit stable by design
-			} else if f.ID == "" {
-				f.ID = generateFindingID(auditID, f.Title, f.FilePath, len(*findings))
-			} else {
-				// Namespace plugin-supplied IDs by audit so re-scans don't collide.
-				f.ID = namespaceFindingID(auditID, f.ID)
-			}
-			if f.IsRollup {
-				f.Fingerprint = generateFingerprint(f.Title, f.FilePath, f.Category, "rollup-parent")
-			} else {
-				f.Fingerprint = generateFingerprint(f.Title, f.FilePath, f.Category, f.AgentType)
-			}
-			*findings = append(*findings, f)
-			if idIndex != nil {
-				idIndex[f.ID] = len(*findings) - 1
-			}
+			addDeltaFinding(p.Value, auditID, agentType, findings, idIndex)
 		case p.Op == "replace" && strings.HasPrefix(p.Path, "/findings/"):
-			if idIndex == nil {
-				idIndex = make(map[string]int, len(*findings))
-				for i := range *findings {
-					idIndex[(*findings)[i].ID] = i
-				}
-			}
+			idIndex = ensureFindingIndex(idIndex, *findings)
 			applyValidationReplace(p.Path, p.Value, findings, idIndex)
 		}
 	}
+}
+
+// addDeltaFinding decodes one added finding, gives it this audit's identity,
+// appends it, and keeps idIndex (when built) up to date.
+func addDeltaFinding(value json.RawMessage, auditID, agentType string, findings *[]model.Finding, idIndex map[string]int) {
+	f, ok := agui.DecodeAgentFinding(value)
+	if !ok {
+		return
+	}
+	f.AuditID = auditID
+	// Feature 0050 BLOCKER #2: unconditional overwrite — a
+	// container plugin must not be able to spoof another
+	// plugin's identity in its SSE payload.
+	f.AgentType = agentType
+	f.ID = deltaFindingID(f, auditID, len(*findings))
+	f.Fingerprint = deltaFindingFingerprint(f)
+	*findings = append(*findings, f)
+	if idIndex != nil {
+		idIndex[f.ID] = len(*findings) - 1
+	}
+}
+
+// deltaFindingID returns the id an added finding is stored under. n is the
+// number of findings already collected.
+func deltaFindingID(f model.Finding, auditID string, n int) string {
+	switch {
+	case f.IsRollup:
+		// V6 (feature 0045): preserve rollup-parent IDs verbatim
+		// (SHA-derived, used for cross-audit idempotency).
+		return f.ID
+	case f.ID == "":
+		return generateFindingID(auditID, f.Title, f.FilePath, n)
+	default:
+		// Namespace plugin-supplied IDs by audit so re-scans don't collide.
+		return namespaceFindingID(auditID, f.ID)
+	}
+}
+
+// deltaFindingFingerprint returns an added finding's fingerprint. A rollup
+// parent is keyed as "rollup-parent" instead of by its agent.
+func deltaFindingFingerprint(f model.Finding) string {
+	kind := f.AgentType
+	if f.IsRollup {
+		kind = "rollup-parent"
+	}
+	return generateFingerprint(f.Title, f.FilePath, f.Category, kind)
+}
+
+// ensureFindingIndex returns idIndex, building it from findings the first
+// time it is needed.
+func ensureFindingIndex(idIndex map[string]int, findings []model.Finding) map[string]int {
+	if idIndex != nil {
+		return idIndex
+	}
+	idIndex = make(map[string]int, len(findings))
+	for i := range findings {
+		idIndex[findings[i].ID] = i
+	}
+	return idIndex
 }
 
 // applyValidationReplace handles the L5 streaming patches of the form
@@ -1567,38 +1654,61 @@ func extractDeltaFindings(delta json.RawMessage, auditID string, agentType strin
 // before the originating finding event in pathological orderings; the
 // final result event will reconcile).
 func applyValidationReplace(path string, value json.RawMessage, findings *[]model.Finding, idIndex map[string]int) {
-	rest := strings.TrimPrefix(path, "/findings/")
-	slash := strings.Index(rest, "/")
-	if slash <= 0 {
+	id, field, ok := splitFindingPatchPath(path)
+	if !ok {
 		return
 	}
-	id := rest[:slash]
-	field := rest[slash+1:]
 	i, ok := idIndex[id]
 	if !ok {
 		return
 	}
-	switch field {
-	case "validation_status":
-		var s string
-		if json.Unmarshal(value, &s) == nil {
-			(*findings)[i].ValidationStatus = s
-		}
-	case "validation_confidence":
-		var c float64
-		if json.Unmarshal(value, &c) == nil {
-			(*findings)[i].ValidationConfidence = c
-		}
-	case "validation":
-		// Issue #17: cap the validation blob so a misbehaving agent
-		// can't OOM the backend with a multi-MB payload per finding.
-		if len(value) > maxValidationBytes {
-			return
-		}
-		var v map[string]interface{}
-		if json.Unmarshal(value, &v) == nil {
-			(*findings)[i].Validation = v
-		}
+	if set, ok := validationFieldSetters[field]; ok {
+		set(&(*findings)[i], value)
+	}
+}
+
+// splitFindingPatchPath splits `/findings/<id>/<field>` into id and field.
+// It fails when the id is empty or there is no field part.
+func splitFindingPatchPath(path string) (id, field string, ok bool) {
+	rest := strings.TrimPrefix(path, "/findings/")
+	slash := strings.Index(rest, "/")
+	if slash <= 0 {
+		return "", "", false
+	}
+	return rest[:slash], rest[slash+1:], true
+}
+
+// validationFieldSetters maps a patch field to the code that applies it. A
+// value that does not decode leaves the finding as it was.
+var validationFieldSetters = map[string]func(f *model.Finding, value json.RawMessage){
+	"validation_status":     setValidationStatus,
+	"validation_confidence": setValidationConfidence,
+	"validation":            setValidationBlob,
+}
+
+func setValidationStatus(f *model.Finding, value json.RawMessage) {
+	var s string
+	if json.Unmarshal(value, &s) == nil {
+		f.ValidationStatus = s
+	}
+}
+
+func setValidationConfidence(f *model.Finding, value json.RawMessage) {
+	var c float64
+	if json.Unmarshal(value, &c) == nil {
+		f.ValidationConfidence = c
+	}
+}
+
+func setValidationBlob(f *model.Finding, value json.RawMessage) {
+	// Issue #17: cap the validation blob so a misbehaving agent
+	// can't OOM the backend with a multi-MB payload per finding.
+	if len(value) > maxValidationBytes {
+		return
+	}
+	var v map[string]interface{}
+	if json.Unmarshal(value, &v) == nil {
+		f.Validation = v
 	}
 }
 

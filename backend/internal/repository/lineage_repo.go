@@ -250,6 +250,12 @@ type LineageRepository interface {
 	// MarkSeen records that the scan observed the finding, without changing
 	// its status: seen_count+1 and last_seen_audit_id.
 	MarkSeen(id, auditID string) error
+	// UpdateSeverity sets the row's severity and nothing else but updated_at
+	// (feature 0110 D37). The service calls it at most once per row per scan,
+	// with the severity the scan's findings decide; the upsert's update
+	// branches never write severity, so a row shared by several findings
+	// cannot move once per finding. An unknown id is a no-op, not an error.
+	UpdateSeverity(id, severity string) error
 	// ApplyEvidence records an agent-side evidence outcome on the row.
 	ApplyEvidence(id string, ev LineageEvidenceUpdate) error
 	AddEvent(e *model.LineageEvent) error

@@ -85,7 +85,7 @@ Each agent is a standalone FastAPI service with:
 These are the standards the project holds itself to (monitored in CI,
 not all hard-gated — a tail of older code still has work to do):
 
-- Low cyclomatic complexity (target < 10 per function)
+- Low cyclomatic complexity (below 5 per product function; enforced by `make complexity`)
 - High, comprehensive test coverage
 - E2E tests written before implementation code
 - DRY principle across all components

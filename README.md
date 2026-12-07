@@ -261,6 +261,7 @@ make docker-down    # Stop all services
 | `VULTURE_AGENT_DISCOVER_URL` | `http://agent-discover:28008` | Discover agent endpoint |
 | `VULTURE_AGENT_DO178C_URL` | `http://agent-do178c:28009` | DO-178C agent endpoint |
 | `VULTURE_AGENT_ASVS_URL` | `http://agent-asvs:28010` | ASVS agent endpoint |
+| `VULTURE_AGENT_CBOM_URL` | `http://agent-cbom:28012` | CBOM (PQC readiness) agent endpoint; opt-in, runs only when named |
 | `VULTURE_EMBEDDING_URL` | -- | Custom embedding endpoint |
 | `VULTURE_EMBEDDING_MODEL` | `text-embedding-3-small` | Embedding model |
 | `VULTURE_PLUGINS` | -- | Plugin activation allow-list: `all`, `none`, or a comma-separated list of slugs (e.g. `opengrep`). Unset = stored state; empty = no external plugins. Built-in agents are never affected by this. See [Plugins](#plugins). |

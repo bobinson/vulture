@@ -32,6 +32,7 @@ import pytest
 # categorizer, not an LLM scan agent, so it does not call run_combined_audit
 # and has no model/tier3 to forward. Its behavior is covered by
 # agents/owasp/tests/.
+# cbom is excluded too (feature 0110): it has no LLM tier, as owasp has none.
 SCAN_AGENTS = [
     ("chaos_agent.agent", "run_audit"),
     ("asvs_agent.agent", "run_audit"),

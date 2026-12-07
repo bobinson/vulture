@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 
 	"github.com/BurntSushi/toml"
 )
@@ -216,12 +217,32 @@ func validateNormalizationBlock(n *NormalizationBlock) error {
 }
 
 func validatePluginBlock(p *PluginBlock) error {
+	if err := validatePluginName(p); err != nil {
+		return err
+	}
+	if err := validatePluginVersion(p); err != nil {
+		return err
+	}
+	if err := validatePluginRequiredText(p); err != nil {
+		return err
+	}
+	return validatePluginLengths(p)
+}
+
+// validatePluginName checks [plugin].name is set and well formed.
+func validatePluginName(p *PluginBlock) error {
 	if p.Name == "" {
 		return errors.New("[plugin].name: required")
 	}
 	if !nameRE.MatchString(p.Name) {
 		return fmt.Errorf("[plugin].name %q: must match %s", p.Name, nameRE)
 	}
+	return nil
+}
+
+// validatePluginVersion checks [plugin].version is semver and the
+// api_version is the one we support.
+func validatePluginVersion(p *PluginBlock) error {
 	if p.Version == "" {
 		return errors.New("[plugin].version: required")
 	}
@@ -231,23 +252,37 @@ func validatePluginBlock(p *PluginBlock) error {
 	if p.APIVersion != APIVersionV1 {
 		return fmt.Errorf("[plugin].api_version %q: only %q is supported", p.APIVersion, APIVersionV1)
 	}
+	return nil
+}
+
+// validatePluginRequiredText checks the text fields that must be set.
+func validatePluginRequiredText(p *PluginBlock) error {
 	if p.Publisher == "" {
 		return errors.New("[plugin].publisher: required")
 	}
 	if p.Description == "" {
 		return errors.New("[plugin].description: required")
 	}
-	if len(p.DisplayName) > maxDisplayNameLen {
-		return fmt.Errorf("[plugin].display_name: exceeds %d chars", maxDisplayNameLen)
+	return nil
+}
+
+// validatePluginLengths caps the text fields. They are checked in a
+// fixed order, so the first field over its limit is the one reported.
+func validatePluginLengths(p *PluginBlock) error {
+	limits := [...]struct {
+		field string
+		value string
+		max   int
+	}{
+		{"display_name", p.DisplayName, maxDisplayNameLen},
+		{"publisher", p.Publisher, maxPublisherLen},
+		{"description", p.Description, maxDescriptionLen},
+		{"license", p.License, maxLicenseLen},
 	}
-	if len(p.Publisher) > maxPublisherLen {
-		return fmt.Errorf("[plugin].publisher: exceeds %d chars", maxPublisherLen)
-	}
-	if len(p.Description) > maxDescriptionLen {
-		return fmt.Errorf("[plugin].description: exceeds %d chars", maxDescriptionLen)
-	}
-	if len(p.License) > maxLicenseLen {
-		return fmt.Errorf("[plugin].license: exceeds %d chars", maxLicenseLen)
+	for _, l := range limits {
+		if len(l.value) > l.max {
+			return fmt.Errorf("[plugin].%s: exceeds %d chars", l.field, l.max)
+		}
 	}
 	return nil
 }
@@ -256,17 +291,31 @@ func validateTrustBlock(t *TrustBlock) error {
 	if !validTiers[t.Tier] {
 		return fmt.Errorf("[trust].tier %q: must be one of in-tree, community-signed, user-supplied", t.Tier)
 	}
+	if err := validateTrustSignature(t); err != nil {
+		return err
+	}
+	if t.Tier == TierUserSupplied && len(t.RequiredAck) == 0 {
+		return errors.New("[trust].required_ack: must list at least one ack for tier=user-supplied")
+	}
+	return validateRequiredAcks(t.RequiredAck)
+}
+
+// validateTrustSignature checks a community-signed plugin has a
+// signature, and that any signature given is a cosign:// reference.
+func validateTrustSignature(t *TrustBlock) error {
 	if t.Tier == TierCommunitySigned && t.Signature == "" {
 		return errors.New("[trust].signature: required when tier=community-signed")
 	}
 	if t.Signature != "" && !cosignRE.MatchString(t.Signature) {
 		return fmt.Errorf("[trust].signature %q: must match cosign://… pattern", t.Signature)
 	}
-	if t.Tier == TierUserSupplied && len(t.RequiredAck) == 0 {
-		return errors.New("[trust].required_ack: must list at least one ack for tier=user-supplied")
-	}
-	seen := make(map[string]bool, len(t.RequiredAck))
-	for _, ack := range t.RequiredAck {
+	return nil
+}
+
+// validateRequiredAcks checks each ack is known and listed only once.
+func validateRequiredAcks(acks []string) error {
+	seen := make(map[string]bool, len(acks))
+	for _, ack := range acks {
 		if !validAcks[ack] {
 			return fmt.Errorf("[trust].required_ack: %q is not a recognised ack", ack)
 		}
@@ -282,33 +331,60 @@ func validateRuntimeBlock(r *RuntimeBlock) error {
 	if !validRuntimeTypes[r.Type] {
 		return fmt.Errorf("[runtime].type %q: must be one of in-tree, container, host-binary", r.Type)
 	}
-	switch r.Type {
-	case RuntimeInTree:
-		if r.ModulePath == "" {
-			return errors.New("[runtime].module_path: required for type=in-tree")
-		}
-	case RuntimeContainer:
-		if r.Image == "" {
-			return errors.New("[runtime].image: required for type=container")
-		}
-		if r.Port < 1024 || r.Port > 65535 {
-			return fmt.Errorf("[runtime].port %d: must be 1024-65535 for type=container", r.Port)
-		}
-	case RuntimeHostBinary:
-		if r.Executable == "" {
-			return errors.New("[runtime].executable: required for type=host-binary")
-		}
-		if r.Port != 0 && (r.Port < 1024 || r.Port > 65535) {
-			return fmt.Errorf("[runtime].port %d: must be 1024-65535 when set", r.Port)
-		}
+	if err := validateRuntimeType(r); err != nil {
+		return err
 	}
 	if r.Network != "" && !validNetworks[r.Network] {
 		return fmt.Errorf("[runtime].network %q: must be one of none, internal, host", r.Network)
 	}
-	if err := validateRuntimeEnvBlock(r); err != nil {
-		return err
+	return validateRuntimeEnvBlock(r)
+}
+
+// validateRuntimeType runs the checks that belong to one runtime type.
+func validateRuntimeType(r *RuntimeBlock) error {
+	switch r.Type {
+	case RuntimeInTree:
+		return validateInTreeRuntime(r)
+	case RuntimeContainer:
+		return validateContainerRuntime(r)
+	case RuntimeHostBinary:
+		return validateHostBinaryRuntime(r)
 	}
 	return nil
+}
+
+func validateInTreeRuntime(r *RuntimeBlock) error {
+	if r.ModulePath == "" {
+		return errors.New("[runtime].module_path: required for type=in-tree")
+	}
+	return nil
+}
+
+// validateContainerRuntime: a container must name an image and a port.
+func validateContainerRuntime(r *RuntimeBlock) error {
+	if r.Image == "" {
+		return errors.New("[runtime].image: required for type=container")
+	}
+	if !isPluginPort(r.Port) {
+		return fmt.Errorf("[runtime].port %d: must be 1024-65535 for type=container", r.Port)
+	}
+	return nil
+}
+
+// validateHostBinaryRuntime: the port is optional here (0 = not set).
+func validateHostBinaryRuntime(r *RuntimeBlock) error {
+	if r.Executable == "" {
+		return errors.New("[runtime].executable: required for type=host-binary")
+	}
+	if r.Port != 0 && !isPluginPort(r.Port) {
+		return fmt.Errorf("[runtime].port %d: must be 1024-65535 when set", r.Port)
+	}
+	return nil
+}
+
+// isPluginPort reports whether port is in the range a plugin may use.
+func isPluginPort(port int) bool {
+	return port >= 1024 && port <= 65535
 }
 
 // validateRuntimeEnvBlock rejects, at install time, any manifest that
@@ -383,27 +459,49 @@ func validateCapability(c *Capability) error {
 	if !validPhases[c.Phase] {
 		return fmt.Errorf("phase %q: must be one of scan, discover, prove, validate", c.Phase)
 	}
+	if err := validateEmits(c); err != nil {
+		return err
+	}
+	if err := validateLanguages(c.Languages); err != nil {
+		return err
+	}
+	return validateMatchesCWE(c.MatchesCWE)
+}
+
+// validateEmits checks the emits list is not empty, holds only known
+// event names, and includes the event the phase requires.
+func validateEmits(c *Capability) error {
 	if len(c.Emits) == 0 {
 		return errors.New("emits: at least one event required")
 	}
-	seenEmit := make(map[string]bool, len(c.Emits))
 	for _, e := range c.Emits {
 		if !validEmits[e] {
 			return fmt.Errorf("emits %q: not a recognised event name", e)
 		}
-		seenEmit[e] = true
 	}
-	if required, ok := requiredEmitForPhase[c.Phase]; ok {
-		if !seenEmit[required] {
-			return fmt.Errorf("emits: phase=%s requires %q in emits", c.Phase, required)
-		}
+	return checkRequiredEmit(c.Phase, c.Emits)
+}
+
+// checkRequiredEmit enforces the schema's per-phase required emit.
+func checkRequiredEmit(phase string, emits []string) error {
+	required, ok := requiredEmitForPhase[phase]
+	if !ok || slices.Contains(emits, required) {
+		return nil
 	}
-	for _, lang := range c.Languages {
+	return fmt.Errorf("emits: phase=%s requires %q in emits", phase, required)
+}
+
+func validateLanguages(langs []string) error {
+	for _, lang := range langs {
 		if !validLanguages[lang] {
 			return fmt.Errorf("languages %q: not a recognised language", lang)
 		}
 	}
-	for _, cwe := range c.MatchesCWE {
+	return nil
+}
+
+func validateMatchesCWE(cwes []string) error {
+	for _, cwe := range cwes {
 		if !CWERe.MatchString(cwe) {
 			return fmt.Errorf("matches_cwe %q: must match CWE-\\d{1,5}", cwe)
 		}

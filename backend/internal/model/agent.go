@@ -13,4 +13,8 @@ type AgentInfo struct {
 	// requests them (CLI --types, frontend selector). The frontend
 	// uses this to badge opt-in agents distinctly from defaults.
 	Optional bool `json:"optional,omitempty"`
+	// ExplicitOnly reports an agent that runs only when named (feature
+	// 0110: cbom). No default set holds it and the UI never preselects it.
+	// It implies Optional. External plugins never carry it.
+	ExplicitOnly bool `json:"explicit_only,omitempty"`
 }

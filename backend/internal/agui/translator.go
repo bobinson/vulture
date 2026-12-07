@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/vulture/backend/internal/model"
-	"github.com/vulture/backend/internal/textutil"
 	"github.com/vulture/backend/pkg/agentregistry"
+	"github.com/vulture/backend/pkg/textutil"
 )
 
 type AgentEvent struct {
@@ -247,6 +247,9 @@ func translateProgress(data json.RawMessage) ([]*model.AgUIEvent, error) {
 func translateResult(agentType string, data json.RawMessage) ([]*model.AgUIEvent, error) {
 	// The payload is never logged: it carries finding text (0074 verification item 1).
 	log.Printf("[translate] result agent=%s dataLen=%d", agentType, len(data))
+	// Feature 0110: split the CBOM document off first, so nothing below (nor
+	// any reader of the snapshot) decodes or carries it.
+	data, document := splitCbomDocument(agentType, data)
 	data = maskUnmarkedMergedLLM(agentType, data)
 	events := make([]*model.AgUIEvent, 0, 2)
 	// A result payload carrying a non-empty `error` (e.g. a plugin whose scan
@@ -263,7 +266,7 @@ func translateResult(agentType string, data json.RawMessage) ([]*model.AgUIEvent
 		})
 	}
 	events = append(events, &model.AgUIEvent{
-		Type: model.EventStateSnapshot, Snapshot: data, AgentType: agentType,
+		Type: model.EventStateSnapshot, Snapshot: data, AgentType: agentType, Document: document,
 	})
 	return events, nil
 }

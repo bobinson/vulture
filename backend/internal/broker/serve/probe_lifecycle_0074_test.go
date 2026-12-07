@@ -15,7 +15,6 @@ package serve
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -233,22 +232,9 @@ func TestProbe_DNSResolutionUnderTheDeadline_0074(t *testing.T) {
 	}
 }
 
-// #13: a target that resolves to a public address is never probed, even when
-// the egress validator admits it (a remote gateway must not receive the key).
-func TestProbe_NonLocalTargetIsNeverProbed_0074(t *testing.T) {
-	var dialed atomic.Bool
-	public := func(context.Context, string) ([]net.IP, error) {
-		dialed.Store(true)
-		return []net.IP{net.ParseIP("93.184.216.34")}, nil
-	}
-	_, err := fetchLoadedWindow(context.Background(), localTarget("https://gateway.example.com/v1", "k", public, false))
-	if !errors.Is(err, errProbeNotLocal) {
-		t.Fatalf("err = %v, want errProbeNotLocal", err)
-	}
-	if !dialed.Load() {
-		t.Fatal("precondition: the resolver was consulted")
-	}
-}
+// 0110: a remote target is now probed (its own models listing only); the
+// test that it never was is replaced by
+// TestProbe_RemoteGatewayIsAskedOnlyForItsModelsListing_0110.
 
 // #13: private and loopback targets are local.
 func TestProbe_IsLocalTarget_0074(t *testing.T) {
@@ -339,7 +325,7 @@ func TestProbe_ListingBodiesWithoutAValue_0074(t *testing.T) {
 		"no data":         `{}`,
 	}
 	for name, body := range cases {
-		if w, err := loadedWindowOf([]byte(body), capturedLoadedModel); err == nil {
+		if w, err := (listingStep{none: errNoLoadedWindow}).read([]byte(body), capturedLoadedModel); err == nil {
 			t.Errorf("%s: got window %d, want no value", name, w)
 		}
 	}
@@ -347,10 +333,10 @@ func TestProbe_ListingBodiesWithoutAValue_0074(t *testing.T) {
 
 // #44: a request-build error yields no value, never a panic.
 func TestProbe_RequestBuildError_0074(t *testing.T) {
-	if _, err := newListingRequest(context.Background(), "http://[::1]:namedport/x", "k"); err == nil {
+	if _, err := newListingRequest(context.Background(), "http://[::1]:namedport/x", "k", bearerAuth); err == nil {
 		t.Fatal("an unparseable URL must fail to build")
 	}
-	if _, err := newListingRequest(nil, "http://127.0.0.1/x", "k"); err == nil { //nolint:staticcheck // nil ctx is the error under test
+	if _, err := newListingRequest(nil, "http://127.0.0.1/x", "k", bearerAuth); err == nil { //nolint:staticcheck // nil ctx is the error under test
 		t.Fatal("a nil context must fail to build")
 	}
 }
