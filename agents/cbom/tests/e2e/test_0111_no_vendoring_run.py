@@ -1,8 +1,9 @@
-"""Feature 0111, owner 2026-12-11: the 0111 catalog entries never make a folder a vendored copy.
+"""Feature 0111, owner 2026-12-11: no folder named after a crypto library is skipped.
 
 `vulture check --types cbom` on a repository with two subfolders whose own `package.json`
-names a catalogued library: `lib/elliptic` (a 0111 entry, `vendors: false`) is scanned as app
-code; `lib/forge` (`node-forge`, an 0110 entry) is still a vendored copy (D33 b), not scanned.
+names a catalogued library: `lib/elliptic` (a 0111 entry) and `lib/forge` (`node-forge`, an
+0110 entry). Both folders are read like the app's own code, and each library is still listed
+once with `vulture:vendored_path` (D33 b).
 """
 
 from __future__ import annotations
@@ -10,7 +11,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from e2e.test_check_engine import _check, _offline_env, _scanned  # noqa: F401  (autouse)
+from e2e.test_check_engine import (  # noqa: F401  (autouse)
+    _check,
+    _not_scanned,
+    _offline_env,
+    _scanned,
+)
 
 FILES = {
     "app.js": 'const crypto = require("crypto");\ncrypto.createHash("md5");\n',
@@ -21,8 +27,12 @@ FILES = {
 }
 
 
-def test_a_0111_library_folder_is_scanned_an_0110_one_stays_vendored(capsys, neutral_dir: Path,
-                                                                     ) -> None:
+def _vendored(folder: str) -> list[dict]:
+    return [{"name": "vulture:vendored_path", "value": folder},
+            {"name": "vulture:crypto_library", "value": "true"}]
+
+
+def test_no_library_folder_is_skipped(capsys, neutral_dir: Path) -> None:
     root = neutral_dir / "repo"
     for rel, text in FILES.items():
         path = root / rel
@@ -30,12 +40,10 @@ def test_a_0111_library_folder_is_scanned_an_0110_one_stays_vendored(capsys, neu
         path.write_text(text, encoding="utf-8")
     code, report, _ = _check(capsys, root, "--document")
     assert code == 0
-    scanned = _scanned(report, root)
-    assert "lib/elliptic/hash.js" in scanned
-    assert "lib/forge/hash.js" not in scanned
+    code_files = {p for p in _scanned(report, root) if p.endswith(".js")}
+    assert code_files == {"app.js", "lib/elliptic/hash.js", "lib/forge/hash.js"}
+    assert not [p for p in _not_scanned(report, root) if p.endswith(".js")], report["not_scanned"]
     names = {c.get("name"): c for c in report["documents"]["cbom"]["cyclonedx"]["components"]
              if c.get("type") == "library"}
-    assert "elliptic" not in names
-    assert names["node-forge"]["properties"] == [
-        {"name": "vulture:vendored_path", "value": "lib/forge"},
-        {"name": "vulture:crypto_library", "value": "true"}]
+    assert names["node-forge"]["properties"] == _vendored("lib/forge")
+    assert names["elliptic"]["properties"] == _vendored("lib/elliptic")

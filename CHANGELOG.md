@@ -36,9 +36,10 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   carries `vulture:crypto_library=true` (the docs said they were marked; they
   were not). The new rows give their curve and use only within their own
   file (row key `file_evidence`), so no existing finding in another file changes,
-  up or down. The eight libraries never make a folder a
-  vendored copy: a subfolder whose `package.json` names one of them is still
-  scanned (catalog key `vendors: false`).
+  up or down. No folder is skipped any more: a subfolder
+  whose own manifest names any catalogued crypto library is still listed as a
+  vendored copy (`vulture:vendored_path`), and its files are now scanned like
+  the rest of the code (before, nothing inside it was read).
 
 - **Feature 0110 — CBOM agent: a cryptography inventory with post-quantum
   readiness.** A new agent, `cbom`, lists the cryptography a repository uses

@@ -4,7 +4,8 @@
 §3.3: eight npm entries (`ethers`, `viem`, `@polkadot/keyring`, `@polkadot/util-crypto`,
 `@sepior/tsmsdkv2`, `elliptic`, `secp256k1`, `siwe`), each an exact entry providing `ecdsa`
 (`elliptic` and `secp256k1` also `ecdh`; the polkadot and TSM entries also `eddsa`) with a
-`source`. A 0111 entry sets `vendors: false`: a same-named subfolder is read as app code (owner).
+`source`. A subfolder whose own manifest names a catalogued library is read as app code and
+the library is listed once with `vulture:vendored_path` (owner, 2026-12-11: no folder is skipped).
 
 §3.5: `cyclonedx._library` writes `vulture:crypto_library` = `"true"` on a library whose
 `crypto` is set (beside `vulture:vendored_path` when both apply) and nothing on any other
@@ -104,23 +105,25 @@ def test_guard_a_copy_without_its_manifest_is_read(neutral_dir: Path) -> None:
     assert "elliptic" not in _by_name(out.document)
 
 
-def test_elliptic_subfolder_is_read_not_vendored(neutral_dir: Path) -> None:
-    """Owner, 2026-12-11: a 0111 entry (`vendors: false`) never makes a folder a vendored
-    copy, so a subfolder whose manifest names `elliptic` is read as app code."""
+def test_elliptic_subfolder_is_read_and_listed(neutral_dir: Path) -> None:
+    """Owner, 2026-12-11: a subfolder whose manifest names `elliptic` is read as app code,
+    and `elliptic` is listed once with the folder as its `vulture:vendored_path`."""
     inv, out = _scan(neutral_dir, _copy_tree(manifest=True))
     assert {(i.path, i.line, i.family) for i in inv.items} == {
         (APP, 1, "md5"), (COPY_FILE, 1, "sha-1")}
-    assert ELLIPTIC_PURL not in [lib.purl for lib in inv.libraries], inv.libraries
-    assert "elliptic" not in _by_name(out.document)
+    assert [lib.purl for lib in inv.libraries].count(ELLIPTIC_PURL) == 1, inv.libraries
+    assert _props(_by_name(out.document)["elliptic"]) == {
+        VENDORED_PATH: COPY, CRYPTO_LIBRARY: "true"}
 
 
-def test_an_0110_library_subfolder_stays_vendored(neutral_dir: Path) -> None:
-    """Guard: `vendors` defaults to true, so an 0110 entry (`node-forge`) still vendors."""
+def test_an_0110_library_subfolder_is_read_and_listed(neutral_dir: Path) -> None:
+    """The same for an 0110 entry (`node-forge`): its folder is read and the library listed."""
     inv, out = _scan(neutral_dir, {
         APP: APP_CODE, "web/lib/forge/package.json": json.dumps(
             {"name": "node-forge", "version": "1.3.1"}),
         "web/lib/forge/lib/md.js": COPY_CODE})
-    assert {(i.path, i.line, i.family) for i in inv.items} == {(APP, 1, "md5")}
+    assert {(i.path, i.line, i.family) for i in inv.items} == {
+        (APP, 1, "md5"), ("web/lib/forge/lib/md.js", 1, "sha-1")}
     assert _props(_by_name(out.document)["node-forge"]) == {
         VENDORED_PATH: "web/lib/forge", CRYPTO_LIBRARY: "true"}
 

@@ -8,8 +8,8 @@ classified root-relative (F25). Past `stop_at` (`time.monotonic()`), or once the
 cancel token fires, no new file is read and the inventory is incomplete.
 
 Before any file is read, the manifests below the root are checked for vendored copies of
-crypto libraries (`vendored.find`, D33 b): no file inside one is read, and its library is
-listed. The key files that string literals in source files name are linked at the end
+crypto libraries (`vendored.find`, D33 b): its library is listed (`vulture:vendored_path`), and
+its files are still read like any other (owner, 2026-12-11: no folder is skipped). The key files that string literals in source files name are linked at the end
 (`Inventory.key_refs`, D34).
 
 `CbomConfig` is final: the agent config of §5.15 as the core reads it.
@@ -92,7 +92,6 @@ class _Run:
     notes: list[NotScanned] = field(default_factory=list)
     long_lines: int = 0
     complete: bool = True
-    copies: vendored.Vendored = vendored.NONE
     literals: list[tuple[str, str, int]] = field(default_factory=list)
     key_files: set[str] = field(default_factory=set)
 
@@ -100,15 +99,14 @@ class _Run:
         return detector in self.config.detectors
 
     def vendor(self, copies: vendored.Vendored) -> None:
-        """Skip every file inside a vendored copy; list its library (`libraries` detector)."""
-        self.copies = copies
+        """List the library of every vendored copy (`libraries` detector)."""
         for lib in copies.libraries.values() if self.wants("libraries") else ():
             self.libraries.setdefault(lib.purl, lib)
 
     def visit(self, path: Path) -> None:
-        """One selected file, unless it is outside the root or inside a vendored copy."""
+        """One selected file, unless it is outside the root."""
         rel = _rel(self.root, path)
-        if rel is not None and not self.copies.covers(rel):
+        if rel is not None:
             self.file(path, rel)
 
     # ------------------------------------------------------------ one file

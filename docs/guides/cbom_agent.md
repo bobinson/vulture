@@ -96,11 +96,10 @@ A few rules worth knowing:
 - **A CA bundle raises one finding.** A file with two or more CA certificates
   (a trust bundle) raises one finding for the file, with the count per class.
   Every certificate is still in the document and the readiness counts.
-- **A vendored crypto library is not your code.** A folder below the root
-  whose own manifest names a known crypto library is listed once as that
-  library, and nothing inside it is scanned. The blockchain and custody
-  libraries (ethers, viem, `elliptic`, ...) are the exception: such a folder
-  is scanned as your code.
+- **A vendored crypto library is listed, and still scanned.** A folder below
+  the root whose own manifest names a known crypto library is listed once as
+  that library (`vulture:vendored_path`), and its files are scanned like the
+  rest of your code: no folder is skipped.
 - **Lines over 400 characters are skipped.** The file's other lines are still
   read, and the file is listed as partly scanned.
 

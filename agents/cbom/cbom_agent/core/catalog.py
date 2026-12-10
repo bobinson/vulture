@@ -28,7 +28,6 @@ class Entry:
     ecosystem: str
     name: str
     provides: frozenset[str]
-    vendors: bool = True
 
 
 def _key(ecosystem: str, name: str) -> str:
@@ -88,7 +87,7 @@ class Catalog:
 
 def _entry(raw: dict) -> Entry:
     return Entry(raw["ecosystem"], entry_key(raw["ecosystem"], raw["name"]),
-                 frozenset(raw["provides"]), raw.get("vendors", True))
+                 frozenset(raw["provides"]))
 
 
 @functools.cache
