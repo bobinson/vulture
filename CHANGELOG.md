@@ -23,6 +23,22 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Added
 
+- **Feature 0111 — CBOM: secp256k1 signing through JS/TS blockchain and
+  custody libraries.** The CBOM agent now inventories secp256k1 ECDSA keys,
+  signatures and verifications made through ethers, viem, `@polkadot/keyring`,
+  `@polkadot/util-crypto`, the Blockdaemon TSM SDK, `@noble/curves` /
+  `@noble/secp256k1`, `elliptic`, `secp256k1` and `siwe`, plus bare quoted
+  `'secp256k1'` labels. Each is classed by the existing policy (ECDSA on
+  secp256k1: not approved, quantum-vulnerable, medium). A new optional row key,
+  `imports`, counts such a row only in a file that imports the library; files
+  that quote none of these packages run the old path. The eight libraries join
+  the crypto catalog, and every catalogued library in the CycloneDX document now
+  carries `vulture:crypto_library=true` (the docs said they were marked; they
+  were not). Side effects: an existing curveless ECDSA item next to a new
+  secp256k1 item may take that curve (its identity is unchanged); a subfolder
+  whose `package.json` name is one of the eight libraries is a vendored copy and
+  is not read.
+
 - **Feature 0110 — CBOM agent: a cryptography inventory with post-quantum
   readiness.** A new agent, `cbom`, lists the cryptography a repository uses
   (libraries from lock files and manifests, algorithm uses in code, keys and

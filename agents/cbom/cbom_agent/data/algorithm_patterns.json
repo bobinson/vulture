@@ -1,5 +1,5 @@
 {
- "_comment": "Algorithm detection rows (design \u00a75.5). One row schema shared with tls_patterns.json, checked by cbom_agent.core.detect at load time: bounded quantifiers only (D26), every declared capture names a group. Optional keys: `family_map` (the lower-cased `alg` group -> family, for one row covering several algorithms of one function), `parameter` (a fixed parameter), `mode` (a fixed cipher mode), `provider` (who provides the match, \u00a75.11: a catalog library name of the row's ecosystems, `stdlib` for a language built-in, never linked, or `jca` for a Java JCA call, linked to a catalog JCA provider in the inventory; absent = never linked, as for a JWT algorithm name that any JWT library may consume), `not_on_line` (words that stop the row matching a line). A parameter is captured only when its literal is on the matched line. `use_not_seen` (true for a row that only makes or loads a key: its use is inferred from the uses seen nearby, D34). A `curve` capture is looked up in the policy alias table, so it also reads an OpenSSL signature name (`sha256WithRSAEncryption`, `RSA-SHA256`, `ecdsa-with-SHA384`), whose alias gives the family (D35). A match that starts on the name a line defines, or inside a string literal, is not a use (D33). `label` (true for a row that reads a bare quoted algorithm name, as a JWT `alg`: an item of it is a label, not a call, unless its line calls a JWT sign / verify / encode / decode method; a label counts for a key's use only where no call is in reach, D34). `signer` (the regex group holding the variable a certificate is signed with: the hit is kept only when an earlier line of the same file assigns that name from a row that only makes or loads a key, and takes that key's family, never its parameter, D34). `call_signer` (true for a row whose match ends at a call's opening parenthesis: the variable the certificate is signed with is the call's last argument, read forward to the parenthesis that closes the call, within 20 lines; the hit is then kept and resolved as for `signer`, round 3d). A resolved signer's item is an occurrence of its key's asset, not a finding of its own.",
+ "_comment": "Algorithm detection rows (design \u00a75.5). One row schema shared with tls_patterns.json, checked by cbom_agent.core.detect at load time: bounded quantifiers only (D26), every declared capture names a group. Optional keys: `family_map` (the lower-cased `alg` group -> family, for one row covering several algorithms of one function), `parameter` (a fixed parameter), `mode` (a fixed cipher mode), `provider` (who provides the match, \u00a75.11: a catalog library name of the row's ecosystems, `stdlib` for a language built-in, never linked, or `jca` for a Java JCA call, linked to a catalog JCA provider in the inventory; absent = never linked, as for a JWT algorithm name that any JWT library may consume), `not_on_line` (words that stop the row matching a line). A parameter is captured only when its literal is on the matched line. `use_not_seen` (true for a row that only makes or loads a key: its use is inferred from the uses seen nearby, D34). A `curve` capture is looked up in the policy alias table, so it also reads an OpenSSL signature name (`sha256WithRSAEncryption`, `RSA-SHA256`, `ecdsa-with-SHA384`), whose alias gives the family (D35). A match that starts on the name a line defines, or inside a string literal, is not a use (D33). `label` (true for a row that reads a bare quoted algorithm name, as a JWT `alg`: an item of it is a label, not a call, unless its line calls a JWT sign / verify / encode / decode method; a label counts for a key's use only where no call is in reach, D34). `signer` (the regex group holding the variable a certificate is signed with: the hit is kept only when an earlier line of the same file assigns that name from a row that only makes or loads a key, and takes that key's family, never its parameter, D34). `call_signer` (true for a row whose match ends at a call's opening parenthesis: the variable the certificate is signed with is the call's last argument, read forward to the parenthesis that closes the call, within 20 lines; the hit is then kept and resolved as for `signer`, round 3d). A resolved signer's item is an occurrence of its key's asset, not a finding of its own. `imports` (JavaScript/TypeScript rows only: npm package names; the row counts only in a file that imports one of them, read from the module specifiers after `from`, `import`, `import(` and `require(`, so a multi-line import counts; a subpath gives its package; a file that reaches the library through its own wrapper module is not gated in, and an import inside a comment or a string is).",
  "rows": [
   {
    "id": "py-rsa-generate",
@@ -1076,6 +1076,346 @@
    },
    "provider": "node-forge",
    "use_not_seen": true
+  },
+  {
+   "id": "js-ethers-key",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "Wallet(",
+    "SigningKey(",
+    "Wallet."
+   ],
+   "regex": "(?:Wallet|SigningKey)\\(|(?:HDNode)?Wallet\\.(?:createRandom|fromPhrase|fromMnemonic|fromSeed|fromExtendedKey|fromEncryptedJson(?:Sync)?)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "ethers",
+   "imports": [
+    "ethers"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-viem-key",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "privateKeyToAccount(",
+    "mnemonicToAccount(",
+    "hdKeyToAccount(",
+    "generatePrivateKey("
+   ],
+   "regex": "(?:privateKeyToAccount|mnemonicToAccount|hdKeyToAccount|generatePrivateKey)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "viem",
+   "imports": [
+    "viem"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-evm-verify",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "verifyMessage(",
+    "verifyTypedData(",
+    "recoverAddress(",
+    "recoverMessageAddress(",
+    "recoverTypedDataAddress(",
+    "verifySiweMessage("
+   ],
+   "regex": "(?:verifyMessage|verifyTypedData|recoverAddress|recoverMessageAddress|recoverTypedDataAddress|verifySiweMessage)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "imports": [
+    "ethers",
+    "viem"
+   ]
+  },
+  {
+   "id": "js-siwe-verify",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    ".verify("
+   ],
+   "regex": "(?<=\\.)verify\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "siwe",
+   "imports": [
+    "siwe"
+   ]
+  },
+  {
+   "id": "js-polkadot-keyring",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "Keyring("
+   ],
+   "regex": "Keyring\\(\\s{0,4}\\{[^}\\n]{0,120}type:\\s{0,4}['\\\"](?:ethereum|ecdsa)['\\\"]",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "@polkadot/keyring",
+   "imports": [
+    "@polkadot/keyring",
+    "@polkadot/api"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-polkadot-secp256k1",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "secp256k1Sign(",
+    "secp256k1Verify("
+   ],
+   "regex": "secp256k1(?:Sign|Verify)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "@polkadot/util-crypto",
+   "imports": [
+    "@polkadot/util-crypto"
+   ]
+  },
+  {
+   "id": "js-polkadot-secp256k1-key",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "secp256k1PairFromSeed("
+   ],
+   "regex": "secp256k1PairFromSeed\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "@polkadot/util-crypto",
+   "imports": [
+    "@polkadot/util-crypto"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-tsm-ecdsa-key",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "ECDSA().generateKey("
+   ],
+   "regex": "ECDSA\\(\\)\\.generateKey\\((?:[^\\n]{0,200}?curves\\.(?P<curve>SECP256K1|P256|P384|P521)(?!\\w)|)",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "@sepior/tsmsdkv2",
+   "imports": [
+    "@sepior/tsmsdkv2"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-tsm-ecdsa-sign",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "ECDSA().sign("
+   ],
+   "regex": "ECDSA\\(\\)\\.sign\\(",
+   "ignore_case": false,
+   "captures": {},
+   "provider": "@sepior/tsmsdkv2",
+   "imports": [
+    "@sepior/tsmsdkv2"
+   ]
+  },
+  {
+   "id": "js-noble-secp256k1",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "secp256k1.",
+    "secp."
+   ],
+   "regex": "(?:secp256k1|secp)\\.(?:sign|signAsync|verify|verifyAsync)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "@noble/*",
+   "imports": [
+    "@noble/curves",
+    "@noble/secp256k1"
+   ]
+  },
+  {
+   "id": "js-noble-secp256k1-key",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "secp256k1.",
+    "secp."
+   ],
+   "regex": "(?:secp256k1|secp)\\.(?:keygen|utils\\.random(?:Secret|Private)Key)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "@noble/*",
+   "imports": [
+    "@noble/curves",
+    "@noble/secp256k1"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-elliptic-ec",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "EC(",
+    ".ec("
+   ],
+   "regex": "new\\s{1,4}(?:elliptic\\.ec|EC)\\(\\s{0,4}['\\\"](?P<curve>secp256k1|p192|p224|p256|p384|p521)['\\\"]",
+   "ignore_case": false,
+   "captures": {
+    "curve": "curve"
+   },
+   "provider": "elliptic",
+   "imports": [
+    "elliptic"
+   ],
+   "use_not_seen": true
+  },
+  {
+   "id": "js-secp256k1-npm",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "ecdsaSign(",
+    "ecdsaVerify("
+   ],
+   "regex": "ecdsa(?:Sign|Verify)\\(",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "provider": "secp256k1",
+   "imports": [
+    "secp256k1"
+   ]
+  },
+  {
+   "id": "js-secp256k1-label",
+   "kind": "algorithm",
+   "family": "ecdsa",
+   "primitive": "signature",
+   "function": "signature",
+   "languages": [
+    "javascript",
+    "typescript"
+   ],
+   "anchors": [
+    "secp256k1"
+   ],
+   "regex": "['\\\"]secp256k1['\\\"]",
+   "ignore_case": false,
+   "captures": {},
+   "parameter": "secp256k1",
+   "label": true,
+   "not_on_line": [
+    "require(",
+    " from ",
+    "import(",
+    "namedCurve",
+    "createECDH(",
+    "EC(",
+    ".ec("
+   ]
   },
   {
    "id": "java-cipher",

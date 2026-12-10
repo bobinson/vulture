@@ -71,7 +71,7 @@ files are not inventoried.
 
 | Detector | Reads | Finds |
 |---|---|---|
-| `libraries` | Lock files and manifests: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `package.json`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `requirements*.txt`, `Cargo.lock`, `composer.lock`, `packages.lock.json`, `go.sum`, `go.mod`, `Gemfile.lock`, `gradle.lockfile`, `*.jar` | Library components with a purl. Known crypto libraries (from a bundled catalog) are marked. |
+| `libraries` | Lock files and manifests: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `package.json`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `requirements*.txt`, `Cargo.lock`, `composer.lock`, `packages.lock.json`, `go.sum`, `go.mod`, `Gemfile.lock`, `gradle.lockfile`, `*.jar` | Library components with a purl. Known crypto libraries (from a bundled catalog) carry the property `vulture:crypto_library=true`. |
 | `algorithms` | Source code: Python, JavaScript, TypeScript, Java, Kotlin, Go, C#, PHP, Ruby, Rust | Algorithm uses (RSA, ECDH, ECDSA, EdDSA, ML-KEM, ML-DSA, AES modes, hashes, ...) with the key size, curve or parameter set when it is on the line. Key generation, signing and verifying, encryption, key parsing, JWT algorithm names, PHP libsodium and `openssl_*` calls. |
 | `keys` | `.pem`, `.crt`, `.cer`, `.der`, `.key`, `.pub` files, and PEM blocks inside text files | Keys and certificates: type, size, curve, validity dates, CA or not. |
 | `tls` | Server config files (`.conf`, `.cnf`, `.cfg`: nginx, Apache) and TLS settings in Go, Java, .NET, Node.js, PHP, Python and Ruby code | Enabled protocol versions, cipher suites and key-exchange groups. |
@@ -514,6 +514,17 @@ In `vulture check`, an engine failure is exit 2, never a pass.
 - **Java and Node certificate signing calls** are not read as a use of the
   signing key (Go and Python ones are).
 - **Container images, OS packages and compiled binaries** are not scanned.
+- **secp256k1 through JS/TS libraries** (ethers, viem, `@polkadot/*`, the
+  Blockdaemon TSM SDK, `@noble/*`, `elliptic`, `secp256k1`, `siwe`) is counted
+  only in a file that imports the library. A file that reaches it through its
+  own wrapper module is missed; an import inside a comment still counts.
+  Browser-wallet signing (`.signMessage(` and the like) is not inventoried; the
+  server's check (`verifyMessage(`, SIWE `.verify(`) is a verify use. ECDH
+  through `elliptic` or `secp256k1` (ECIES) is reported as ECDSA. A curveless
+  ECDSA item (a TSM `sign` call) takes the one ECDSA curve seen in its file,
+  else its directory. sr25519, Keccak-256, WebCrypto (`crypto.subtle`), JS
+  password hashing and key derivation, and other ecosystems' Ethereum libraries
+  are not covered.
 - `vulture check` runs one engine (`cbom`) for now.
 
 ## See also

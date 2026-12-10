@@ -19,6 +19,14 @@ A row may declare its `provider` (§5.11): a catalog library name of the row's e
 a catalog JCA provider in the inventory). A row without one is never linked. A row that only
 makes or loads a key sets `use_not_seen: true` (D34): its items carry `use_seen=False`.
 
+A JS/TS row may name `imports`, the npm packages (`ethers`, `@polkadot/keyring`) a file must
+import for the row to count: its common call names (`Wallet(`) are then precise. The row is
+kept only when one of its names occurs in the text, one of its anchors does, and the file
+imports one of its names (`imported`: the package of each `from` / `import` / `require`
+specifier, a subpath dropped, a relative path ignored), read at most once per file. A file
+that reaches the library through its own module (`from './chain'`) is not gated in; an import
+written in a comment or a string is.
+
 A `label` row reads a bare quoted algorithm name (a JWT `alg` such as RS256): its item is a
 label (`use_label=True`), not a call, unless its line calls a JWT library's sign / verify /
 encode / decode method (`jwt.sign(...)` with the name among its arguments); a label counts for
@@ -54,7 +62,7 @@ import json
 import re
 import re._constants as sre_c  # type: ignore[import-not-found]
 import re._parser as sre_parse  # type: ignore[import-not-found]
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import takewhile
 from pathlib import Path
@@ -83,6 +91,13 @@ CALL_SIGNER = "call_signer"
 CALL_LINES = 20  # how far a `call_signer` call is read forward for its closing parenthesis
 _OPEN, _CLOSE = frozenset("([{"), frozenset(")]}")
 _NAME = re.compile(r"[A-Za-z_]\w{0,63}")
+# An import specifier (D26: bounded): `from 'p'`, `import 'p'`, `import('p')`, `require("p")`.
+IMPORT_PATTERN = re.compile(r"(?:\bfrom|\bimport|\brequire)\s{0,8}\(?\s{0,8}"
+                            r"['\"](?P<spec>[^'\"\n]{1,214})['\"]")
+# An npm package name as a row's `imports` names it: lower case, an optional `@scope/`.
+_NPM_NAME = re.compile(r"(?:@[a-z0-9][a-z0-9._-]{0,213}/)?[a-z0-9][a-z0-9._-]{0,213}")
+IMPORTS = "imports"
+_IMPORT_LANGUAGES = frozenset({"javascript", "typescript"})
 # A JWT library call on a label's line makes the quoted name a call (D34): `jwt.sign(`,
 # `JWT.encode(`, `jws.verify(`, `JWT::decode(`.
 _LABEL_CALL = re.compile(r"(?<![\w$])(?i:jwt|jws|jose|jsonwebtoken)[\w$]{0,24}(?:\.|::)"
@@ -120,6 +135,7 @@ class Row:
     ignore_case: bool
     captures: Mapping[str, str]
     extra: Mapping[str, Any] = field(default_factory=dict)
+    gate: tuple[tuple[str, str], ...] = ()
 
     def group(self, match: re.Match[str], capture: str) -> str | None:
         """The text of a declared capture, or None when undeclared or not matched."""
@@ -278,10 +294,25 @@ def _flag_ok(raw: Mapping[str, Any]) -> bool:
                for flag in (USE_NOT_SEEN, LABEL, CALL_SIGNER))
 
 
+def _imports_ok(raw: Mapping[str, Any]) -> bool:
+    """`imports`, when present: a non-empty list of npm names on a JS/TS-only row."""
+    if IMPORTS not in raw:
+        return True
+    names = raw[IMPORTS]
+    shape = (isinstance(names, list), bool(names), set(raw["languages"]) <= _IMPORT_LANGUAGES)
+    return all(shape) and _npm_names(names)
+
+
+def _npm_names(names: list[Any]) -> bool:
+    return all(isinstance(name, str) and _NPM_NAME.fullmatch(name) for name in names)
+
+
+_OPTIONAL_CHECKS = (_known_provider, _words_ok, _confirm_ok, _flag_ok, _imports_ok)
+
+
 def _optional_ok(raw: Mapping[str, Any]) -> bool:
-    """The optional `provider`, `not_on_line`, confirmation, `use_not_seen`, `label` and
-    `call_signer` keys, when present, are well formed."""
-    return _known_provider(raw) and _words_ok(raw) and _confirm_ok(raw) and _flag_ok(raw)
+    """Every optional key, when present, is well formed (`_OPTIONAL_CHECKS`)."""
+    return all(check(raw) for check in _OPTIONAL_CHECKS)
 
 
 def _check(raw: Mapping[str, Any]) -> None:
@@ -313,8 +344,15 @@ def _row(raw: Mapping[str, Any]) -> Row:
     regex = _compiled(raw)
     extra = {k: v for k, v in raw.items() if k not in ROW_KEYS}
     anchors = _anchors(raw)
+    gate = tuple((_stem(name), name) for name in raw.get(IMPORTS, ()))
     return Row(raw["id"], raw["kind"], raw["family"], raw.get("primitive"), raw.get("function"),
-               anchors, regex, raw["ignore_case"], dict(raw["captures"]), extra)
+               anchors, regex, raw["ignore_case"], dict(raw["captures"]), extra, gate)
+
+
+def _stem(name: str) -> str:
+    """The text a file must hold before `name` can occur: its `@scope/`, else the name. Rows
+    of one scope share it, so the per-file text check runs once for all of them."""
+    return name[: name.find("/") + 1] if name.startswith("@") else name
 
 
 @functools.cache
@@ -356,6 +394,21 @@ def language_of(rel: str) -> str:
     if language == "unknown" and Path(rel).suffix.lower() in _CONFIG_SUFFIXES:
         return CONFIG
     return language
+
+
+def imported(text: str) -> frozenset[str]:
+    """The package name of every import specifier in the text (`import ... from 'p'`,
+    `export ... from 'p'`, `import 'p'`, `import('p')`, `require('p')`); a relative or
+    absolute path names no package."""
+    return frozenset(filter(None, map(_package, IMPORT_PATTERN.findall(text))))
+
+
+def _package(spec: str) -> str:
+    """`@scope/name` or `name` from a specifier (a subpath dropped); empty for a path."""
+    if spec.startswith((".", "/")):
+        return ""
+    parts = 2 if spec.startswith("@") else 1
+    return "/".join(spec.split("/", parts)[:parts])
 
 
 # ---------------------------------------------------------------- the line pass
@@ -609,10 +662,94 @@ def _bind(hit: Hit, keys: dict[str, Hit]) -> None:
 
 
 def _rows_in_play(text: str, language: str) -> tuple[Row, ...]:
-    """The rows for `language` with an anchor somewhere in `text`."""
-    candidates = rows_by_language().get(language, ())
-    folded = text.lower() if _folds(candidates) else text
-    return tuple(r for r in candidates if _anchored(r, text, folded))
+    """The rows for `language` with an anchor somewhere in `text`; a row with `imports` only
+    where the text names and imports one of its packages (`_gated`)."""
+    split = _split(rows_by_language().get(language, ()))
+    return _opening(split.rows, text) if split.quotes(text) else _anchored_rows(split.ungated, text)
+
+
+def _anchored_rows(rows: tuple[Row, ...], text: str) -> tuple[Row, ...]:
+    """The rows with an anchor somewhere in `text` (the path of every text that quotes no
+    gated package)."""
+    folded = text.lower() if _folds(rows) else text
+    return tuple(r for r in rows if _anchored(r, text, folded))
+
+
+def _opening(rows: tuple[Row, ...], text: str) -> tuple[Row, ...]:
+    """The rows with an anchor in `text`, a gated row also with one of its package names;
+    then the gates (`_gated`)."""
+    folded = text.lower() if _folds(rows) else text
+    found = functools.cache(text.__contains__)
+    return _gated(tuple(r for r in rows if _kept(r, found, text, folded)), text)
+
+
+@dataclass(frozen=True, slots=True)
+class _Split:
+    """A language's rows, with the ungated ones apart and the patterns for a quoted package
+    stem of any gated row. A gate opens only on a quoted name the reader finds, so a text
+    without such a quote keeps the ungated rows alone: one search per quote character
+    (a fixed first character searches several times faster than a choice of two) instead
+    of one per name."""
+
+    rows: tuple[Row, ...]
+    ungated: tuple[Row, ...]
+    quoted: tuple[re.Pattern[str], ...]
+
+    @classmethod
+    def of(cls, rows: tuple[Row, ...]) -> "_Split":
+        return cls(rows, tuple(row for row in rows if not row.gate), _quoted(_stems(rows)))
+
+    def quotes(self, text: str) -> bool:
+        """A gated row's package stem is quoted somewhere in `text`."""
+        return any(p.search(text) for p in self.quoted)
+
+
+def _stems(rows: tuple[Row, ...]) -> str:
+    """The gated rows' package stems, escaped, as one alternation ("" when none)."""
+    return "|".join(sorted({re.escape(stem) for row in rows for stem, _ in row.gate}))
+
+
+def _quoted(stems: str) -> tuple[re.Pattern[str], ...]:
+    """One pattern per quote character for a quoted stem; none without stems."""
+    return tuple(re.compile(f"{quote}(?:{stems})") for quote in "'\"") if stems else ()
+
+
+_SPLITS: dict[int, _Split] = {}
+
+
+def _split(rows: tuple[Row, ...]) -> _Split:
+    """The split of `rows`, built once per row tuple (`rows_by_language` is cached)."""
+    split = _SPLITS.get(id(rows))
+    if split is None or split.rows is not rows:
+        split = _SPLITS[id(rows)] = _Split.of(rows)
+    return split
+
+
+def _kept(row: Row, found: Callable[[str], bool], text: str, folded: str) -> bool:
+    """The cheap checks: (a) the row's package names, then (b) its anchors, in the text."""
+    return _named(row, found) and _anchored(row, text, folded)
+
+
+def _named(row: Row, found: Callable[[str], bool]) -> bool:
+    """No gate, or one of its package names occurs in the text. `found` remembers each text
+    check, so a stem or name shared by several rows is looked for once per file."""
+    return not row.gate or any(found(stem) and found(name) for stem, name in row.gate)
+
+
+def _gated(rows: tuple[Row, ...], text: str) -> tuple[Row, ...]:
+    """The rows whose gate is open: the import reader runs once, only when a gated row is
+    left after the cheap checks."""
+    return _opened(rows, imported(text)) if any(row.gate for row in rows) else rows
+
+
+def _opened(rows: tuple[Row, ...], names: frozenset[str]) -> tuple[Row, ...]:
+    """The rows without a gate, and those sharing a name with the file's imports."""
+    return tuple(row for row in rows if _open(row, names))
+
+
+def _open(row: Row, names: frozenset[str]) -> bool:
+    """No gate, or one of the row's package names is among the file's imports."""
+    return not row.gate or any(name in names for _, name in row.gate)
 
 
 def _scan_line(scan: Scan, run: _Pass, line: str, number: int) -> None:

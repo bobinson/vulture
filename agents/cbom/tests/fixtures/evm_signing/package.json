@@ -1,0 +1,16 @@
+{
+  "name": "evm-signing-demo",
+  "version": "1.0.0",
+  "dependencies": {
+    "@noble/curves": "1.9.1",
+    "@polkadot/keyring": "13.5.1",
+    "@polkadot/util-crypto": "13.5.1",
+    "@sepior/tsmsdkv2": "63.0.0",
+    "dotenv": "16.4.5",
+    "elliptic": "6.6.1",
+    "ethers": "6.13.4",
+    "secp256k1": "5.0.1",
+    "siwe": "2.3.2",
+    "viem": "2.21.0"
+  }
+}
