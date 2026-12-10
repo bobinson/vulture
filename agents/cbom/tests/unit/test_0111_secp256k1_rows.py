@@ -482,15 +482,24 @@ def test_guard_python_ecdsa_sign_alone_is_curveless(neutral_dir: Path) -> None:
     assert _verdict(entry) == CURVELESS
 
 
-def test_accepted_effect_python_ecdsa_sign_takes_secp256k1_from_a_ts_key(
-    neutral_dir: Path,
-) -> None:
-    """§3.4, accepted: an existing curveless ECDSA item takes the curve of a new item in its
-    directory, so its severity goes low -> medium; its identity (own item) is unchanged."""
-    files = {
-        "svc/signer.py": PY_SIGNER,
-        "svc/wallet.ts": 'import { Wallet } from "ethers";\nexport const w = new Wallet(key);\n',
-    }
+WALLET_TS = 'import { Wallet } from "ethers";\nexport const w = new Wallet(key);\n'
+
+
+def test_python_ecdsa_sign_beside_a_ts_key_is_unchanged(neutral_dir: Path) -> None:
+    """Owner, 2026-12-11 (`file_evidence`): a new item gives its curve only within its own
+    file, so an existing curveless ECDSA item in the same directory stays as it was."""
+    files = {"svc/signer.py": PY_SIGNER, "svc/wallet.ts": WALLET_TS}
     entry = _entry(_scan(neutral_dir, files, ("ethers",)), "svc/signer.py", 6)
-    assert (entry.own_item.parameter, entry.item.parameter, entry.inferred) == (None, K1, DIR)
-    assert _verdict(entry) == ROW_25
+    assert (entry.item.parameter, entry.inferred) == (None, None)
+    assert _verdict(entry) == CURVELESS
+
+
+def test_an_inferred_curve_is_not_lowered_by_a_new_item(neutral_dir: Path) -> None:
+    """Owner, 2026-12-11: before 0111 the curveless item takes P-256 from the directory's
+    `'ES256'` label (medium); a new secp256k1 key beside them must not make the directory
+    mixed and drop it to low."""
+    files = {"svc/signer.py": PY_SIGNER, "svc/wallet.ts": WALLET_TS,
+             "svc/jwt.ts": 'export const options = { algorithm: "ES256" };\n'}
+    entry = _entry(_scan(neutral_dir, files, ("ethers",)), "svc/signer.py", 6)
+    assert (entry.item.parameter, entry.inferred) == ("P-256", DIR)
+    assert _verdict(entry)[2] == "medium"

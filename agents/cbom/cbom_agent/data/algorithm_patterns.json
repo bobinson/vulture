@@ -1,5 +1,5 @@
 {
- "_comment": "Algorithm detection rows (design \u00a75.5). One row schema shared with tls_patterns.json, checked by cbom_agent.core.detect at load time: bounded quantifiers only (D26), every declared capture names a group. Optional keys: `family_map` (the lower-cased `alg` group -> family, for one row covering several algorithms of one function), `parameter` (a fixed parameter), `mode` (a fixed cipher mode), `provider` (who provides the match, \u00a75.11: a catalog library name of the row's ecosystems, `stdlib` for a language built-in, never linked, or `jca` for a Java JCA call, linked to a catalog JCA provider in the inventory; absent = never linked, as for a JWT algorithm name that any JWT library may consume), `not_on_line` (words that stop the row matching a line). A parameter is captured only when its literal is on the matched line. `use_not_seen` (true for a row that only makes or loads a key: its use is inferred from the uses seen nearby, D34). A `curve` capture is looked up in the policy alias table, so it also reads an OpenSSL signature name (`sha256WithRSAEncryption`, `RSA-SHA256`, `ecdsa-with-SHA384`), whose alias gives the family (D35). A match that starts on the name a line defines, or inside a string literal, is not a use (D33). `label` (true for a row that reads a bare quoted algorithm name, as a JWT `alg`: an item of it is a label, not a call, unless its line calls a JWT sign / verify / encode / decode method; a label counts for a key's use only where no call is in reach, D34). `signer` (the regex group holding the variable a certificate is signed with: the hit is kept only when an earlier line of the same file assigns that name from a row that only makes or loads a key, and takes that key's family, never its parameter, D34). `call_signer` (true for a row whose match ends at a call's opening parenthesis: the variable the certificate is signed with is the call's last argument, read forward to the parenthesis that closes the call, within 20 lines; the hit is then kept and resolved as for `signer`, round 3d). A resolved signer's item is an occurrence of its key's asset, not a finding of its own. `imports` (JavaScript/TypeScript rows only: npm package names; the row counts only in a file that imports one of them, read from the module specifiers after `from`, `import`, `import(` and `require(`, so a multi-line import counts; a subpath gives its package; a file that reaches the library through its own wrapper module is not gated in, and an import inside a comment or a string is).",
+ "_comment": "Algorithm detection rows (design \u00a75.5). One row schema shared with tls_patterns.json, checked by cbom_agent.core.detect at load time: bounded quantifiers only (D26), every declared capture names a group. Optional keys: `family_map` (the lower-cased `alg` group -> family, for one row covering several algorithms of one function), `parameter` (a fixed parameter), `mode` (a fixed cipher mode), `provider` (who provides the match, \u00a75.11: a catalog library name of the row's ecosystems, `stdlib` for a language built-in, never linked, or `jca` for a Java JCA call, linked to a catalog JCA provider in the inventory; absent = never linked, as for a JWT algorithm name that any JWT library may consume), `not_on_line` (words that stop the row matching a line). A parameter is captured only when its literal is on the matched line. `use_not_seen` (true for a row that only makes or loads a key: its use is inferred from the uses seen nearby, D34). A `curve` capture is looked up in the policy alias table, so it also reads an OpenSSL signature name (`sha256WithRSAEncryption`, `RSA-SHA256`, `ecdsa-with-SHA384`), whose alias gives the family (D35). A match that starts on the name a line defines, or inside a string literal, is not a use (D33). `label` (true for a row that reads a bare quoted algorithm name, as a JWT `alg`: an item of it is a label, not a call, unless its line calls a JWT sign / verify / encode / decode method; a label counts for a key's use only where no call is in reach, D34). `signer` (the regex group holding the variable a certificate is signed with: the hit is kept only when an earlier line of the same file assigns that name from a row that only makes or loads a key, and takes that key's family, never its parameter, D34). `call_signer` (true for a row whose match ends at a call's opening parenthesis: the variable the certificate is signed with is the call's last argument, read forward to the parenthesis that closes the call, within 20 lines; the hit is then kept and resolved as for `signer`, round 3d). A resolved signer's item is an occurrence of its key's asset, not a finding of its own. `file_evidence` (true: the row's items give a curve or a use only within their own file, never to an item in another file, D34; set on the 0111 rows so they change no existing finding elsewhere). `imports` (JavaScript/TypeScript rows only: npm package names; the row counts only in a file that imports one of them, read from the module specifiers after `from`, `import`, `import(` and `require(`, so a multi-line import counts; a subpath gives its package; a file that reaches the library through its own wrapper module is not gated in, and an import inside a comment or a string is).",
  "rows": [
   {
    "id": "py-rsa-generate",
@@ -1079,6 +1079,7 @@
   },
   {
    "id": "js-ethers-key",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1104,6 +1105,7 @@
   },
   {
    "id": "js-viem-key",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1130,6 +1132,7 @@
   },
   {
    "id": "js-evm-verify",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1157,6 +1160,7 @@
   },
   {
    "id": "js-siwe-verify",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1179,6 +1183,7 @@
   },
   {
    "id": "js-polkadot-keyring",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1203,6 +1208,7 @@
   },
   {
    "id": "js-polkadot-secp256k1",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1226,6 +1232,7 @@
   },
   {
    "id": "js-polkadot-secp256k1-key",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1249,6 +1256,7 @@
   },
   {
    "id": "js-tsm-ecdsa-key",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1273,6 +1281,7 @@
   },
   {
    "id": "js-tsm-ecdsa-sign",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1294,6 +1303,7 @@
   },
   {
    "id": "js-noble-secp256k1",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1318,6 +1328,7 @@
   },
   {
    "id": "js-noble-secp256k1-key",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1343,6 +1354,7 @@
   },
   {
    "id": "js-elliptic-ec",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1368,6 +1380,7 @@
   },
   {
    "id": "js-secp256k1-npm",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",
@@ -1391,6 +1404,7 @@
   },
   {
    "id": "js-secp256k1-label",
+   "file_evidence": true,
    "kind": "algorithm",
    "family": "ecdsa",
    "primitive": "signature",

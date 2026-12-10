@@ -88,6 +88,7 @@ USE_NOT_SEEN = "use_not_seen"
 LABEL = "label"
 SIGNER = "signer"
 CALL_SIGNER = "call_signer"
+FILE_EVIDENCE = "file_evidence"
 CALL_LINES = 20  # how far a `call_signer` call is read forward for its closing parenthesis
 _OPEN, _CLOSE = frozenset("([{"), frozenset(")]}")
 _NAME = re.compile(r"[A-Za-z_]\w{0,63}")
@@ -166,6 +167,12 @@ class Row:
     def use_seen(self) -> bool:
         """False for a row that only makes or loads a key (`use_not_seen`, D34)."""
         return not self.extra.get(USE_NOT_SEEN, False)
+
+    @property
+    def file_evidence(self) -> bool:
+        """True when the row's items give a curve or a use only within their own file
+        (`file_evidence`, 0111: new rows never change a finding in another file)."""
+        return bool(self.extra.get(FILE_EVIDENCE))
 
     @property
     def signer(self) -> str | None:
@@ -289,9 +296,9 @@ def _confirm_ok(raw: Mapping[str, Any]) -> bool:
 
 
 def _flag_ok(raw: Mapping[str, Any]) -> bool:
-    """`use_not_seen`, `label` and `call_signer`, when present, are booleans."""
+    """`use_not_seen`, `label`, `call_signer` and `file_evidence`, when present, are booleans."""
     return all(isinstance(raw.get(flag, False), bool)
-               for flag in (USE_NOT_SEEN, LABEL, CALL_SIGNER))
+               for flag in (USE_NOT_SEEN, LABEL, CALL_SIGNER, FILE_EVIDENCE))
 
 
 def _imports_ok(raw: Mapping[str, Any]) -> bool:

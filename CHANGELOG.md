@@ -34,8 +34,9 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   that quote none of these packages run the old path. The eight libraries join
   the crypto catalog, and every catalogued library in the CycloneDX document now
   carries `vulture:crypto_library=true` (the docs said they were marked; they
-  were not). Side effects: an existing curveless ECDSA item next to a new
-  secp256k1 item may take that curve (its identity is unchanged). The eight libraries never make a folder a
+  were not). The new rows give their curve and use only within their own
+  file (row key `file_evidence`), so no existing finding in another file changes,
+  up or down. The eight libraries never make a folder a
   vendored copy: a subfolder whose `package.json` names one of them is still
   scanned (catalog key `vendors: false`).
 

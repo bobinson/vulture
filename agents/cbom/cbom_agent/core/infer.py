@@ -12,7 +12,10 @@ file, the source files whose string literals name it (`Inventory.key_refs`), the
 directory (its parent only). There the fact is taken only when every value seen is one and the
 same; mixed values keep the item as it is (for a key, the safe default of §5.5: key
 establishment). Only facts seen on a code or config line count, so an inferred fact is never
-evidence for another item.
+evidence for another item. An item of a `file_evidence` row (0111) is never evidence for its
+directory, so a new row changes no item in another file (a key file a source file names takes
+a use only of its own family, and every `file_evidence` row is ECDSA while an EC key file is
+ECDH until a use is inferred).
 
 A call outranks a label (D34, round 3b): for a key's use, the evidence is ranked in two tiers,
 calls (a sign / verify / encrypt call, a JWT library constant) and labels (`use_label`: a bare
@@ -143,22 +146,26 @@ def _note(seen: Seen, key: SeenKey, value: str, item: CryptoItem) -> None:
 
 @dataclass(frozen=True, slots=True)
 class _Evidence:
-    """What one slot's items showed, by (tier, family, file) and by (tier, family, directory)."""
+    """What one slot's items showed, by (tier, family, file) and by (tier, family, directory);
+    a `file_evidence` item counts for its own file only, never for its directory."""
 
     by_file: Seen
     by_dir: Seen
 
     @classmethod
     def of(cls, items: Iterable[CryptoItem], slot: _Slot) -> _Evidence:
-        by_file: Seen = {}
-        by_dir: Seen = {}
+        evidence = cls({}, {})
         for item in items:
             value = slot.shown(item)
             if value:
-                tier = slot.tier(item)
-                _note(by_file, (tier, item.family, item.path), value, item)
-                _note(by_dir, (tier, item.family, posixpath.dirname(item.path)), value, item)
-        return cls(by_file, by_dir)
+                evidence._add(slot.tier(item), item, value)
+        return evidence
+
+    def _add(self, tier: int, item: CryptoItem, value: str) -> None:
+        """Note one item's value for its own file, and for its directory unless `file_evidence`."""
+        _note(self.by_file, (tier, item.family, item.path), value, item)
+        if not item.file_evidence:
+            _note(self.by_dir, (tier, item.family, posixpath.dirname(item.path)), value, item)
 
     def referring(self, tier: int, family: str, places: Iterable[Place]) -> dict[str, CryptoItem]:
         """What the files that name a key showed for the family, merged."""
