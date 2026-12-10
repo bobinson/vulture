@@ -35,9 +35,9 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   the crypto catalog, and every catalogued library in the CycloneDX document now
   carries `vulture:crypto_library=true` (the docs said they were marked; they
   were not). Side effects: an existing curveless ECDSA item next to a new
-  secp256k1 item may take that curve (its identity is unchanged); a subfolder
-  whose `package.json` name is one of the eight libraries is a vendored copy and
-  is not read.
+  secp256k1 item may take that curve (its identity is unchanged). The eight libraries never make a folder a
+  vendored copy: a subfolder whose `package.json` names one of them is still
+  scanned (catalog key `vendors: false`).
 
 - **Feature 0110 — CBOM agent: a cryptography inventory with post-quantum
   readiness.** A new agent, `cbom`, lists the cryptography a repository uses

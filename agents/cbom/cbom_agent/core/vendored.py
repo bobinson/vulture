@@ -1,7 +1,7 @@
 """Vendored copies of crypto libraries (design §5.4, D33 b).
 
 A directory below the scanned root whose own manifest names a crypto-catalog library (exact or
-prefix entry, same ecosystem) is a copy of that library: `composer.json` and `package.json`
+prefix entry, same ecosystem; not one whose entry sets `vendors: false`) is a copy of that library: `composer.json` and `package.json`
 `name`, `pyproject.toml` `[project].name` or `[tool.poetry].name`, `Cargo.toml`
 `[package].name`, `go.mod` `module`. Nothing inside it is library *use*, so `analyze` reads no
 file inside it; the library is listed once (purl from the manifest's name and version,
@@ -108,11 +108,17 @@ def _library(path: Path, rel: str) -> Library | None:
     ecosystem, reader = MANIFESTS[path.name]
     raw_name, raw_version = _identity(path, reader)
     name = _name(ecosystem, raw_name)
-    if name is None or load_catalog().entry(ecosystem, name) is None:
+    if name is None or not _vendors(ecosystem, name):
         return None
     comp = component(ecosystem, name, raw_version, scope="direct")
     return Library(ecosystem, comp.name, comp.version, comp.purl, rel, comp.scope, True,
                    posixpath.dirname(rel))
+
+
+def _vendors(ecosystem: str, name: str) -> bool:
+    """A catalog library whose own folder is a vendored copy (`vendors`, default true)."""
+    entry = load_catalog().entry(ecosystem, name)
+    return entry is not None and entry.vendors
 
 
 def _outermost(found: Mapping[str, Library]) -> dict[str, Library]:

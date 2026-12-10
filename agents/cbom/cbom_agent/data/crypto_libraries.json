@@ -1,5 +1,5 @@
 {
- "_comment": "Crypto library catalog (design \u00a75.4). `name` is exact, or a prefix when `prefix` is true (written with a trailing `*`). `provides` lists the algorithm families the library implements, spelled as CryptoItem families; it drives the heuristic `provides` link between a library and an asset of its own ecosystem. `pqc_capable_since` is set only from a cited release note; none is cited here, so it is left out everywhere (unknown, not \"no\"). A library alone never produces a finding: presence is not use. `source` names the documentation each entry follows [E].",
+ "_comment": "Crypto library catalog (design \u00a75.4). `name` is exact, or a prefix when `prefix` is true (written with a trailing `*`). `vendors` (optional, default true): when false, a subfolder whose own manifest names the library is read as app code, never as a vendored copy (D33 b; set on the feature 0111 entries). `provides` lists the algorithm families the library implements, spelled as CryptoItem families; it drives the heuristic `provides` link between a library and an asset of its own ecosystem. `pqc_capable_since` is set only from a cited release note; none is cited here, so it is left out everywhere (unknown, not \"no\"). A library alone never produces a finding: presence is not use. `source` names the documentation each entry follows [E].",
  "libraries": [
   {
    "ecosystem": "pypi",
@@ -253,6 +253,7 @@
   {
    "ecosystem": "npm",
    "name": "ethers",
+   "vendors": false,
    "provides": [
     "ecdsa"
    ],
@@ -261,6 +262,7 @@
   {
    "ecosystem": "npm",
    "name": "viem",
+   "vendors": false,
    "provides": [
     "ecdsa"
    ],
@@ -269,6 +271,7 @@
   {
    "ecosystem": "npm",
    "name": "@polkadot/keyring",
+   "vendors": false,
    "provides": [
     "ecdsa",
     "eddsa"
@@ -278,6 +281,7 @@
   {
    "ecosystem": "npm",
    "name": "@polkadot/util-crypto",
+   "vendors": false,
    "provides": [
     "ecdsa",
     "eddsa"
@@ -287,6 +291,7 @@
   {
    "ecosystem": "npm",
    "name": "@sepior/tsmsdkv2",
+   "vendors": false,
    "provides": [
     "ecdsa",
     "eddsa"
@@ -296,6 +301,7 @@
   {
    "ecosystem": "npm",
    "name": "elliptic",
+   "vendors": false,
    "provides": [
     "ecdsa",
     "ecdh"
@@ -305,6 +311,7 @@
   {
    "ecosystem": "npm",
    "name": "secp256k1",
+   "vendors": false,
    "provides": [
     "ecdsa",
     "ecdh"
@@ -314,6 +321,7 @@
   {
    "ecosystem": "npm",
    "name": "siwe",
+   "vendors": false,
    "provides": [
     "ecdsa"
    ],

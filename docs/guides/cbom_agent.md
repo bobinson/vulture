@@ -98,7 +98,9 @@ A few rules worth knowing:
   Every certificate is still in the document and the readiness counts.
 - **A vendored crypto library is not your code.** A folder below the root
   whose own manifest names a known crypto library is listed once as that
-  library, and nothing inside it is scanned.
+  library, and nothing inside it is scanned. The blockchain and custody
+  libraries (ethers, viem, `elliptic`, ...) are the exception: such a folder
+  is scanned as your code.
 - **Lines over 400 characters are skipped.** The file's other lines are still
   read, and the file is listed as partly scanned.
 
