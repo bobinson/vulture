@@ -63,6 +63,8 @@ jobs:
         run: sh scripts/tests/test_hash_sh.sh
       - name: release-artifacts tests
         run: sh scripts/tests/test_release_artifacts.sh
+      - name: release stage-excludes tests
+        run: sh scripts/tests/test_stage_copy.sh
       - name: pbs multiplatform tests
         run: sh scripts/tests/test_pbs_multiplatform.sh
       - name: pbs vendor wiring tests
