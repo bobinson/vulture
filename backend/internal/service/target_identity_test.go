@@ -127,8 +127,18 @@ func TestResolveTargetBareMountIsUnattributed(t *testing.T) {
 // TestResolveTargetFallsBackToPath covers the third branch: no remote, no
 // marker anywhere above. The key must still be non-empty — a row with no
 // target key is invisible to every aggregate that replaces the path partition.
+//
+// The test owns the whole climb: the project sits below a fake home in its own
+// temp dir, and the climb never reaches the home directory, so a stray marker
+// in the shared temp dir (a /tmp/package.json left by another user) is never
+// read.
 func TestResolveTargetFallsBackToPath(t *testing.T) {
-	dir := t.TempDir()
+	home := t.TempDir()
+	withHome(t, func() (string, error) { return home, nil })
+	dir := filepath.Join(home, "project")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	got := ResolveTarget(&model.Source{Type: model.SourceTypeLocal, Path: dir})
 	if got.Key == "" {
 		t.Fatal("every scanned path must resolve to some target key")
