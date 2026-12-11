@@ -15,7 +15,7 @@ establishment). Only facts seen on a code or config line count, so an inferred f
 evidence for another item. The items of `file_evidence` rows (0111) form their own directory
 evidence: such an item gives a fact to, and takes one from, only other `file_evidence` items
 of its directory. So a new row changes no older item in another file, and an older row's
-fact (a JWT `"ES256"` label) never decides a new row's curve (a key file a source file names
+fact (a JWT ES256 label) never decides a new row's curve (a key file a source file names
 takes a use only of its own family, and every `file_evidence` row is ECDSA while an EC key
 file is ECDH until a use is inferred). The file level is shared by both.
 
