@@ -11,4 +11,4 @@
 # which would make scripts/check-lockfile.sh's re-derive-and-diff flap; the pin
 # keeps lockfile regeneration reproducible.
 # shellcheck disable=SC2034  # consumed by the sourcing script (gen-lockfile.sh) and the setup-pinned-uv action
-UV_VERSION=0.11.21
+UV_VERSION=0.13.14

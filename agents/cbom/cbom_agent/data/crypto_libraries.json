@@ -251,6 +251,107 @@
    "prefix": true
   },
   {
+   "ecosystem": "npm",
+   "name": "ethers",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v6 documentation, Wallet and SigningKey: https://docs.ethers.org/v6/api/wallet/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/hdnode",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, HDNode: https://docs.ethers.org/v5/api/utils/hdnode/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/signing-key",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, SigningKey: https://docs.ethers.org/v5/api/utils/signing-key/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/transactions",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, transactions, recoverAddress: https://docs.ethers.org/v5/api/utils/transactions/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/wallet",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, Wallet, verifyMessage, verifyTypedData: https://docs.ethers.org/v5/api/signer/#Wallet"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "viem",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "viem documentation, local accounts: https://viem.sh/docs/accounts/local"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@polkadot/keyring",
+   "provides": [
+    "ecdsa",
+    "eddsa"
+   ],
+   "source": "polkadot{.js} documentation, keyring: https://polkadot.js.org/docs/keyring/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@polkadot/util-crypto",
+   "provides": [
+    "ecdsa",
+    "eddsa"
+   ],
+   "source": "polkadot{.js} documentation, util-crypto: https://polkadot.js.org/docs/util-crypto/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@sepior/tsmsdkv2",
+   "provides": [
+    "ecdsa",
+    "eddsa"
+   ],
+   "source": "Blockdaemon Builder Vault TSM SDK documentation: https://builder-vault-tsm.docs.blockdaemon.com/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "elliptic",
+   "provides": [
+    "ecdsa",
+    "ecdh"
+   ],
+   "source": "elliptic README: https://github.com/indutny/elliptic"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "secp256k1",
+   "provides": [
+    "ecdsa",
+    "ecdh"
+   ],
+   "source": "secp256k1-node README and API: https://github.com/cryptocoinjs/secp256k1-node"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "siwe",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "Sign-In with Ethereum (EIP-4361) library documentation: https://docs.login.xyz/"
+  },
+  {
    "ecosystem": "maven",
    "name": "org.bouncycastle:*",
    "provides": [

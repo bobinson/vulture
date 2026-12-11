@@ -48,6 +48,7 @@ PARAMETER_SOURCE = "vulture:parameter_source"
 FUNCTION_SOURCE = "vulture:function_source"
 FUNCTION_REF = "vulture:function_ref"
 VENDORED_PATH = "vulture:vendored_path"
+CRYPTO_LIBRARY = "vulture:crypto_library"
 
 
 def tool_version() -> str:
@@ -224,9 +225,16 @@ def _library(lib: Library) -> dict[str, Any]:
                             "purl": lib.purl}
     if lib.version:
         comp["version"] = lib.version
-    if lib.vendored is not None:
-        comp["properties"] = [{"name": VENDORED_PATH, "value": lib.vendored}]
+    props = _library_properties(lib)
+    if props:
+        comp["properties"] = props
     return comp
+
+
+def _library_properties(lib: Library) -> list[dict[str, str]]:
+    """The vendored copy's path, and the mark of a catalogued crypto library (§3.5)."""
+    pairs = ((VENDORED_PATH, lib.vendored), (CRYPTO_LIBRARY, "true" if lib.crypto else None))
+    return [{"name": name, "value": value} for name, value in pairs if value is not None]
 
 
 # ---------------------------------------------------------------------- the sized document

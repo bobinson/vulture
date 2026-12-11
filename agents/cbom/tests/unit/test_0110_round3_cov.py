@@ -191,7 +191,7 @@ def test_a_manifest_that_cannot_be_read_vendors_nothing(neutral_dir: Path) -> No
     path = neutral_dir / "ext" / "composer.json"
     path.parent.mkdir()
     path.write_bytes(b"\xff\xfe{")
-    assert vendored.find([(path, "ext/composer.json")]) == vendored.NONE
+    assert vendored.find([(path, "ext/composer.json")]) == vendored.Vendored({})
 
 
 def test_a_version_that_is_no_text_gives_a_purl_without_one(neutral_dir: Path) -> None:
@@ -207,10 +207,9 @@ def test_a_name_that_is_no_text_names_nothing(raw: object) -> None:
     assert vendored._name("npm", raw) is None
 
 
-def test_ancestors_and_covers() -> None:
+def test_ancestors() -> None:
     assert list(vendored.ancestors("a/b/c.php")) == ["a", "a/b"]
     assert list(vendored.ancestors("c.php")) == []
-    assert not vendored.NONE.covers("a/b/c.php")
 
 
 def test_two_manifests_in_one_directory_the_first_by_name_decides(neutral_dir: Path) -> None:
@@ -223,10 +222,10 @@ def test_two_manifests_in_one_directory_the_first_by_name_decides(neutral_dir: P
     inv, _ = _scan(root)
     assert [lib.purl for lib in inv.libraries if lib.vendored] == [
         "pkg:composer/paragonie/sodium_compat@1.0.0"]
-    assert {i.path for i in inv.items} == {"app.php"}
+    assert {i.path for i in inv.items} == {"app.php", "ext/a.php"}  # the copy is read too
 
 
-def test_without_the_libraries_detector_the_copy_is_skipped_but_not_listed(
+def test_without_the_libraries_detector_the_copy_is_read_but_not_listed(
     neutral_dir: Path,
 ) -> None:
     root = _write(neutral_dir.resolve() / "repo", {
@@ -236,7 +235,7 @@ def test_without_the_libraries_detector_the_copy_is_skipped_but_not_listed(
     })
     config = CbomConfig(detectors=frozenset({"algorithms", "keys", "tls", "owners"}))
     inv, _ = _scan(root, config)
-    assert inv.libraries == [] and {i.path for i in inv.items} == {"app.php"}
+    assert inv.libraries == [] and {i.path for i in inv.items} == {"app.php", "ext/a.php"}
 
 
 def test_a_manifest_outside_the_root_is_ignored(neutral_dir: Path) -> None:

@@ -55,7 +55,8 @@ def algorithm_item(hit: Hit, path: str, source_kind: str) -> CryptoItem:
     details = (("mode", mode.lower()),) if mode else ()
     return CryptoItem(family, parameter, primitive, function, source_kind, path, hit.line,
                       match.group(0)[:MAX_EVIDENCE], details=details, use_seen=row.use_seen,
-                      use_label=row.is_label(match.string), signed_with=_key_line(hit))
+                      use_label=row.is_label(match.string), signed_with=_key_line(hit),
+                      file_evidence=row.file_evidence)
 
 
 def _key_line(hit: Hit) -> int:
