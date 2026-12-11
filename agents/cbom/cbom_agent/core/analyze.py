@@ -8,8 +8,8 @@ classified root-relative (F25). Past `stop_at` (`time.monotonic()`), or once the
 cancel token fires, no new file is read and the inventory is incomplete.
 
 Before any file is read, the manifests below the root are checked for vendored copies of
-crypto libraries (`vendored.find`, D33 b): no file inside one is read, and its library is
-listed. The key files that string literals in source files name are linked at the end
+crypto libraries (`vendored.find`, D33 b): its library is listed (`vulture:vendored_path`), and
+its files are still read like any other (owner, 2026-12-11: no folder is skipped). The key files that string literals in source files name are linked at the end
 (`Inventory.key_refs`, D34).
 
 `CbomConfig` is final: the agent config of §5.15 as the core reads it.
@@ -17,6 +17,7 @@ listed. The key files that string literals in source files name are linked at th
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -72,12 +73,12 @@ def _stopped(stop_at: float | None) -> bool:
 
 
 def _rel(root: Path, path: Path) -> str | None:
-    """Root-relative POSIX path of a regular file under `root`, else None."""
-    try:
-        rel = path.resolve().relative_to(root)
-    except ValueError:
-        return None
-    return rel.as_posix() if path.is_file() else None
+    """Root-relative POSIX path of a regular file under `root` (a resolved path), else None.
+    String work on the resolved path, as `Path.resolve().relative_to()` gives, without
+    building Path objects for each file."""
+    real, prefix = os.path.realpath(path), os.path.join(root, "")
+    inside = real.startswith(prefix) and os.path.isfile(path)
+    return real[len(prefix):].replace(os.sep, "/") if inside else None
 
 
 @dataclass(slots=True)
@@ -92,7 +93,6 @@ class _Run:
     notes: list[NotScanned] = field(default_factory=list)
     long_lines: int = 0
     complete: bool = True
-    copies: vendored.Vendored = vendored.NONE
     literals: list[tuple[str, str, int]] = field(default_factory=list)
     key_files: set[str] = field(default_factory=set)
 
@@ -100,15 +100,14 @@ class _Run:
         return detector in self.config.detectors
 
     def vendor(self, copies: vendored.Vendored) -> None:
-        """Skip every file inside a vendored copy; list its library (`libraries` detector)."""
-        self.copies = copies
+        """List the library of every vendored copy (`libraries` detector)."""
         for lib in copies.libraries.values() if self.wants("libraries") else ():
             self.libraries.setdefault(lib.purl, lib)
 
     def visit(self, path: Path) -> None:
-        """One selected file, unless it is outside the root or inside a vendored copy."""
+        """One selected file, unless it is outside the root."""
         rel = _rel(self.root, path)
-        if rel is not None and not self.copies.covers(rel):
+        if rel is not None:
             self.file(path, rel)
 
     # ------------------------------------------------------------ one file

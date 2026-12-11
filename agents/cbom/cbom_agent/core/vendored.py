@@ -3,10 +3,10 @@
 A directory below the scanned root whose own manifest names a crypto-catalog library (exact or
 prefix entry, same ecosystem) is a copy of that library: `composer.json` and `package.json`
 `name`, `pyproject.toml` `[project].name` or `[tool.poetry].name`, `Cargo.toml`
-`[package].name`, `go.mod` `module`. Nothing inside it is library *use*, so `analyze` reads no
-file inside it; the library is listed once (purl from the manifest's name and version,
+`[package].name`, `go.mod` `module`. The library is listed once (purl from the manifest's name and version,
 `Library.vendored` = the directory), and the app's calls whose row names that library link to
-it. The outermost such directory wins. The scanned root's own manifest never makes the
+it. Its files are still read like any other (owner, 2026-12-11: no folder is skipped). The
+outermost such directory wins. The scanned root's own manifest never makes the
 repository vendored, and a manifest that only depends on a catalog library is the app's own
 code. Without a manifest a copy cannot be told apart (documented limit).
 
@@ -76,13 +76,6 @@ class Vendored:
     """The outermost vendored directories and the library each one holds."""
 
     libraries: Mapping[str, Library]
-
-    def covers(self, rel: str) -> bool:
-        """`rel` lies inside a vendored directory."""
-        return bool(self.libraries) and any(d in self.libraries for d in ancestors(rel))
-
-
-NONE = Vendored({})
 
 
 def _name(ecosystem: str, raw: object) -> str | None:

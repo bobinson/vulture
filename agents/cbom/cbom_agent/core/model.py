@@ -61,6 +61,9 @@ class CryptoItem:
     use_seen: bool = True
     use_label: bool = False
     signed_with: int = 0
+    file_evidence: bool = False
+    """True for an item whose curve and use are evidence only within its own file (a row's
+    `file_evidence`, D34): an item in another file never takes them."""
 
 
 @dataclass(frozen=True, slots=True)

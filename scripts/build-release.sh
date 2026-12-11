@@ -76,6 +76,9 @@ REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$REPO_ROOT/scripts/lib/hash.sh"
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/runtime_strip.sh"
+# What a staged copy leaves out: tool caches and build leftovers of a working
+# tree (scripts/tests/test_stage_copy.sh).
+STAGE_EXCLUDES=$REPO_ROOT/scripts/lib/stage-excludes.txt
 DIST=$REPO_ROOT/dist
 STAGE=$(mktemp -d)
 TARBALL=$DIST/vulture-${VERSION}-${OS}-${ARCH}.tar.gz
@@ -149,8 +152,7 @@ if [ ! -f "${_agent_manifests[0]}" ]; then
     exit 1
 fi
 for _manifest in "${_agent_manifests[@]}"; do
-    rsync -a --exclude='__pycache__' --exclude='.venv' --exclude='*.egg-info' \
-        "$(dirname "$_manifest")" "$STAGE/runtime/agents/"
+    rsync -a --exclude-from="$STAGE_EXCLUDES" "$(dirname "$_manifest")" "$STAGE/runtime/agents/"
 done
 
 echo "==> Copying plugin manifests"
@@ -170,7 +172,7 @@ if [ -d "$REPO_ROOT/plugins" ]; then
         [ -d "$d/rules" ] && cp -R "$d/rules" "$STAGE/runtime/plugins/$name/"
         if [ -f "$d/Dockerfile" ]; then
             cp "$d/Dockerfile" "$d/requirements.txt" "$d/pyproject.toml" "$STAGE/runtime/plugins/$name/"
-            rsync -a --exclude='__pycache__' "$d/src" "$STAGE/runtime/plugins/$name/"
+            rsync -a --exclude-from="$STAGE_EXCLUDES" "$d/src" "$STAGE/runtime/plugins/$name/"
         fi
     done
 fi

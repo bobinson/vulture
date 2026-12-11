@@ -116,7 +116,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           # No module/build cache in a release build: a restored cache is an
           # input no review saw. Modules come from go.sum-verified downloads.
           cache: false

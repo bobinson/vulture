@@ -17,21 +17,21 @@ and an anonymous function (`func() {`, `function (x) {`) defines no name.
 (b) A directory below the scan root whose own manifest (composer.json `name`, package.json
 `name`, pyproject.toml `[project].name` / `[tool.poetry].name`, Cargo.toml `[package].name`,
 go.mod `module`) names a crypto-catalog library (exact or prefix entry, same ecosystem) is a
-vendored copy: no item, finding or note from any file inside it (code, keys, certificates,
-TLS); in `vulture check` its files are skipped (neither `scanned` nor `not_scanned`); the
+vendored copy. Owner, 2026-12-11: no such folder is skipped. Its files (code, keys,
+certificates, TLS) are read like the app's own and give the same items, notes and findings as
+the same tree without the manifest; in `vulture check` they are scanned like any file; the
 library is listed once as a library component (purl from the manifest's name and version,
 property `vulture:vendored_path=<dir>`), and the app's calls whose row names that library as
 provider link to it. The outermost vendored directory wins. The scan root's own manifest never
 makes the repository vendored. A sub-project whose manifest only depends on a catalog library
 is the app's own code, not a copy ([V]: "names" read as the manifest's own name). Without a
 manifest a copy cannot be told apart (documented limit): the same tree without the manifest is
-the live control of every vendored test.
+the twin that every vendored test compares with.
 
 [V] also pinned, not stated by D33: a manifest without `version` gives a purl without one; the
 copy's library sits in `Inventory.libraries` beside the lock-file libraries; the manifest that
-marks the copy is a file inside it, so it gives no note either (a nested `package.json` read
-without its lock gives `first_party_only` today); in `vulture check` that manifest may count
-as scanned or skipped, never as not scanned.
+marks the copy is not in the twin, so its own note and bucket are not compared; in `vulture
+check` it may count as scanned or skipped, never as not scanned.
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ from cbom_agent.core import detect
 from cbom_agent.core.analyze import CbomConfig, analyze
 from cbom_agent.core.assemble import assemble
 from cbom_agent.core.policy import load_policy
+from cbom_agent.core.vendored import is_manifest
 from shared.sbom.component import purl
 from shared.tools.file_scanner import clear_caches, tree_files
 
@@ -126,11 +127,23 @@ def _provides(doc: dict, ref: str) -> set[str]:
             for p in d.get("provides", [])}
 
 
-def _assert_nothing_inside(inv: Any, out: Any, folder: str) -> None:
-    """No item, note or finding from any file inside `folder`."""
-    assert not [i for i in inv.items if _inside(i.path, folder)], _show(inv)
-    assert not [n for n in inv.not_scanned if _inside(n.path, folder)], inv.not_scanned
-    assert not [f for f in out.findings if _inside(f["file_path"], folder)], out.findings
+def _inside_folder(inv: Any, out: Any, folder: str) -> tuple[set, set, set]:
+    """The items, notes and findings of the files inside `folder` (manifests left out)."""
+    items = {(i.path, i.line, i.family, i.parameter, i.function) for i in inv.items
+             if _inside(i.path, folder)}
+    notes = {(n.path, n.reason) for n in inv.not_scanned
+             if _inside(n.path, folder) and not is_manifest(Path(n.path))}
+    findings = {(f["file_path"], f.get("line_start"), f["title"]) for f in out.findings
+                if _inside(f["file_path"], folder)}
+    return items, notes, findings
+
+
+def _assert_read_like_twin(scanned: tuple[Any, Any], twin: tuple[Any, Any], folder: str) -> None:
+    """Every file inside `folder` is read: the same items, notes and findings as the twin
+    (the same tree without the manifest), and the twin has items there."""
+    expected = _inside_folder(*twin, folder)
+    assert expected[0], ("control: the twin has items in the folder", _show(twin[0]))
+    assert _inside_folder(*scanned, folder) == expected, _show(scanned[0])
 
 
 # --------------------------------------------------------------------------- key material
@@ -410,9 +423,12 @@ def test_twin_without_a_manifest_is_scanned(neutral_dir: Path, material: dict) -
     assert _vendored_paths(out.document) == set()
 
 
-def test_vendored_copy_gives_no_item_note_or_finding(neutral_dir: Path, material: dict) -> None:
+def test_vendored_copy_is_read_and_listed(neutral_dir: Path, material: dict) -> None:
+    """Owner, 2026-12-11: the copy's files are read like the app's own; the library is listed."""
+    twin = _scan(_sodium(neutral_dir, material, manifest=None, name="twin"))
     inv, out = _scan(_sodium(neutral_dir, material, manifest=SODIUM_JSON))
-    _assert_nothing_inside(inv, out, SODIUM_DIR)
+    _assert_read_like_twin((inv, out), twin, SODIUM_DIR)
+    assert _vendored_paths(out.document) == {SODIUM_DIR}
     # Live controls: the app and the look-alike sibling are still inventoried.
     assert "site/admin/verify.php" in _item_paths(inv), _show(inv)
     assert "site/sodium_compat_extra/app.php" in _item_paths(inv), _show(inv)
@@ -447,8 +463,9 @@ def test_app_call_links_to_the_vendored_library(neutral_dir: Path, material: dic
 def test_vendored_manifest_without_a_version(neutral_dir: Path, material: dict) -> None:
     """`version` is optional in composer.json: [V] the purl then has none."""
     manifest = json.dumps({"name": SODIUM, "license": "ISC"})
+    twin = _scan(_sodium(neutral_dir, material, manifest=None, name="twin"))
     inv, out = _scan(_sodium(neutral_dir, material, manifest=manifest))
-    _assert_nothing_inside(inv, out, SODIUM_DIR)
+    _assert_read_like_twin((inv, out), twin, SODIUM_DIR)
     found = _with_purl(out.document, purl("composer", SODIUM, None))
     assert len(found) == 1, [c.get("purl") for c in _libraries(out.document)]
     assert _props(found[0]).get(VENDORED_PATH, "").rstrip("/") == SODIUM_DIR
@@ -502,10 +519,10 @@ def _eco_files(case: tuple, *, manifest: bool) -> dict[str, str]:
 @pytest.mark.parametrize("case", ECOSYSTEMS, ids=[c[0] for c in ECOSYSTEMS])
 def test_each_manifest_kind_marks_its_directory_vendored(neutral_dir: Path, case: tuple) -> None:
     folder, inner, wanted = case[1], case[4], case[6]
-    twin_inv, _ = _scan(_write(_root(neutral_dir, "twin"), _eco_files(case, manifest=False)))
-    assert f"{folder}/{inner}" in _item_paths(twin_inv), ("control", _show(twin_inv))
+    twin = _scan(_write(_root(neutral_dir, "twin"), _eco_files(case, manifest=False)))
+    assert f"{folder}/{inner}" in _item_paths(twin[0]), ("control", _show(twin[0]))
     inv, out = _scan(_write(_root(neutral_dir, "repo"), _eco_files(case, manifest=True)))
-    _assert_nothing_inside(inv, out, folder)
+    _assert_read_like_twin((inv, out), twin, folder)
     assert "ctl/control.php" in _item_paths(inv), _show(inv)
     found = _with_purl(out.document, wanted)
     assert len(found) == 1, [c.get("purl") for c in _libraries(out.document)]
@@ -600,8 +617,8 @@ def test_the_outermost_vendored_directory_wins(neutral_dir: Path) -> None:
         "app/index.php": "<?php\n$h = md5($x);\n",
     }
     inv, out = _scan(_write(_root(neutral_dir), files))
-    _assert_nothing_inside(inv, out, outer)
-    assert "app/index.php" in _item_paths(inv), _show(inv)
+    assert _item_paths(inv) == {f"{outer}/phpseclib/Crypt/RSA.php", f"{inner}/src/Compat.php",
+                                "app/index.php"}, _show(inv)  # both copies are read
     assert _vendored_paths(out.document) == {outer}
     assert len(_with_purl(out.document, purl("composer", "phpseclib/phpseclib", "3.0.37"))) == 1
 
@@ -621,12 +638,12 @@ def _check_report(root: Path, capsys: pytest.CaptureFixture[str]) -> dict:
     return json.loads(capsys.readouterr().out)
 
 
-def test_vendored_files_count_as_skipped_in_check(
+def test_vendored_files_count_as_scanned_in_check(
     neutral_dir: Path, material: dict, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Deltas against the twin: the copy's files move from scanned / not_scanned to skipped.
-    [V] The manifest's own bucket (scanned or skipped) is not pinned; it is never listed in
-    not_scanned."""
+    """Owner, 2026-12-11: the copy's files sit in the same buckets as in the twin (scanned, or
+    not_scanned for the long line) and give the same findings. [V] The manifest's own bucket
+    (scanned or skipped) is not pinned; it is never listed in not_scanned."""
     twin = _check_report(_sodium(neutral_dir, material, manifest=None, name="twin"), capsys)
     vendored = _check_report(_sodium(neutral_dir, material, manifest=SODIUM_JSON), capsys)
     listed = {e["path"] for e in twin["not_scanned"]}
@@ -634,10 +651,16 @@ def test_vendored_files_count_as_skipped_in_check(
     assert long_file in listed, twin["not_scanned"]
     assert VENDORED_KINDS - {long_file} <= set(twin["scanned"]), twin["scanned"]
 
-    code = [p for p in vendored["scanned"] if _inside(p, SODIUM_DIR)]
-    assert not [p for p in code if not p.endswith("/composer.json")], vendored["scanned"]
-    assert not [e for e in vendored["not_scanned"] if _inside(e["path"], SODIUM_DIR)], vendored[
-        "not_scanned"]
-    assert vendored["files_skipped"] >= twin["files_skipped"] + len(VENDORED_KINDS)
+    manifest = f"{SODIUM_DIR}/composer.json"
+    code = {p for p in vendored["scanned"] if _inside(p, SODIUM_DIR)} - {manifest}
+    assert code == {p for p in twin["scanned"] if _inside(p, SODIUM_DIR)}, vendored["scanned"]
+    assert [e for e in vendored["not_scanned"] if _inside(e["path"], SODIUM_DIR)] == [
+        e for e in twin["not_scanned"] if _inside(e["path"], SODIUM_DIR)], vendored["not_scanned"]
+    assert vendored["files_skipped"] - twin["files_skipped"] in (0, 1)  # the manifest at most
     assert "site/admin/verify.php" in vendored["scanned"]
-    assert not [f for f in vendored["findings"] if SODIUM_DIR + "/" in f["file_path"]]
+    assert _check_findings(vendored) == _check_findings(twin) != set()
+
+
+def _check_findings(report: dict) -> set[tuple[Any, Any, Any]]:
+    return {(f["file_path"], f.get("line_start"), f["title"]) for f in report["findings"]
+            if _inside(f["file_path"], SODIUM_DIR)}
