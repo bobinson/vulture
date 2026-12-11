@@ -40,11 +40,11 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   other a curve or a use. SIWE `.verify(` counts only on a `SiweMessage`;
   `hardhat`, the ethers v5 `@ethersproject/*` packages (now catalogued) and Deno
   `npm:` imports open the gate; the keyring type may sit up to 4 lines below
-  `new Keyring(`; an `elliptic` constructor of any name counts. No folder is
-  skipped any more: a subfolder whose own manifest names any catalogued crypto
-  library is still listed as a vendored copy (`vulture:vendored_path`), and its
-  files are now scanned like the rest of the code (before, nothing inside it
-  was read).
+  `new Keyring(`, inside its options object; an `elliptic` constructor of any
+  name counts. No folder is skipped any more: a subfolder whose own manifest
+  names any catalogued crypto library is still listed as a vendored copy
+  (`vulture:vendored_path`), and its files are now scanned like the rest of the
+  code (before, nothing inside it was read).
 
 - **Feature 0110 — CBOM agent: a cryptography inventory with post-quantum
   readiness.** A new agent, `cbom`, lists the cryptography a repository uses

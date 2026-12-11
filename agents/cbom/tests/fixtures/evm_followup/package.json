@@ -1,0 +1,9 @@
+{
+  "name": "evm-followup-demo",
+  "version": "1.0.0",
+  "dependencies": {
+    "@polkadot/keyring": "13.5.1",
+    "jsonwebtoken": "9.0.2",
+    "siwe": "2.3.2"
+  }
+}

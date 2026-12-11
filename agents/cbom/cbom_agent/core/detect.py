@@ -12,12 +12,20 @@ A row may need another row to confirm it (`confirmed_by`, a row id, and `within`
 count): its hit is kept only when a hit of that row follows on the same line or within
 `within` lines after it, and the item then takes its family from the confirming hit (Go
 `x509.ParsePKCS8PrivateKey` and the `.(*ecdsa.PrivateKey)` type check that follows it). A
-`marker` row only confirms: its hits never become items. A row may instead name the marker
-row that makes what it is called on (`receiver`, a row id; its regex has a `receiver` group,
-the name before the call): its hit is kept only when an earlier line assigns that name from a
-hit of the marker (`const m = new SiweMessage(text)` before `m.verify(`, the name read as a
-signer's key name is), or when the group takes no part in the match (a regex alternative for
-a call chained on the construction itself: `new SiweMessage(text).verify(`).
+`marker` row only confirms: its hits never become items. With `in_call: true` the confirming
+hit must also start inside the call the match opens: after the match's first `(` and before
+the bracket that closes it. In `new Keyring({ ..., type: 'ethereum' })` a nested `{...}` is
+inside, and a `type` after the call closes is not. Brackets in comment lines and strings are
+not counted.
+
+A row may instead name the marker row that makes what it is called on (`receiver`, a row id;
+its regex has a `receiver` group: the name before the call, a dotted name such as `this.msg`
+read whole). Its hit is kept only when a marker hit's line assigns that name before the call,
+on an earlier line or to its left on the same line (`const m = new SiweMessage(text)`,
+`const m: SiweMessage = ...`, `this.msg = ...`). When the group takes no part in the match (a
+regex alternative for a call chained on the construction: `new SiweMessage(text).verify(`,
+`(new SiweMessage(x)).verify(`), the hit is kept only when the match's first `(` closes just
+before the chained call.
 
 A row may declare its `provider` (§5.11): a catalog library name of the row's ecosystems,
 `stdlib` (a language built-in, never linked to a library) or `jca` (a Java JCA call, linked to
@@ -67,7 +75,7 @@ import json
 import re
 import re._constants as sre_c  # type: ignore[import-not-found]
 import re._parser as sre_parse  # type: ignore[import-not-found]
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import takewhile
 from pathlib import Path
@@ -94,6 +102,7 @@ LABEL = "label"
 SIGNER = "signer"
 CALL_SIGNER = "call_signer"
 FILE_EVIDENCE = "file_evidence"
+IN_CALL = "in_call"
 RECEIVER = "receiver"
 NPM = "npm:"  # a Deno npm specifier prefix (`npm:ethers@6`)
 CALL_LINES = 20  # how far a `call_signer` call is read forward for its closing parenthesis
@@ -112,9 +121,13 @@ _LABEL_CALL = re.compile(r"(?<![\w$])(?i:jwt|jws|jose|jsonwebtoken)[\w$]{0,24}(?
                          r"(?i:sign|verify|encode|decode)\s{0,4}\(")
 # The name a line assigns before a match: `key, err := `, `var key = `, `const m = `,
 # `private_key = `.
-_BINDS = re.compile(r"[ \t]{0,200}(?:(?:var|let|const)[ \t]{1,8}|)"
-                    r"(?P<name>[A-Za-z_]\w{0,63})[ \t]{0,4}"
+_DECLARE = r"[ \t]{0,200}(?:(?:var|let|const)[ \t]{1,8}|)"
+_BINDS = re.compile(_DECLARE + r"(?P<name>[A-Za-z_]\w{0,63})[ \t]{0,4}"
                     r"(?:,[ \t]{0,4}[A-Za-z_]\w{0,63}[ \t]{0,4}|):?=[ \t]{0,4}")
+# The JS/TS name a line assigns before a `receiver` row's marker: `const m = `,
+# `let m: SiweMessage = `, `this.msg = ` (a dotted name, kept whole).
+_RECEIVES = re.compile(_DECLARE + r"(?P<name>[A-Za-z_$][\w$.]{0,127})[ \t]{0,4}"
+                       r"(?::[ \t]{0,4}[\w$.]{1,64}[ \t]{0,4}|)=[ \t]{0,4}")
 # A named definition: the keyword (`function`, `def`, `fn`, `func`, Kotlin `fun`), a Go
 # receiver, the name, then `(`, `<` or `[` (D33 a).
 _DEFINITION = re.compile(
@@ -315,9 +328,9 @@ def _receiver_ok(raw: Mapping[str, Any]) -> bool:
 
 
 def _flag_ok(raw: Mapping[str, Any]) -> bool:
-    """`use_not_seen`, `label`, `call_signer` and `file_evidence`, when present, are booleans."""
+    """The flag keys, when present, are booleans."""
     return all(isinstance(raw.get(flag, False), bool)
-               for flag in (USE_NOT_SEEN, LABEL, CALL_SIGNER, FILE_EVIDENCE))
+               for flag in (USE_NOT_SEEN, LABEL, CALL_SIGNER, FILE_EVIDENCE, IN_CALL))
 
 
 def _imports_ok(raw: Mapping[str, Any]) -> bool:
@@ -577,54 +590,13 @@ def scan_text(text: str, language: str) -> Scan:
 def _paired(hits: list[Hit], run: _Pass, lines: list[str]) -> list[Hit]:
     """The hits with markers resolved (`_confirmed`), then signers (`_signed`); each pass
     runs only when a row in play needs it."""
+    text = _Text(lines, run.quotes)
     if any(row.paired for row in run.rows):
-        hits = _confirmed(hits)
-    return _signed(hits, _Text(lines, run.quotes)) if any(r.signs for r in run.rows) else hits
+        hits = _confirmed(hits, text)
+    return _signed(hits, text) if any(r.signs for r in run.rows) else hits
 
 
-def _confirmed(hits: list[Hit]) -> list[Hit]:
-    """Marker hits dropped; a hit that needs confirming kept, with `via` set, only when a hit
-    of its `confirmed_by` row sits on its line or within `within` lines after it; a
-    `receiver` hit kept only when its receiver was made by its marker (`_received`). One pass
-    to index the markers by (row id, line) and the names they assign by (row id, name) with
-    the first line, then at most `within + 1` lookups per hit."""
-    markers: dict[tuple[str, int], Hit] = {}
-    names: dict[tuple[str, str], int] = {}
-    for hit in hits:
-        if hit.row.extra.get("marker"):
-            markers.setdefault((hit.row.id, hit.line), hit)
-            names.setdefault((hit.row.id, _assigned(hit)), hit.line)
-    return [found for hit in hits if (found := _resolve(hit, markers, names)) is not None]
-
-
-def _resolve(hit: Hit, markers: Mapping[tuple[str, int], Hit],
-             names: Mapping[tuple[str, str], int]) -> Hit | None:
-    if hit.row.extra.get("marker"):
-        return None
-    needed = hit.row.extra.get("confirmed_by")
-    if needed is not None:
-        return _confirm(hit, needed, markers)
-    return hit if _received(hit, names) else None
-
-
-def _received(hit: Hit, names: Mapping[tuple[str, str], int]) -> bool:
-    """No `receiver` row; or a chained call (the `receiver` group took no part); or the
-    receiver's name assigned from a hit of the `receiver` row on an earlier line."""
-    needed = hit.row.receiver
-    if needed is None:
-        return True
-    name = hit.match.group(RECEIVER)
-    if name is None:
-        return True
-    made = names.get((needed, name))
-    return made is not None and made < hit.line
-
-
-def _confirm(hit: Hit, needed: str, markers: Mapping[tuple[str, int], Hit]) -> Hit | None:
-    """The hit with the first `needed` marker on its line or within `within` lines after."""
-    window = range(hit.line, hit.line + hit.row.extra["within"] + 1)
-    via = next((markers[(needed, n)] for n in window if (needed, n) in markers), None)
-    return None if via is None else Hit(hit.row, hit.match, hit.line, via)
+Place = tuple[int, int]  # (line, column)
 
 
 @dataclass(frozen=True, slots=True)
@@ -633,6 +605,78 @@ class _Text:
 
     lines: list[str]
     quotes: str
+
+
+def _confirmed(hits: list[Hit], text: _Text) -> list[Hit]:
+    """Marker hits dropped; a hit that needs confirming kept, with `via` set, only when a hit
+    of its `confirmed_by` row confirms it (`_confirm`); a `receiver` hit kept only when its
+    receiver was made by its marker (`_received`). One pass to index the markers by (row id,
+    line) and the names they assign by (row id, name) with the first place, then at most
+    `within + 1` lookups per hit."""
+    markers: dict[tuple[str, int], Hit] = {}
+    names: dict[tuple[str, str], Place] = {}
+    for hit in hits:
+        if hit.row.extra.get("marker"):
+            markers.setdefault((hit.row.id, hit.line), hit)
+            names.setdefault((hit.row.id, _assigned(hit)), (hit.line, hit.match.start()))
+    return [found for hit in hits if (found := _resolve(hit, markers, names, text)) is not None]
+
+
+def _resolve(hit: Hit, markers: Mapping[tuple[str, int], Hit],
+             names: Mapping[tuple[str, str], Place], text: _Text) -> Hit | None:
+    if hit.row.extra.get("marker"):
+        return None
+    needed = hit.row.extra.get("confirmed_by")
+    if needed is not None:
+        return _confirm(hit, needed, markers, text)
+    return hit if _received(hit, names, text.quotes) else None
+
+
+def _received(hit: Hit, names: Mapping[tuple[str, str], Place], quotes: str) -> bool:
+    """No `receiver` row; or a chained call (the `receiver` group took no part) on one whole
+    construction (`_chained`); or the receiver's name assigned from a hit of the `receiver`
+    row before the match: on an earlier line, or to its left on the same line."""
+    needed = hit.row.receiver
+    if needed is None:
+        return True
+    name = hit.match.group(RECEIVER)
+    if name is None:
+        return _chained(hit.match, quotes)
+    made = names.get((needed, name))
+    return made is not None and made < (hit.line, hit.match.start())
+
+
+def _chained(match: re.Match[str], quotes: str) -> bool:
+    """The match's first `(` closes at its last `)`, string text not counted: the call is
+    chained on one construction (`new SiweMessage(JSON.parse(x)).verify(`,
+    `(new SiweMessage(x)).verify(`)."""
+    line, start, end = _masked(match.string, quotes), match.start(), match.end()
+    return _closed(line, line.find("(", start, end)) == line.rfind(")", start, end) + 1
+
+
+def _confirm(hit: Hit, needed: str, markers: Mapping[tuple[str, int], Hit],
+             text: _Text) -> Hit | None:
+    """The hit with its first `needed` marker (`_first_marker`); with `in_call`, only when
+    that marker starts inside the hit's call (`_inside`)."""
+    via = _first_marker(hit, needed, markers)
+    if via is None or (hit.row.extra.get(IN_CALL) and not _inside(hit, via, text)):
+        return None
+    return Hit(hit.row, hit.match, hit.line, via)
+
+
+def _first_marker(hit: Hit, needed: str, markers: Mapping[tuple[str, int], Hit]) -> Hit | None:
+    """The first `needed` marker hit on the hit's line or within `within` lines after."""
+    window = range(hit.line, hit.line + hit.row.extra["within"] + 1)
+    return next((markers[(needed, n)] for n in window if (needed, n) in markers), None)
+
+
+def _inside(hit: Hit, via: Hit, text: _Text) -> bool:
+    """`via` starts after the first `(` of the hit's match and before the bracket that closes
+    it (`_call_args`); O(length) of the at most `within + 1` lines read."""
+    opening = hit.match.string.find("(", hit.match.start()) + 1
+    code = _code(text.lines[hit.line - 1:via.line], text.quotes)
+    end = len(code) - len(via.match.string) + via.match.start()
+    return opening <= end and _call_args(code[opening:end]) is None
 
 
 def _signed(hits: list[Hit], text: _Text) -> list[Hit]:
@@ -664,9 +708,14 @@ def _signer_name(hit: Hit, text: _Text) -> str | None:
 def _call_text(text: _Text, index: int, start: int) -> str:
     """The code from `start` on line `index`: at most `CALL_LINES` lines, up to the first
     line over the line cap, comment lines left out, string text masked."""
-    window = takewhile(_fits, text.lines[index:index + CALL_LINES])
-    code = (_masked(line, text.quotes) for line in window if not COMMENT_INDICATORS.match(line))
-    return "\n".join(code)[start:]
+    return _code(takewhile(_fits, text.lines[index:index + CALL_LINES]), text.quotes)[start:]
+
+
+def _code(lines: Iterable[str], quotes: str) -> str:
+    """The lines joined, a comment line left blank and string text masked, so a bracket or a
+    comma in either is not code; every line keeps its place."""
+    return "\n".join("" if COMMENT_INDICATORS.match(line) else _masked(line, quotes)
+                     for line in lines)
 
 
 def _fits(line: str) -> bool:
@@ -713,14 +762,14 @@ def _bind(hit: Hit, keys: dict[str, Hit]) -> None:
         keys[bound.group("name")] = hit
 
 
-def _bound(hit: Hit) -> re.Match[str] | None:
+def _bound(hit: Hit, binds: re.Pattern[str] = _BINDS) -> re.Match[str] | None:
     """The assignment just before the match on its line (`_BINDS`), or None."""
-    return _BINDS.fullmatch(hit.match.string, 0, hit.match.start())
+    return binds.fullmatch(hit.match.string, 0, hit.match.start())
 
 
 def _assigned(hit: Hit) -> str:
-    """The name the hit's line assigns just before the match, else ""."""
-    bound = _bound(hit)
+    """The name a marker hit's line assigns just before the match (`_RECEIVES`), else ""."""
+    bound = _bound(hit, _RECEIVES)
     return "" if bound is None else bound.group("name")
 
 
