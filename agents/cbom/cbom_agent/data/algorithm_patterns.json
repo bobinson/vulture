@@ -1180,7 +1180,7 @@
    "anchors": [
     ".verify("
    ],
-   "regex": "(?<![\\w$.])(?:(?P<receiver>[A-Za-z_$][\\w$.]{0,127})|\\(?\\s{0,4}new\\s{1,4}SiweMessage\\([^;\\n]{0,200}?\\))\\.verify\\(",
+   "regex": "(?<![\\w$.])(?:(?P<receiver>[A-Za-z_$][\\w$.]{0,127})|new\\s{1,4}SiweMessage\\([^;\\n]{0,200}?\\)\\)?)\\.verify\\(",
    "ignore_case": false,
    "captures": {},
    "parameter": "secp256k1",

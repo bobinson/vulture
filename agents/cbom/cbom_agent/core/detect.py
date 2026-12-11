@@ -648,10 +648,13 @@ def _received(hit: Hit, names: Mapping[tuple[str, str], Place], quotes: str) -> 
 
 def _chained(match: re.Match[str], quotes: str) -> bool:
     """The match's first `(` closes at its last `)`, string text not counted: the call is
-    chained on one construction (`new SiweMessage(JSON.parse(x)).verify(`,
-    `(new SiweMessage(x)).verify(`)."""
+    chained on one construction (`new SiweMessage(JSON.parse(x)).verify(`); or one `)`
+    before it, when a `(` opens just before the match (`(new SiweMessage(x)).verify(`).
+    The row's match starts at `new`, never at a `(`, so a line of brackets costs no more
+    than any other line (ReDoS gate)."""
     line, start, end = _masked(match.string, quotes), match.start(), match.end()
-    return _closed(line, line.find("(", start, end)) == line.rfind(")", start, end) + 1
+    close, last = _closed(line, line.find("(", start, end)), line.rfind(")", start, end) + 1
+    return close == last or (close == last - 1 and line[:start].rstrip().endswith("("))
 
 
 def _confirm(hit: Hit, needed: str, markers: Mapping[tuple[str, int], Hit],
