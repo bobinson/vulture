@@ -523,7 +523,10 @@ In `vulture check`, an engine failure is exit 2, never a pass.
   server's check (`verifyMessage(`, SIWE `.verify(`) is a verify use. ECDH
   through `elliptic` or `secp256k1` (ECIES) is reported as ECDSA. A curveless
   ECDSA item (a TSM `sign` call) takes the one ECDSA curve seen in its file,
-  else its directory. sr25519, Keccak-256, WebCrypto (`crypto.subtle`), JS
+  else the one seen by these libraries' rows in its directory (an older row's
+  curve, such as a JWT `"ES256"` label, never decides it). `hardhat`, the
+  ethers v5 packages (`@ethersproject/*`) and Deno `npm:` imports count as
+  imports. A SIWE `.verify(` counts only on a `SiweMessage`. sr25519, Keccak-256, WebCrypto (`crypto.subtle`), JS
   password hashing and key derivation, and other ecosystems' Ethereum libraries
   are not covered.
 - `vulture check` runs one engine (`cbom`) for now.

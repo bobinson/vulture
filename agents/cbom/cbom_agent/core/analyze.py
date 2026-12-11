@@ -17,6 +17,7 @@ its files are still read like any other (owner, 2026-12-11: no folder is skipped
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -72,12 +73,12 @@ def _stopped(stop_at: float | None) -> bool:
 
 
 def _rel(root: Path, path: Path) -> str | None:
-    """Root-relative POSIX path of a regular file under `root`, else None."""
-    try:
-        rel = path.resolve().relative_to(root)
-    except ValueError:
-        return None
-    return rel.as_posix() if path.is_file() else None
+    """Root-relative POSIX path of a regular file under `root` (a resolved path), else None.
+    String work on the resolved path, as `Path.resolve().relative_to()` gives, without
+    building Path objects for each file."""
+    real, prefix = os.path.realpath(path), os.path.join(root, "")
+    inside = real.startswith(prefix) and os.path.isfile(path)
+    return real[len(prefix):].replace(os.sep, "/") if inside else None
 
 
 @dataclass(slots=True)

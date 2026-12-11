@@ -285,9 +285,11 @@ def test_site_without_its_import_is_nothing(neutral_dir: Path, site: Site) -> No
 # id -> (provider, imports, key row, fixed parameter); every row: family ecdsa, function
 # signature, languages javascript + typescript.
 ROW_META = {
-    "js-ethers-key": ("ethers", {"ethers"}, True, K1),
+    "js-ethers-key": ("ethers", {"ethers", "hardhat", "@ethersproject/wallet",
+                                 "@ethersproject/signing-key", "@ethersproject/hdnode"}, True, K1),
     "js-viem-key": ("viem", {"viem"}, True, K1),
-    "js-evm-verify": (None, {"ethers", "viem"}, False, K1),
+    "js-evm-verify": (None, {"ethers", "viem", "hardhat", "@ethersproject/wallet",
+                             "@ethersproject/transactions"}, False, K1),
     "js-siwe-verify": ("siwe", {"siwe"}, False, K1),
     "js-polkadot-keyring": ("@polkadot/keyring", {"@polkadot/keyring", "@polkadot/api"},
                             True, K1),
@@ -457,8 +459,9 @@ def test_tsm_sign_beside_mixed_curves_stays_curveless(neutral_dir: Path) -> None
     assert _verdict(entry) == CURVELESS
 
 
-def test_tsm_sign_beside_an_es256_file_takes_p256(neutral_dir: Path) -> None:
-    """Known limit (§3.4, §8.4): the D34 curve rule reads the directory."""
+def test_tsm_sign_beside_an_es256_file_stays_curveless(neutral_dir: Path) -> None:
+    """Review fix 1 (owner, 2026-12-11): a `file_evidence` item takes a directory curve only
+    from other `file_evidence` items, so an older row's P-256 label gives it nothing."""
     rel = "svc/custody.ts"
     files = {
         rel: TSM + TSM_SIGN,
@@ -466,7 +469,7 @@ def test_tsm_sign_beside_an_es256_file_takes_p256(neutral_dir: Path) -> None:
                         "export const t = jwt.sign(payload, key, { algorithm: 'ES256' });\n",
     }
     entry = _entry(_scan(neutral_dir, files, TSM_DEP), rel, 2)
-    assert (entry.item.parameter, entry.inferred) == ("P-256", DIR)
+    assert (entry.item.parameter, entry.inferred) == (None, None)
 
 
 PY_SIGNER = ("from cryptography.hazmat.primitives import hashes\n"

@@ -12,7 +12,12 @@ A row may need another row to confirm it (`confirmed_by`, a row id, and `within`
 count): its hit is kept only when a hit of that row follows on the same line or within
 `within` lines after it, and the item then takes its family from the confirming hit (Go
 `x509.ParsePKCS8PrivateKey` and the `.(*ecdsa.PrivateKey)` type check that follows it). A
-`marker` row only confirms: its hits never become items.
+`marker` row only confirms: its hits never become items. A row may instead name the marker
+row that makes what it is called on (`receiver`, a row id; its regex has a `receiver` group,
+the name before the call): its hit is kept only when an earlier line assigns that name from a
+hit of the marker (`const m = new SiweMessage(text)` before `m.verify(`, the name read as a
+signer's key name is), or when the group takes no part in the match (a regex alternative for
+a call chained on the construction itself: `new SiweMessage(text).verify(`).
 
 A row may declare its `provider` (§5.11): a catalog library name of the row's ecosystems,
 `stdlib` (a language built-in, never linked to a library) or `jca` (a Java JCA call, linked to
@@ -23,9 +28,9 @@ A JS/TS row may name `imports`, the npm packages (`ethers`, `@polkadot/keyring`)
 import for the row to count: its common call names (`Wallet(`) are then precise. The row is
 kept only when one of its names occurs in the text, one of its anchors does, and the file
 imports one of its names (`imported`: the package of each `from` / `import` / `require`
-specifier, a subpath dropped, a relative path ignored), read at most once per file. A file
-that reaches the library through its own module (`from './chain'`) is not gated in; an import
-written in a comment or a string is.
+specifier, a Deno `npm:` prefix, a subpath and an `@version` dropped, a relative path
+ignored), read at most once per file. A file that reaches the library through its own module
+(`from './chain'`) is not gated in; an import written in a comment or a string is.
 
 A `label` row reads a bare quoted algorithm name (a JWT `alg` such as RS256): its item is a
 label (`use_label=True`), not a call, unless its line calls a JWT library's sign / verify /
@@ -89,6 +94,8 @@ LABEL = "label"
 SIGNER = "signer"
 CALL_SIGNER = "call_signer"
 FILE_EVIDENCE = "file_evidence"
+RECEIVER = "receiver"
+NPM = "npm:"  # a Deno npm specifier prefix (`npm:ethers@6`)
 CALL_LINES = 20  # how far a `call_signer` call is read forward for its closing parenthesis
 _OPEN, _CLOSE = frozenset("([{"), frozenset(")]}")
 _NAME = re.compile(r"[A-Za-z_]\w{0,63}")
@@ -103,8 +110,10 @@ _IMPORT_LANGUAGES = frozenset({"javascript", "typescript"})
 # `JWT.encode(`, `jws.verify(`, `JWT::decode(`.
 _LABEL_CALL = re.compile(r"(?<![\w$])(?i:jwt|jws|jose|jsonwebtoken)[\w$]{0,24}(?:\.|::)"
                          r"(?i:sign|verify|encode|decode)\s{0,4}\(")
-# The name a line assigns before a match: `key, err := `, `var key = `, `private_key = `.
-_BINDS = re.compile(r"[ \t]{0,200}(?:var[ \t]{1,8}|)(?P<name>[A-Za-z_]\w{0,63})[ \t]{0,4}"
+# The name a line assigns before a match: `key, err := `, `var key = `, `const m = `,
+# `private_key = `.
+_BINDS = re.compile(r"[ \t]{0,200}(?:(?:var|let|const)[ \t]{1,8}|)"
+                    r"(?P<name>[A-Za-z_]\w{0,63})[ \t]{0,4}"
                     r"(?:,[ \t]{0,4}[A-Za-z_]\w{0,63}[ \t]{0,4}|):?=[ \t]{0,4}")
 # A named definition: the keyword (`function`, `def`, `fn`, `func`, Kotlin `fun`), a Go
 # receiver, the name, then `(`, `<` or `[` (D33 a).
@@ -156,8 +165,13 @@ class Row:
 
     @property
     def paired(self) -> bool:
-        """A `marker` row, or one that needs a marker to confirm it."""
-        return bool(self.extra.get("marker") or self.extra.get("confirmed_by"))
+        """A `marker` row, or one that needs a marker to confirm it or to name its receiver."""
+        return bool(self.extra.get("marker") or self.extra.get("confirmed_by") or self.receiver)
+
+    @property
+    def receiver(self) -> str | None:
+        """The marker row whose hits assign the name a match is called on (`receiver`)."""
+        return self.extra.get(RECEIVER)
 
     def vetoed(self, line: str) -> bool:
         """A `not_on_line` word is on the line: the row does not match it."""
@@ -295,6 +309,11 @@ def _confirm_ok(raw: Mapping[str, Any]) -> bool:
     return isinstance(raw.get("confirmed_by"), str) and type(within) is int and 0 < within <= 20
 
 
+def _receiver_ok(raw: Mapping[str, Any]) -> bool:
+    """`receiver`, when present, is a row id (its regex group is checked with the captures)."""
+    return RECEIVER not in raw or (isinstance(raw[RECEIVER], str) and bool(raw[RECEIVER]))
+
+
 def _flag_ok(raw: Mapping[str, Any]) -> bool:
     """`use_not_seen`, `label`, `call_signer` and `file_evidence`, when present, are booleans."""
     return all(isinstance(raw.get(flag, False), bool)
@@ -314,7 +333,7 @@ def _npm_names(names: list[Any]) -> bool:
     return all(isinstance(name, str) and _NPM_NAME.fullmatch(name) for name in names)
 
 
-_OPTIONAL_CHECKS = (_known_provider, _words_ok, _confirm_ok, _flag_ok, _imports_ok)
+_OPTIONAL_CHECKS = (_known_provider, _words_ok, _confirm_ok, _receiver_ok, _flag_ok, _imports_ok)
 
 
 def _optional_ok(raw: Mapping[str, Any]) -> bool:
@@ -338,8 +357,10 @@ def _compiled(raw: Mapping[str, Any]) -> re.Pattern[str]:
 
 
 def _groups(raw: Mapping[str, Any]) -> set[Any]:
-    """The group names the row declares: its captures, and its `signer` when present."""
-    return set(raw["captures"].values()) | ({raw[SIGNER]} if SIGNER in raw else set())
+    """The group names the row declares: its captures, its `signer` and, for a `receiver`
+    row, the `receiver` group, when present."""
+    signer = {raw[SIGNER]} if SIGNER in raw else set()
+    return set(raw["captures"].values()) | signer | ({RECEIVER} if RECEIVER in raw else set())
 
 
 def _anchors(raw: Mapping[str, Any]) -> tuple[str, ...]:
@@ -411,11 +432,15 @@ def imported(text: str) -> frozenset[str]:
 
 
 def _package(spec: str) -> str:
-    """`@scope/name` or `name` from a specifier (a subpath dropped); empty for a path."""
+    """`@scope/name` or `name` from a specifier (a Deno `npm:` prefix, a subpath and an
+    `@version` dropped: `npm:@noble/curves@1.4.0/secp256k1` is `@noble/curves`); empty for
+    a path."""
+    spec = spec.removeprefix(NPM)
     if spec.startswith((".", "/")):
         return ""
     parts = 2 if spec.startswith("@") else 1
-    return "/".join(spec.split("/", parts)[:parts])
+    name = "/".join(spec.split("/", parts)[:parts])
+    return name[:1] + name[1:].partition("@")[0]
 
 
 # ---------------------------------------------------------------- the line pass
@@ -559,20 +584,40 @@ def _paired(hits: list[Hit], run: _Pass, lines: list[str]) -> list[Hit]:
 
 def _confirmed(hits: list[Hit]) -> list[Hit]:
     """Marker hits dropped; a hit that needs confirming kept, with `via` set, only when a hit
-    of its `confirmed_by` row sits on its line or within `within` lines after it. One pass
-    to index the markers by (row id, line), then at most `within + 1` lookups per hit."""
+    of its `confirmed_by` row sits on its line or within `within` lines after it; a
+    `receiver` hit kept only when its receiver was made by its marker (`_received`). One pass
+    to index the markers by (row id, line) and the names they assign by (row id, name) with
+    the first line, then at most `within + 1` lookups per hit."""
     markers: dict[tuple[str, int], Hit] = {}
+    names: dict[tuple[str, str], int] = {}
     for hit in hits:
         if hit.row.extra.get("marker"):
             markers.setdefault((hit.row.id, hit.line), hit)
-    return [found for hit in hits if (found := _resolve(hit, markers)) is not None]
+            names.setdefault((hit.row.id, _assigned(hit)), hit.line)
+    return [found for hit in hits if (found := _resolve(hit, markers, names)) is not None]
 
 
-def _resolve(hit: Hit, markers: Mapping[tuple[str, int], Hit]) -> Hit | None:
+def _resolve(hit: Hit, markers: Mapping[tuple[str, int], Hit],
+             names: Mapping[tuple[str, str], int]) -> Hit | None:
     if hit.row.extra.get("marker"):
         return None
     needed = hit.row.extra.get("confirmed_by")
-    return hit if needed is None else _confirm(hit, needed, markers)
+    if needed is not None:
+        return _confirm(hit, needed, markers)
+    return hit if _received(hit, names) else None
+
+
+def _received(hit: Hit, names: Mapping[tuple[str, str], int]) -> bool:
+    """No `receiver` row; or a chained call (the `receiver` group took no part); or the
+    receiver's name assigned from a hit of the `receiver` row on an earlier line."""
+    needed = hit.row.receiver
+    if needed is None:
+        return True
+    name = hit.match.group(RECEIVER)
+    if name is None:
+        return True
+    made = names.get((needed, name))
+    return made is not None and made < hit.line
 
 
 def _confirm(hit: Hit, needed: str, markers: Mapping[tuple[str, int], Hit]) -> Hit | None:
@@ -659,7 +704,7 @@ def _last_name(args: list[str] | None) -> str | None:
 def _bind(hit: Hit, keys: dict[str, Hit]) -> None:
     """The name assigned before a match: bound to a key-making hit (`key, err :=
     rsa.GenerateKey(`), unbound by any other hit (`key, _ := ecdsa.GenerateKey(`)."""
-    bound = _BINDS.fullmatch(hit.match.string, 0, hit.match.start())
+    bound = _bound(hit)
     if bound is None:
         return
     if hit.row.use_seen:
@@ -668,18 +713,55 @@ def _bind(hit: Hit, keys: dict[str, Hit]) -> None:
         keys[bound.group("name")] = hit
 
 
+def _bound(hit: Hit) -> re.Match[str] | None:
+    """The assignment just before the match on its line (`_BINDS`), or None."""
+    return _BINDS.fullmatch(hit.match.string, 0, hit.match.start())
+
+
+def _assigned(hit: Hit) -> str:
+    """The name the hit's line assigns just before the match, else ""."""
+    bound = _bound(hit)
+    return "" if bound is None else bound.group("name")
+
+
 def _rows_in_play(text: str, language: str) -> tuple[Row, ...]:
     """The rows for `language` with an anchor somewhere in `text`; a row with `imports` only
     where the text names and imports one of its packages (`_gated`)."""
-    split = _split(rows_by_language().get(language, ()))
-    return _opening(split.rows, text) if split.quotes(text) else _anchored_rows(split.ungated, text)
+    split = _split(language)
+    return _opening(split.rows, text) if split.quotes(text) else _anchored_rows(split, text)
 
 
-def _anchored_rows(rows: tuple[Row, ...], text: str) -> tuple[Row, ...]:
-    """The rows with an anchor somewhere in `text` (the path of every text that quotes no
-    gated package)."""
-    folded = text.lower() if _folds(rows) else text
-    return tuple(r for r in rows if _anchored(r, text, folded))
+def _anchored_rows(split: _Split, text: str) -> tuple[Row, ...]:
+    """The ungated rows with an anchor somewhere in `text` (the path of every text that quotes
+    no gated package), in table order: each distinct anchor is looked for once, the text is
+    lower-cased only when an ignore-case row is among them."""
+    found = _present(split.plain, text)
+    if split.folded:
+        found |= _present(split.folded, text.lower())
+    return tuple(split.ungated[at] for at in sorted(found))
+
+
+Anchors = tuple[tuple[str, tuple[int, ...]], ...]
+
+
+def _present(anchors: Anchors, text: str) -> set[int]:
+    """The positions of the rows with one of their anchors in `text`."""
+    return {at for anchor, rows in anchors if anchor in text for at in rows}
+
+
+def _anchor_index(rows: tuple[Row, ...], fold: bool) -> Anchors:
+    """Each distinct anchor of the rows that do (`fold`) or do not ignore case, with the
+    positions of the rows that have it."""
+    index: dict[str, list[int]] = {}
+    for at, anchor in _anchors_of(rows, fold):
+        index.setdefault(anchor, []).append(at)
+    return tuple((anchor, tuple(found)) for anchor, found in index.items())
+
+
+def _anchors_of(rows: tuple[Row, ...], fold: bool) -> Iterator[tuple[int, str]]:
+    """(position, anchor) of each anchor of the rows that do (`fold`) or do not ignore case."""
+    return ((at, anchor) for at, row in enumerate(rows) if row.ignore_case == fold
+            for anchor in row.anchors)
 
 
 def _opening(rows: tuple[Row, ...], text: str) -> tuple[Row, ...]:
@@ -692,8 +774,8 @@ def _opening(rows: tuple[Row, ...], text: str) -> tuple[Row, ...]:
 
 @dataclass(frozen=True, slots=True)
 class _Split:
-    """A language's rows, with the ungated ones apart and the patterns for a quoted package
-    stem of any gated row. A gate opens only on a quoted name the reader finds, so a text
+    """A language's rows, with the ungated ones apart (and the index of their anchors) and the
+    patterns for a quoted package stem of any gated row. A gate opens only on a quoted name the reader finds, so a text
     without such a quote keeps the ungated rows alone: one search per quote character
     (a fixed first character searches several times faster than a choice of two) instead
     of one per name."""
@@ -701,13 +783,17 @@ class _Split:
     rows: tuple[Row, ...]
     ungated: tuple[Row, ...]
     quoted: tuple[re.Pattern[str], ...]
+    plain: Anchors
+    folded: Anchors
 
     @classmethod
     def of(cls, rows: tuple[Row, ...]) -> "_Split":
-        return cls(rows, tuple(row for row in rows if not row.gate), _quoted(_stems(rows)))
+        ungated = tuple(row for row in rows if not row.gate)
+        return cls(rows, ungated, _quoted(_stems(rows)), _anchor_index(ungated, False),
+                   _anchor_index(ungated, True))
 
     def quotes(self, text: str) -> bool:
-        """A gated row's package stem is quoted somewhere in `text`."""
+        """A gated row's package stem is quoted somewhere in `text` (a Deno `npm:` before it)."""
         return any(p.search(text) for p in self.quoted)
 
 
@@ -718,17 +804,19 @@ def _stems(rows: tuple[Row, ...]) -> str:
 
 def _quoted(stems: str) -> tuple[re.Pattern[str], ...]:
     """One pattern per quote character for a quoted stem; none without stems."""
-    return tuple(re.compile(f"{quote}(?:{stems})") for quote in "'\"") if stems else ()
+    return tuple(re.compile(f"{quote}(?:{NPM})?(?:{stems})") for quote in "'\"") if stems else ()
 
 
-_SPLITS: dict[int, _Split] = {}
+_SPLITS: dict[str, _Split] = {}
 
 
-def _split(rows: tuple[Row, ...]) -> _Split:
-    """The split of `rows`, built once per row tuple (`rows_by_language` is cached)."""
-    split = _SPLITS.get(id(rows))
+def _split(language: str) -> _Split:
+    """The split of the language's rows: one per language, rebuilt when its row tuple is a
+    new one (`rows_by_language` is cached; rebuilt, it gives new tuples)."""
+    rows = rows_by_language().get(language, ())
+    split = _SPLITS.get(language)
     if split is None or split.rows is not rows:
-        split = _SPLITS[id(rows)] = _Split.of(rows)
+        split = _SPLITS[language] = _Split.of(rows)
     return split
 
 

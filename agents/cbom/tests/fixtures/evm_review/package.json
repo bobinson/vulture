@@ -1,0 +1,18 @@
+{
+  "name": "evm-review-demo",
+  "version": "1.0.0",
+  "dependencies": {
+    "@ethersproject/hdnode": "5.7.0",
+    "@ethersproject/signing-key": "5.7.0",
+    "@ethersproject/transactions": "5.7.0",
+    "@ethersproject/wallet": "5.7.0",
+    "@polkadot/keyring": "13.5.1",
+    "@sepior/tsmsdkv2": "63.0.0",
+    "elliptic": "6.6.1",
+    "jsonwebtoken": "9.0.2",
+    "siwe": "2.3.2"
+  },
+  "devDependencies": {
+    "hardhat": "2.22.0"
+  }
+}

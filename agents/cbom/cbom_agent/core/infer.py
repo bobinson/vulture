@@ -12,10 +12,12 @@ file, the source files whose string literals name it (`Inventory.key_refs`), the
 directory (its parent only). There the fact is taken only when every value seen is one and the
 same; mixed values keep the item as it is (for a key, the safe default of §5.5: key
 establishment). Only facts seen on a code or config line count, so an inferred fact is never
-evidence for another item. An item of a `file_evidence` row (0111) is never evidence for its
-directory, so a new row changes no item in another file (a key file a source file names takes
-a use only of its own family, and every `file_evidence` row is ECDSA while an EC key file is
-ECDH until a use is inferred).
+evidence for another item. The items of `file_evidence` rows (0111) form their own directory
+evidence: such an item gives a fact to, and takes one from, only other `file_evidence` items
+of its directory. So a new row changes no older item in another file, and an older row's
+fact (a JWT `"ES256"` label) never decides a new row's curve (a key file a source file names
+takes a use only of its own family, and every `file_evidence` row is ECDSA while an EC key
+file is ECDH until a use is inferred). The file level is shared by both.
 
 A call outranks a label (D34, round 3b): for a key's use, the evidence is ranked in two tiers,
 calls (a sign / verify / encrypt call, a JWT library constant) and labels (`use_label`: a bare
@@ -50,7 +52,8 @@ TIERS = (CALL, LABEL)
 
 Place = tuple[str, int]
 Refs = Mapping[str, tuple[Place, ...]]
-SeenKey = tuple[int, str, str]  # (tier, family, file or dir)
+SeenKey = tuple[int, str, str] | tuple[int, str, str, bool]  # (tier, family, file) or
+# (tier, family, dir, file_evidence)
 Seen = dict[SeenKey, dict[str, CryptoItem]]  # -> value -> first item
 
 
@@ -147,7 +150,8 @@ def _note(seen: Seen, key: SeenKey, value: str, item: CryptoItem) -> None:
 @dataclass(frozen=True, slots=True)
 class _Evidence:
     """What one slot's items showed, by (tier, family, file) and by (tier, family, directory);
-    a `file_evidence` item counts for its own file only, never for its directory."""
+    the directory key also holds the item's `file_evidence` flag, so those items and older
+    ones never meet there."""
 
     by_file: Seen
     by_dir: Seen
@@ -162,10 +166,9 @@ class _Evidence:
         return evidence
 
     def _add(self, tier: int, item: CryptoItem, value: str) -> None:
-        """Note one item's value for its own file, and for its directory unless `file_evidence`."""
+        """Note one item's value for its own file and for its directory (`_dir_key`)."""
         _note(self.by_file, (tier, item.family, item.path), value, item)
-        if not item.file_evidence:
-            _note(self.by_dir, (tier, item.family, posixpath.dirname(item.path)), value, item)
+        _note(self.by_dir, _dir_key(tier, item), value, item)
 
     def referring(self, tier: int, family: str, places: Iterable[Place]) -> dict[str, CryptoItem]:
         """What the files that name a key showed for the family, merged."""
@@ -176,6 +179,11 @@ class _Evidence:
         return merged.get((tier, family, ""), {})
 
 
+def _dir_key(tier: int, item: CryptoItem) -> SeenKey:
+    """The directory an item gives to and takes from, kept apart by its `file_evidence` flag."""
+    return tier, item.family, posixpath.dirname(item.path), item.file_evidence
+
+
 Level = tuple[str, Mapping[str, CryptoItem] | None]
 
 
@@ -183,7 +191,7 @@ def _levels(item: CryptoItem, evidence: _Evidence, refs: Refs, tier: int) -> Ite
     """The places that may decide, in order: the file, the files naming it, the directory."""
     yield FILE, evidence.by_file.get((tier, item.family, item.path))
     yield REF, evidence.referring(tier, item.family, refs.get(item.path, ()))
-    yield DIR, evidence.by_dir.get((tier, item.family, posixpath.dirname(item.path)))
+    yield DIR, evidence.by_dir.get(_dir_key(tier, item))
 
 
 def _first(levels: Iterable[Level]) -> tuple[str, Mapping[str, CryptoItem]] | None:

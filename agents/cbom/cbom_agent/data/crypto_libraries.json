@@ -260,6 +260,38 @@
   },
   {
    "ecosystem": "npm",
+   "name": "@ethersproject/hdnode",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, HDNode: https://docs.ethers.org/v5/api/utils/hdnode/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/signing-key",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, SigningKey: https://docs.ethers.org/v5/api/utils/signing-key/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/transactions",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, transactions, recoverAddress: https://docs.ethers.org/v5/api/utils/transactions/"
+  },
+  {
+   "ecosystem": "npm",
+   "name": "@ethersproject/wallet",
+   "provides": [
+    "ecdsa"
+   ],
+   "source": "ethers v5 documentation, Wallet, verifyMessage, verifyTypedData: https://docs.ethers.org/v5/api/signer/#Wallet"
+  },
+  {
+   "ecosystem": "npm",
    "name": "viem",
    "provides": [
     "ecdsa"
