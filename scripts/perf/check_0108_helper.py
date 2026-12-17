@@ -33,6 +33,9 @@ sys.path[:0] = [str(AGENTS / name) for name in ("shared", "cwe", "cbom")]
 
 LARGE_TREE_FILES = 1500
 LARGE_TREE_BYTES = 500 * 1000  # under the scanner's 512 KB read cap
+# The memory limit was set for files that take 1.48 MB each in the read caches.
+# The line length decides that: 22 characters take 2.04 MB, 79 take 1.30 MB.
+LARGE_TREE_LINE = "# a comment line of the worst-case memory fixture\n"
 _FILE_SCANNER = "shared.tools.file_scanner"
 _PHASES = {
     ("shared.audit_runner", "finalize_skill_findings"): "finalize",
@@ -165,8 +168,7 @@ def large_tree(args: argparse.Namespace) -> dict:
     are more of them than the read caches keep, and comments are cheap to scan."""
     out = Path(args.dir)
     out.mkdir(parents=True)  # never write into a folder that exists
-    line = "# a short comment line\n"
-    text = line * (LARGE_TREE_BYTES // len(line))
+    text = LARGE_TREE_LINE * (LARGE_TREE_BYTES // len(LARGE_TREE_LINE))
     for n in range(LARGE_TREE_FILES):
         (out / f"m{n:04}.py").write_text(text, encoding="utf-8")
     return {"files": LARGE_TREE_FILES, "bytes_per_file": len(text)}
