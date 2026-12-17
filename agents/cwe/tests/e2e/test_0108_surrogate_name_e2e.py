@@ -95,17 +95,10 @@ def _check(capsys: pytest.CaptureFixture, root: Path, types: str) -> tuple[int, 
         clear_caches()
     out, err = capsys.readouterr()
     text = f"exit {code}\nstdout:\n{out}\nstderr:\n{err}"
-    report = _json(out)
-    if report is None:
-        pytest.fail(f"no JSON report on stdout:\n{text}")
-    return code, report, text
-
-
-def _json(out: str) -> dict | None:
     try:
-        return json.loads(out)
+        return code, json.loads(out), text
     except ValueError:
-        return None
+        pytest.fail(f"no JSON report on stdout:\n{text}")
 
 
 def _rows(findings: list[dict], name: str, engine: str) -> list[dict]:
@@ -118,8 +111,8 @@ def _rows(findings: list[dict], name: str, engine: str) -> list[dict]:
     ]
 
 
-def _engine(report: dict, type: str) -> dict:
-    found = [e for e in report["engines"] if e["type"] == type]
+def _engine(report: dict, kind: str) -> dict:
+    found = [e for e in report["engines"] if e["type"] == kind]
     assert len(found) == 1, report["engines"]
     return found[0]
 
@@ -165,8 +158,8 @@ def _server_result(root: Path) -> dict:
 def test_check_cwe_cbom_blocks_on_the_cwe_row(capsys: pytest.CaptureFixture, repo: Path) -> None:
     requires_engine("cwe")
     code, report, text = _check(capsys, repo, "cwe,cbom")
-    for type in ("cwe", "cbom"):
-        assert _engine(report, type)["errors"] == [], text
+    for kind in ("cwe", "cbom"):
+        assert _engine(report, kind)["errors"] == [], text
     assert (code, report["verdict"]) == (1, "blocked"), text
     rows = _rows(report["findings"], BAD, "cwe")
     assert [r["severity"] for r in rows] == ["high"], text

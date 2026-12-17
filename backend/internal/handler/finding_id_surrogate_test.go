@@ -54,11 +54,28 @@ func TestFindingIDOfALoneSurrogateNameMatchesPython(t *testing.T) {
 	}
 }
 
-// The backend reads the name the Python id hashes: a lone surrogate as U+FFFD.
-func TestFindingIDALoneSurrogateEscapeDecodesToTheReplacement(t *testing.T) {
-	row := decodeRow(t, `{"title": "Certificate validation disabled", "file_path": "a\udcff.py"}`)
-	if row.FilePath != "a\ufffd.py" {
-		t.Fatalf("decoded file_path = %q, want %q", row.FilePath, "a\ufffd.py")
+// Each go_decoded vector of the Python test, as json.dumps writes it (escapes)
+// and as Go reads it: proof that the Python expected values are Go's.
+func TestFindingIDGoReadsTheGoDecodedVectors(t *testing.T) {
+	cases := []struct{ escaped, want string }{
+		{`\ud800`, "\ufffd"},
+		{`a\ud83db.py`, "a\ufffdb.py"},
+		{`\udcff`, "\ufffd"},
+		{`bad\udcff.py`, "bad\ufffd.py"},
+		{`\ud83d\ude00`, "\U0001f600"},
+		{`x\ud83d\ude00y`, "x\U0001f600y"},
+		{`\ud800\ud800`, "\ufffd\ufffd"},
+		{`\ude00\ud83d`, "\ufffd\ufffd"},
+		{`a\udcffb\ud83d\ude00`, "a\ufffdb\U0001f600"},
+	}
+	for _, c := range cases {
+		var got string
+		if err := json.Unmarshal([]byte(`"`+c.escaped+`"`), &got); err != nil {
+			t.Fatalf("decode %s: %v", c.escaped, err)
+		}
+		if got != c.want {
+			t.Errorf("Go reads %s as %q, want %q", c.escaped, got, c.want)
+		}
 	}
 }
 

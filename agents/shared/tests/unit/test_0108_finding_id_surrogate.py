@@ -18,6 +18,8 @@ surrogate (byte 0xff -> ``\\udcff``). ``_assign_finding_id`` hashed
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from shared.audit_runner import _assign_finding_id
@@ -44,6 +46,11 @@ PINNED = [
 ]
 
 
+def _go_id(title: str, path: str, index: int) -> str:
+    """The id Go computes over an already decoded (valid UTF-8) row."""
+    return hashlib.sha256(f"{AUDIT}:{title}:{path}:{index}".encode()).hexdigest()[:32]
+
+
 def _assigned(row: dict, index: int) -> str:
     """The id ``_assign_finding_id`` gives ``row``; a raise is a test failure."""
     try:
@@ -54,6 +61,13 @@ def _assigned(row: dict, index: int) -> str:
 
 
 # --- _assign_finding_id ---------------------------------------------------------
+
+
+def test_the_shared_literals_are_the_go_ids_of_the_decoded_rows() -> None:
+    """Green at RED (guard): the literals the Go test shares follow the formula
+    of design §4.12, with U+FFFD where the raw row has the lone surrogate."""
+    assert _go_id(SURROGATE_TITLE, "a\ufffd.py", SURROGATE_INDEX) == SURROGATE_ID
+    assert _go_id("x\ufffd y", "b.py", 3) == TITLE_SURROGATE_ID
 
 
 def test_lone_surrogate_name_gets_the_go_id() -> None:
@@ -124,6 +138,7 @@ def test_go_decoded_maps_surrogates_as_go_reads_them(raw: str, expected: str) ->
         "\ufffd",
         "a\x00b",
         "\uffff",
+        "\ud7ff\ue000",  # the code points just outside the surrogate block
     ],
 )
 def test_go_decoded_is_the_identity_on_valid_strings(valid: str) -> None:
