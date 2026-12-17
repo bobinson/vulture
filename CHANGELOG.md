@@ -196,6 +196,11 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Changed
 
+- **Go 1.27.** The backend and the CLI build with Go 1.27.5 (was 1.26.12). TLS
+  connections keep offering the post-quantum hybrid key exchange X25519MLKEM768
+  by default, and Go 1.27 adds ML-DSA signatures to TLS 1.3, certificates and
+  the standard library. CI's golangci-lint moves to v2.16.0, because the older
+  one does not run on Go 1.27. Building from source needs Go 1.27 or later.
 - **Cyclomatic complexity below 5 is now enforced in CI.** `make complexity`
   (`scripts/complexity_gate.py`) measures every product function in
   `backend/`, `cli/` and `agents/` (tests excluded) with gocyclo v0.6.0 and

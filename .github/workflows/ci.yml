@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.26.12"
+  GO_VERSION: "1.27.5"
   PYTHON_VERSION: "3.12"
   NODE_VERSION: "24"
 
@@ -38,12 +38,12 @@ jobs:
             cli/go.sum
       - name: Lint Go
         # golangci-lint v2 (schema v2 config in backend/.golangci.yml). Required
-        # because the repo targets Go 1.25 and golangci-lint v1.64.8 was built
-        # with Go 1.24 (refuses a newer target). v2 needs action v7+.
+        # because a golangci-lint built with an older Go than go.mod names refuses
+        # to run: bump this pin together with the Go version. v2 needs action v7+.
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           working-directory: backend
-          version: v2.12.2   # pin for reproducible lint (matches backend/.golangci.yml schema v2)
+          version: v2.16.0   # pin for reproducible lint (matches backend/.golangci.yml schema v2)
 
   # ── Native installer (feature 0055 H8) ──────────────────────
 
@@ -530,7 +530,7 @@ jobs:
         # govulncheck reports only vulns reachable from actual call paths (low
         # false-positive). It also flags Go STDLIB CVEs, so a PR built on an
         # unpatched toolchain fails until GO_VERSION picks up the fixed patch.
-        # GO_VERSION names the exact patch: a minor-only "1.26" resolves to the
+        # GO_VERSION names the exact patch: a minor-only "1.27" resolves to the
         # runner's cached toolchain, which can lag the fixed release.
         run: cd backend && "$(go env GOPATH)/bin/govulncheck" ./...
       - name: Go vulnerability scan (cli)
