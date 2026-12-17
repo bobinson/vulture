@@ -74,7 +74,9 @@ Every change must follow this sequence:
 ```bash
 make test           # All tests (Go + Python + Frontend)
 make e2e            # E2E test suites
+make e2e-ui         # Browser tests only, in the Playwright image (needs Docker)
 make coverage       # Verify test coverage
+make coverage-gate  # 100% coverage of the files in scripts/coverage-gate.txt (CI gate)
 make complexity     # Verify cyclomatic complexity
 make lint           # Lint all components
 ```

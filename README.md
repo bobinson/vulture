@@ -222,7 +222,7 @@ cd frontend
 npm ci
 npm run dev    # Development server with hot reload
 npm test       # Vitest unit tests
-npx playwright test  # E2E tests
+npx playwright test  # E2E tests on this machine; `make e2e-ui` runs them as CI does
 ```
 
 ### Make Targets
@@ -231,7 +231,9 @@ npx playwright test  # E2E tests
 make build          # Build all components
 make test           # Run all unit tests (Go + Python + Frontend)
 make e2e            # Run all E2E test suites
+make e2e-ui         # Run the browser tests in the Playwright image (needs Docker)
 make coverage       # Verify test coverage
+make coverage-gate  # Hold the files in scripts/coverage-gate.txt to 100% coverage
 make complexity     # Verify cyclomatic complexity thresholds
 make lint           # Lint all components (golangci-lint, ruff, eslint)
 make docker-up      # Start full stack via docker compose

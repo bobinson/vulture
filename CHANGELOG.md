@@ -196,6 +196,13 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Changed
 
+- **One set of test targets for every feature (feature 0108).** `make e2e-ui` runs all
+  browser specs in the Playwright image, and CI now does the same; before, CI ran only one
+  of them. `make coverage-gate` holds the files listed in `scripts/coverage-gate.txt` to
+  100% coverage, and fails on a listed file that no test reaches. `make install-matrix`
+  checks every engine type the installed binary lists. They replace `e2e-ui-0110`,
+  `coverage-0110` and `install-matrix-0110`.
+
 - **Go 1.27.** The backend and the CLI build with Go 1.27.5 (was 1.26.12). TLS
   connections keep offering the post-quantum hybrid key exchange X25519MLKEM768
   by default, and Go 1.27 adds ML-DSA signatures to TLS 1.3, certificates and

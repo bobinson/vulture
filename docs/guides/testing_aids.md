@@ -120,3 +120,28 @@ python scripts/dev/scan.py /path --type cwe   # re-scan against the fresh worker
 - Throwaway run output, scan slices, and evidence belong in `scratchpad/` (git-ignored).
 - These aids assume **local mode** (auth bypass), the default for `scripts/vulture.sh dev`.
   Against an auth-enabled server, add a bearer token to the requests.
+
+---
+
+## Shared test targets
+
+These Make targets serve every feature, so none of them carries a feature number. CI runs the
+first two on every pull request.
+
+| Target | What it does |
+|--------|--------------|
+| `make e2e-ui` | Runs every browser spec in `frontend/e2e/` in the official Playwright image, in Chromium, Firefox, WebKit and Google Chrome. Needs Docker. A failed run leaves its results in `frontend/test-results-docker/`. |
+| `make coverage-gate` | Runs the tests of each package that owns a file in `scripts/coverage-gate.txt` and fails when one of these files is below 100%. |
+| `make install-matrix` | Builds a release, installs it in seven bare Linux images without a network, and runs `vulture check` there for every engine type the binary lists. Needs Docker. |
+
+**Screenshots.** Make them only with `make e2e-ui-update`. It uses the same image as CI, so the
+fonts are the same. Look at the changed PNG files before you commit them.
+
+**A new file that must stay at 100%.** Add one line to `scripts/coverage-gate.txt`: the path, then
+`# why it is gated`. `<dir>/*` means every file below the folder. A listed file that no test
+reaches fails the gate by name.
+
+**A new engine type of `vulture check`.** Add a case file,
+`scripts/tests/docker/check-matrix/<type>.sh`. It gets the installed binary as its argument and
+exits non-zero when a check fails. A type without a case file fails the matrix.
+`make install-matrix TYPES=cbom` checks one type; a comma list checks several.
