@@ -55,6 +55,7 @@ from shared.runner_options import (
     SkillOutputs,
     SkillOutputSink,
 )
+from shared.text_safety import go_decoded
 from shared.tools import line_format
 from shared.tools.category_enum import normalize_to_enum
 from shared.tools.file_scanner import (
@@ -2914,7 +2915,9 @@ def _assign_finding_id(finding: dict[str, Any], audit_id: str, index: int) -> No
         return
     import hashlib
     raw = f"{audit_id}:{finding.get('title', '')}:{finding.get('file_path', '')}:{index}"
-    finding["id"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    # Hash the text as the backend reads it from the JSON, so a file name that is
+    # not UTF-8 (a lone surrogate) gets an id, the same id Go computes (R11).
+    finding["id"] = hashlib.sha256(go_decoded(raw).encode("utf-8")).hexdigest()[:32]
 
 
 class _FindingSlots(NamedTuple):

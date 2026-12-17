@@ -35,4 +35,4 @@ def go_decoded(s: str) -> str:
     """``s`` as Go reads it from the JSON ``json.dumps`` writes: a lone
     surrogate becomes U+FFFD and a high+low pair one character. Every valid
     UTF-8 string comes back unchanged, so it can be encoded without error."""
-    raise NotImplementedError
+    return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
