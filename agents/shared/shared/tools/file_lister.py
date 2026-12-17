@@ -47,8 +47,8 @@ def _rglob_matcher(pattern: str) -> Callable[[tuple[str, ...]], bool]:
     every other segment is an ``fnmatchcase`` pattern for exactly one name.
 
     A pattern ``rglob`` refuses or can only answer with directories (absolute,
-    ``.``, ending in ``**``, a partial ``**``, ``..``) matches no file. It
-    never raises: the pattern is model-supplied.
+    empty, ending in ``/``, a partial ``**``, ``..``) matches no file. It never
+    raises: the pattern is model-supplied.
     """
     segments = _rglob_segments(pattern)
     if not segments:
@@ -61,16 +61,23 @@ def _rglob_matcher(pattern: str) -> Callable[[tuple[str, ...]], bool]:
 
 def _rglob_segments(pattern: str) -> list[str]:
     """``pattern``'s segments as ``rglob`` reads it (empty and ``.`` segments
-    dropped), or ``[]`` when it can match no file."""
-    segments = [seg for seg in pattern.split("/") if seg not in ("", ".")]
+    dropped), or ``[]`` when it can match no file. A final ``**`` lists every
+    file below it (Python 3.13 on), which is what ``**/*`` says."""
+    segments = list(filter(_names_something, pattern.split("/")))
+    if segments[-1:] in ([], ["**"]):
+        segments.append("*")
     return segments if _file_pattern(pattern, segments) else []
 
 
+def _names_something(segment: str) -> bool:
+    return segment not in ("", ".")
+
+
 def _file_pattern(pattern: str, segments: list[str]) -> bool:
-    """Relative (``rglob`` refuses an absolute pattern), ending in a name (a
-    final ``**`` lists directories only), every segment one ``rglob`` accepts."""
-    ends_in_name = bool(segments) and segments[-1] != "**"
-    return ends_in_name and not pattern.startswith("/") and all(map(_valid_segment, segments))
+    """Not empty, relative (``rglob`` refuses an absolute pattern), not ending in
+    ``/`` (which asks for directories), every segment one ``rglob`` accepts."""
+    refused = not pattern or pattern.startswith("/") or pattern.endswith("/")
+    return not refused and all(map(_valid_segment, segments))
 
 
 def _valid_segment(segment: str) -> bool:
