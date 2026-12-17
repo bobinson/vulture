@@ -104,7 +104,7 @@ third_party_deps "" agents/*/pyproject.toml > "$IN"
 third_party_deps dev agents/*/pyproject.toml > "$DEV_IN"
 third_party_deps dev mcp/pyproject.toml > "$MCP_IN"
 
-# 3. Resolve to hash-pinned lockfiles targeting the 3.12 floor. Always universal
+# 3. Resolve to hash-pinned lockfiles targeting the 3.14 floor. Always universal
 #    lockfiles — a universal→host fallback is fatal (M1/M6, below), since a
 #    host-only lockfile drops the per-platform marker splits.
 #
@@ -119,7 +119,7 @@ LOCK_DATE_FILE="scripts/lock-date.txt"
 }
 LOCK_DATE=$(cat "$LOCK_DATE_FILE")
 
-UV_ARGS=(--generate-hashes --no-header --quiet --python-version 3.12)
+UV_ARGS=(--generate-hashes --no-header --quiet --python-version 3.14)
 UV_ARGS+=(--constraint "$CONSTRAINTS")
 UV_ARGS+=(--exclude-newer "$LOCK_DATE")
 # Per-package snapshot exceptions (comments and blank lines ignored): a new

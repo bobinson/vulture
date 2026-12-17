@@ -183,7 +183,7 @@ e2e-ui-0110:
 e2e-ui-0110-update:
 	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) --update-snapshots=all e2e/cbom-agent.spec.ts
 
-# Install matrix (0110 §7): build a release tarball that bundles CPython 3.12,
+# Install matrix (0110 §7): build a release tarball that bundles CPython 3.14,
 # then install it and run `vulture check --types cbom` in bare distro images
 # with no network (scripts/tests/docker/cbom-check-matrix.sh). One PASS/FAIL
 # line per image; any failure fails the target.

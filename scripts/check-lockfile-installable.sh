@@ -34,7 +34,7 @@ TARGETS=(
     aarch64-unknown-linux-gnu
     aarch64-apple-darwin
 )
-PYVER=3.12  # the CPython the release bundles (python-build-standalone); litellm pins <3.14
+PYVER=3.14  # the CPython the release bundles (python-build-standalone)
 
 if ! grep -q -- '--hash=' "$LOCK" 2>/dev/null; then
     echo "check-lockfile-installable: no hashed lockfile at $LOCK — CLI-only build, nothing to verify"

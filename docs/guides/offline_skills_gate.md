@@ -43,7 +43,7 @@ header describes:
 
 ```bash
 git clone --branch <release-tag> https://github.com/bobinson/vulture.git
-python3.12 -m venv ~/.venvs/vulture-gate
+python3.14 -m venv ~/.venvs/vulture-gate
 ~/.venvs/vulture-gate/bin/python -m pip install --require-hashes -r vulture/agents/requirements-frozen.txt
 PYTHONPATH=vulture/agents/cwe:vulture/agents/shared ~/.venvs/vulture-gate/bin/python -m cwe_agent.offline --help
 ```
@@ -337,7 +337,7 @@ unchanged. `git` itself is not needed on `PATH`.
     fetch-depth: 0
 - uses: actions/setup-python@v5
   with:
-    python-version: "3.12"
+    python-version: "3.14"
 - name: Install the offline gate
   run: |
     git clone --depth 1 --branch <release-tag> https://github.com/bobinson/vulture.git "$RUNNER_TEMP/vulture"
