@@ -122,7 +122,8 @@ coverage: build-agents-dev
 # file runs, and a listed file that no test reaches fails (scripts/coverage_gate.py).
 COVERAGE_GATE_LIST ?= scripts/coverage-gate.txt
 GATE_DIR := $(CURDIR)/dist/coverage-gate
-GATE_PATHS = $(shell python3 scripts/coverage_gate.py paths $(COVERAGE_GATE_LIST))
+# Read the list once, on first use only, so other targets never run it.
+GATE_PATHS = $(eval GATE_PATHS := $$(shell python3 scripts/coverage_gate.py paths $(COVERAGE_GATE_LIST)))$(GATE_PATHS)
 COMMA := ,
 SPACE := $(subst ,, )
 

@@ -149,7 +149,9 @@ def read_profile(profile: Path) -> dict[str, set[int]]:
     missed: dict[str, set[int]] = {}
     for block, hit in _blocks(profile).items():
         name, _, span = block.rpartition(":")
-        missed.setdefault(name, set()).update(() if hit else {int(span.split(".", 1)[0])})
+        lines = missed.setdefault(name, set())
+        if not hit:
+            lines.add(int(span.split(".", 1)[0]))
     return missed
 
 
