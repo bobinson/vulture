@@ -1,0 +1,26 @@
+# Files held to 100% coverage by `make coverage-gate` (CI job coverage-gate).
+#
+# One path per line, relative to the repository root, then why it is gated.
+# `<dir>/*` means every file below <dir>.
+#   agents/<package>/...  Python: line and branch coverage
+#   backend/..., cli/...  Go: statement coverage
+# Every unit and e2e test of a package that owns a listed file runs. A listed
+# file with no coverage data fails the gate. To gate a new file, add a line.
+
+agents/cbom/cbom_agent/*                      # the CBOM agent
+agents/shared/shared/offline/*                # the offline engine behind `vulture check`
+agents/shared/shared/sbom/*                   # dependency manifests, read for the SBOM part
+agents/shared/shared/crypto/*                 # cryptography policy and catalogs
+agents/shared/shared/tools/codeowners.py      # owner of a finding's file
+agents/shared/shared/text_safety.py           # makes file names and text safe to print
+agents/shared/shared/transport/__init__.py    # the lazy transport; the other transport files are older code
+
+backend/cmd/vulture/check*.go                 # the native `vulture check` command
+backend/pkg/cbomcsv/*                         # the CBOM as CSV
+backend/pkg/fileutil/atomic.go                # atomic file writes; the other files of the package are older code
+backend/pkg/findingid/*                       # finding ids
+backend/pkg/pyruntime/*                       # finds and starts the Python runtime
+backend/pkg/report/*                          # text, json, sarif, html and md reports
+cli/check.go                                  # `vulture check` in the CI client
+cli/output.go                                 # the --output flags
+cli/scan_output.go                            # the report files of `vulture scan`

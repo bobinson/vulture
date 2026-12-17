@@ -6,7 +6,7 @@
        verify verify-proofs verify-simulate verify-all \
        release-local install-local smoke-install smoke-negative freeze-deps check-lockfile \
        cwe-corpus cwe-corpus-full build-tools \
-       test-cli coverage-0110 coverage-0110-python coverage-0110-go e2e-ui-0110 e2e-ui-0110-update install-matrix-0110
+       test-cli test-scripts coverage-gate e2e-ui e2e-ui-update install-matrix
 
 # Build targets (parallel)
 build:
@@ -41,7 +41,7 @@ build-frontend:
 
 # Test targets (parallel)
 test:
-	$(MAKE) -j3 test-backend test-cli test-agents test-frontend test-mcp
+	$(MAKE) -j3 test-backend test-cli test-agents test-frontend test-mcp test-scripts
 
 test-backend:
 	cd backend && go test ./...
@@ -57,6 +57,12 @@ MCP_PY := $(CURDIR)/mcp/.venv/bin/python
 test-mcp:
 	scripts/locked-venv.sh mcp/.venv mcp/requirements-dev-frozen.txt mcp
 	cd mcp && $(MCP_PY) -m pytest tests/ -q
+
+# Tests of the Make targets and scripts that every feature shares. They read the
+# Makefile and the workflows and run stubs: no docker, no build.
+test-scripts:
+	sh scripts/tests/test_make_targets.sh
+	sh scripts/tests/test_check_matrix_types.sh
 
 # Race detector on the concurrency-bearing packages. Feature 0071 added a
 # per-audit event broadcaster with a fan-out goroutine per subscriber; none of
@@ -101,7 +107,7 @@ e2e: build-agents-dev
 	cd agents/do178c && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
 	cd agents/asvs && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
 	cd agents/cbom && $(AGENTS_DEV_PY) -m pytest tests/e2e/ -v
-	cd frontend && npx playwright test
+	$(MAKE) e2e-ui
 
 # Coverage verification (100% required)
 coverage: build-agents-dev
@@ -110,88 +116,89 @@ coverage: build-agents-dev
 	cd agents && $(AGENTS_DEV_PY) -m pytest tests/ --cov=. --cov-report=term --cov-fail-under=100
 	cd frontend && npm test -- --coverage --coverageThreshold='{"global":{"lines":100,"branches":100,"functions":100,"statements":100}}'
 
-# ─── Feature 0110 (CBOM agent): coverage of the code 0110 adds ──────────
-# Python: line + branch coverage of the new modules, measured over the cbom
-# suites, the shared 0110 suites and the CWE 0098 offline-runner tests (run
-# unedited), appended into one data file and reported once at 100%.
-COV_0110_DIR := $(CURDIR)/dist/coverage-0110
-COV_0110_PY_FILE := $(COV_0110_DIR)/python.coverage
-COV_0110_PY_PKGS := --cov=cbom_agent --cov=shared.offline --cov=shared.sbom \
-	--cov=shared.crypto --cov=shared.tools.codeowners --cov=shared.text_safety \
-	--cov=shared.transport
-COV_0110_PYTEST := COVERAGE_FILE=$(COV_0110_PY_FILE) $(AGENTS_DEV_PY) -m pytest -q \
-	$(COV_0110_PY_PKGS) --cov-branch --cov-append --cov-report=
-# Reported: every new module, plus shared/transport/__init__.py (the lazy
-# transport, 0110 S0). The rest of shared.transport and audit_runner are
-# existing files 0110 only changes, so they are not held to 100% as a whole.
-COV_0110_PY_INCLUDE := */cbom_agent/*,*/shared/offline/*,*/shared/sbom/*,*/shared/crypto/*,*/shared/tools/codeowners.py,*/shared/text_safety.py,*/shared/transport/__init__.py
+# ─── Coverage gate: the files in scripts/coverage-gate.txt, at 100% ─────
+# The list names the gated files and says why each is gated; to gate a new file,
+# add a line there. Every unit and e2e test of each package that owns a listed
+# file runs, and a listed file that no test reaches fails (scripts/coverage_gate.py).
+COVERAGE_GATE_LIST ?= scripts/coverage-gate.txt
+GATE_DIR := $(CURDIR)/dist/coverage-gate
+GATE_PATHS = $(shell python3 scripts/coverage_gate.py paths $(COVERAGE_GATE_LIST))
+COMMA := ,
+SPACE := $(subst ,, )
 
-# Go: statements of the new packages and new files. `vulture check` and the CLI
-# usage run main() in a child test process, so the two packages that spawn one
-# run as -cover test binaries with GOCOVERDIR set: each child writes its own
-# counters there, and `go tool covdata` merges them with the parent's. (`go
-# test` points a child's GOCOVERDIR at its own temp dir, so it cannot be used.)
-COV_0110_GO_DATA := $(COV_0110_DIR)/go-data
-COV_0110_GO_PROFILE := $(COV_0110_DIR)/go.out
-COV_0110_BACKEND_PKGS := ./cmd/vulture/,./pkg/agentregistry/,./pkg/cbomcsv/,./pkg/findingid/,./pkg/fileutil/,./pkg/pyruntime/,./pkg/report/...,./pkg/textutil/
-COV_0110_CLI_PKGS := github.com/vulture/cli,github.com/vulture/backend/pkg/cbomcsv,github.com/vulture/backend/pkg/findingid,github.com/vulture/backend/pkg/pyruntime,github.com/vulture/backend/pkg/report/...
-COV_0110_GO_FILES := /pkg/(cbomcsv|findingid|pyruntime|report)/|/cmd/vulture/check[a-z_]*\.go|/pkg/fileutil/atomic\.go|/cli/(check|output|scan_output)\.go
+# Python, line + branch. Each package has its own pytest call (their test files
+# share names); each call measures the folders of all listed files and adds to
+# one data file, reported once.
+GATE_PY = $(filter agents/%,$(GATE_PATHS))
+GATE_PY_PKGS = $(sort $(foreach path,$(GATE_PY),$(word 2,$(subst /, ,$(path)))))
+GATE_PY_COV = $(addprefix --cov=$(CURDIR)/,$(sort $(patsubst %/,%,$(dir $(GATE_PY)))))
+define GATE_PYTEST
+	cd agents/$(1) && COVERAGE_FILE=$(GATE_DIR)/python.coverage $(AGENTS_DEV_PY) -m pytest -q \
+		$(GATE_PY_COV) --cov-branch --cov-append --cov-report= \
+		$(patsubst agents/$(1)/%,%,$(wildcard agents/$(1)/tests/unit agents/$(1)/tests/e2e))
 
-coverage-0110: coverage-0110-python coverage-0110-go
+endef
+define GATE_PY_REPORT
+	COVERAGE_FILE=$(GATE_DIR)/python.coverage $(AGENTS_DEV_PY) -m coverage report \
+		--include='$(subst $(SPACE),$(COMMA),$(GATE_PY))' --show-missing --skip-covered --fail-under=100
+endef
 
-coverage-0110-python: build-agents-dev
-	mkdir -p $(COV_0110_DIR) && rm -f $(COV_0110_PY_FILE)
-	cd agents/cbom && $(COV_0110_PYTEST) tests/
-	cd agents/shared && $(COV_0110_PYTEST) tests/unit/offline tests/unit/test_0110_*.py
-	cd agents/cwe && $(COV_0110_PYTEST) tests/unit/test_0098_*.py
-	COVERAGE_FILE=$(COV_0110_PY_FILE) $(AGENTS_DEV_PY) -m coverage report \
-		--include='$(COV_0110_PY_INCLUDE)' --show-missing --skip-covered --fail-under=100
+# Go, statements. Some tests run main() in a child process, and `go test` points
+# a child's GOCOVERDIR at its own temp folder. So -exec sets GOCOVERDIR for the
+# test binary and its children, and -test.gocoverdir puts the binary's own
+# counters in the same folder. Paths start at ../ so both modules can use them.
+GATE_GO = $(filter backend/% cli/%,$(GATE_PATHS))
+GATE_GO_MODULES = $(sort $(foreach path,$(GATE_GO),$(firstword $(subst /, ,$(path)))))
+GATE_GO_PKGS = $(addprefix ../,$(sort $(patsubst %/*,%/...,$(filter %/*,$(GATE_GO))) \
+	$(patsubst %/,%,$(dir $(filter-out %/*,$(GATE_GO))))))
+define GATE_GO_TEST
+	cd $(1) && go test -count=1 -cover -covermode=atomic \
+		-coverpkg=$(subst $(SPACE),$(COMMA),$(GATE_GO_PKGS)) \
+		-exec '/usr/bin/env GOCOVERDIR=$(GATE_DIR)/go' $(filter ../$(1) ../$(1)/%,$(GATE_GO_PKGS)) \
+		-args -test.gocoverdir=$(GATE_DIR)/go
 
-coverage-0110-go:
-	mkdir -p $(COV_0110_GO_DATA) && rm -f $(COV_0110_GO_DATA)/covmeta.* $(COV_0110_GO_DATA)/covcounters.*
-	cd backend && go test -count=1 -cover -covermode=atomic -coverpkg=$(COV_0110_BACKEND_PKGS) \
-		./pkg/agentregistry/ ./pkg/cbomcsv/ ./pkg/findingid/ ./pkg/fileutil/ ./pkg/pyruntime/ \
-		./pkg/report/... ./pkg/textutil/ -args -test.gocoverdir=$(COV_0110_GO_DATA)
-	cd backend && go test -c -cover -covermode=atomic -coverpkg=$(COV_0110_BACKEND_PKGS) \
-		-o $(COV_0110_DIR)/vulture.test ./cmd/vulture/
-	cd backend/cmd/vulture && GOCOVERDIR=$(COV_0110_GO_DATA) $(COV_0110_DIR)/vulture.test \
-		-test.gocoverdir=$(COV_0110_GO_DATA)
-	cd cli && go test -c -cover -covermode=atomic -coverpkg=$(COV_0110_CLI_PKGS) \
-		-o $(COV_0110_DIR)/cli.test .
-	cd cli && GOCOVERDIR=$(COV_0110_GO_DATA) $(COV_0110_DIR)/cli.test -test.gocoverdir=$(COV_0110_GO_DATA)
-	go tool covdata textfmt -i=$(COV_0110_GO_DATA) -pkg=github.com/vulture/backend/... -o $(COV_0110_GO_PROFILE).backend
-	go tool covdata textfmt -i=$(COV_0110_GO_DATA) -pkg=github.com/vulture/cli -o $(COV_0110_GO_PROFILE).cli
-	@ROWS=$$( (cd backend && go tool cover -func=$(COV_0110_GO_PROFILE).backend; \
-		cd ../cli && go tool cover -func=$(COV_0110_GO_PROFILE).cli) | grep -E '$(COV_0110_GO_FILES)'); \
-		if [ -z "$$ROWS" ]; then echo "FAIL: no 0110 Go function in the coverage profile"; exit 1; fi; \
-		MISSING=$$(printf '%s\n' "$$ROWS" | awk '$$NF != "100.0%"'); \
-		if [ -n "$$MISSING" ]; then echo "$$MISSING"; echo "FAIL: 0110 Go statements not fully covered"; exit 1; fi; \
-		echo "0110 Go coverage OK (100% of statements in the new packages and files)"
+endef
+define GATE_GO_PROFILE
+	go tool covdata textfmt -i=$(GATE_DIR)/go -o $(GATE_DIR)/go.out
+endef
 
-# UI (0110 §9): the CBOM browser specs. Every API call is mocked, so only the
-# dev server is needed; Playwright starts it locally (in CI the job starts it).
-# Runs chromium, firefox and webkit, plus Google Chrome when it is installed.
-# Browser specs run in the official Playwright image (scripts/tests/docker/e2e-ui.sh),
-# so screenshots match on every machine and in CI. Keep the tag equal to the
-# @playwright/test version in frontend/package-lock.json (scripts/tests/docker/e2e-ui.sh refuses a mismatch).
+# The data of an earlier run is dropped first, so it cannot count.
+coverage-gate: build-agents-dev
+	python3 scripts/coverage_gate.py check $(COVERAGE_GATE_LIST)
+	mkdir -p $(GATE_DIR)/go
+	rm -f $(GATE_DIR)/python.coverage $(GATE_DIR)/go/covmeta.* $(GATE_DIR)/go/covcounters.*
+	$(foreach package,$(GATE_PY_PKGS),$(call GATE_PYTEST,$(package)))
+	$(if $(GATE_PY),$(GATE_PY_REPORT))
+	$(foreach module,$(GATE_GO_MODULES),$(call GATE_GO_TEST,$(module)))
+	$(if $(GATE_GO),$(GATE_GO_PROFILE))
+	$(AGENTS_DEV_PY) scripts/coverage_gate.py verify $(COVERAGE_GATE_LIST) $(GATE_DIR)
+	@echo "coverage gate OK: every file in $(COVERAGE_GATE_LIST) is fully covered"
+
+# ─── Browser tests ──────────────────────────────────────────────────────
+# Every spec in frontend/e2e runs in the official Playwright image, in chromium,
+# firefox, webkit and Google Chrome (scripts/tests/docker/e2e-ui.sh), so
+# screenshots match on every machine and in CI. The dev server runs in the
+# container too. Keep the tag equal to the @playwright/test version in
+# frontend/package-lock.json (the script refuses a mismatch).
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.1-noble
 
-e2e-ui-0110:
-	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) e2e/cbom-agent.spec.ts
+e2e-ui:
+	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) e2e/
 
-# Regenerate the visual snapshots of the CBOM specs (review the PNG diff before committing).
-e2e-ui-0110-update:
-	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) --update-snapshots=all e2e/cbom-agent.spec.ts
+# Remake the visual snapshots (review the PNG diff before committing).
+e2e-ui-update:
+	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) --update-snapshots=all e2e/
 
-# Install matrix (0110 §7): build a release tarball that bundles CPython 3.12,
-# then install it and run `vulture check --types cbom` in bare distro images
-# with no network (scripts/tests/docker/cbom-check-matrix.sh). One PASS/FAIL
-# line per image; any failure fails the target.
-MATRIX_0110_VERSION := v0.0.0-0110matrix
-install-matrix-0110:
-	VULTURE_BUNDLE_PBS=1 scripts/build-release.sh $(MATRIX_0110_VERSION)
-	bash -c 'tb=$$(ls dist/vulture-$(MATRIX_0110_VERSION)-linux-*.tar.gz | head -1); \
-	         scripts/tests/docker/cbom-check-matrix.sh "$$tb"'
+# ─── Install matrix ─────────────────────────────────────────────────────
+# Build a release tarball that bundles CPython, then install it in bare distro
+# images with no network and run `vulture check` for every engine type the
+# installed binary lists (scripts/tests/docker/check-matrix.sh). TYPES=a,b
+# narrows the types. One PASS or FAIL line per image; any failure fails the target.
+MATRIX_VERSION := v0.0.0-matrix
+install-matrix:
+	VULTURE_BUNDLE_PBS=1 scripts/build-release.sh $(MATRIX_VERSION)
+	TYPES='$(TYPES)' scripts/tests/docker/check-matrix.sh \
+		"$$(ls dist/vulture-$(MATRIX_VERSION)-linux-*.tar.gz | head -1)"
 
 # Complexity ratchet: product functions (Go in backend/ and cli/, Python in
 # agents/; tests left out) must be below 5. The functions already at 5+ when
