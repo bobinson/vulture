@@ -9,7 +9,7 @@
 # new images are copied back into frontend/e2e/*-snapshots/.
 #
 # Usage: e2e-ui.sh <image> [--update-snapshots=all] <spec> [spec ...]
-#   e.g. e2e-ui.sh mcr.microsoft.com/playwright:v1.65.1-noble e2e/cbom-agent.spec.ts
+#   e.g. e2e-ui.sh mcr.microsoft.com/playwright:v1.65.2-noble e2e/
 # Exit code: Playwright's. Reports land in frontend/test-results-docker/.
 set -euo pipefail
 
@@ -46,7 +46,9 @@ docker run --rm --ipc=host \
 
 if [[ "${1:-}" == --update-snapshots* ]]; then
     for dir in "$OUT"/*-snapshots; do
-        [ -d "$dir" ] && cp "$dir"/*.png "$ROOT/frontend/e2e/$(basename "$dir")/"
+        # A spec's first snapshot has no folder in the checkout yet.
+        [ -d "$dir" ] && mkdir -p "$ROOT/frontend/e2e/$(basename "$dir")" \
+            && cp "$dir"/*.png "$ROOT/frontend/e2e/$(basename "$dir")/"
     done
 fi
 exit "$rc"

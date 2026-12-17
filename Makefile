@@ -180,7 +180,7 @@ coverage-gate: build-agents-dev
 # screenshots match on every machine and in CI. The dev server runs in the
 # container too. Keep the tag equal to the @playwright/test version in
 # frontend/package-lock.json (the script refuses a mismatch).
-PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.1-noble
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.2-noble
 
 e2e-ui:
 	scripts/tests/docker/e2e-ui.sh $(PLAYWRIGHT_IMAGE) e2e/
