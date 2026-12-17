@@ -129,10 +129,10 @@ cli/scan_output.go
 LIST
 verdict "the gate list holds every file that was gated before" "${detail:+missing:$detail}"
 
-detail=""
-[ -n "$(entries)" ] || detail="no path in $GATE_LIST"
+no_path=""
+[ -n "$(entries)" ] || no_path="no path in $GATE_LIST"
 bad=$(grep -Ev '^[[:space:]]*(#|$)' "$GATE_LIST" 2>/dev/null | grep -Ev '#[[:space:]]*[^[:space:]]' | tr '\n' ' ')
-verdict "every path in the gate list says why it is gated" "$detail${bad:+ no reason: $bad}"
+verdict "every path in the gate list says why it is gated" "$no_path${bad:+ no reason: $bad}"
 
 # files_of <entry> — the files a gate-list entry stands for.
 files_of() {
@@ -142,19 +142,17 @@ files_of() {
     esac
 }
 
-detail=""
-[ -n "$(entries)" ] || detail="no path in $GATE_LIST"
 bad=$(entries | while read -r entry; do
     [ -n "$(files_of "$entry")" ] || printf '%s ' "$entry"
 done)
-verdict "every path in the gate list names a file that exists" "$detail${bad:+ no file: $bad}"
+verdict "every path in the gate list names a file that exists" "$no_path${bad:+ no file: $bad}"
 
 plan=$(dry coverage-gate)
-has "coverage-gate runs the packages' tests with pytest" 'pytest' "$plan"
+has "coverage-gate writes its data under dist/coverage-gate" 'dist/coverage-gate(/|[^a-z0-9-]|$)' "$plan"
 detail=""
 printf '%s\n' "$plan" | grep -q 'pytest' || detail="no pytest call in: $(printf '%s\n' "$plan" | tail -1)"
 bad=$(printf '%s\n' "$plan" | grep -Eo 'tests?[/_][^ ]*[0-9]{4}[^ ]*' | sort -u | tr '\n' ' ')
-verdict "coverage-gate picks no test by feature number" "$detail${bad:+ numbered: $bad}"
+verdict "coverage-gate runs pytest and picks no test by feature number" "$detail${bad:+ numbered: $bad}"
 
 # The report's --include patterns, one per line.
 printf '%s\n' "$plan" | grep -Eo -- "--include[= ]['\"]?[^'\" ]+" \

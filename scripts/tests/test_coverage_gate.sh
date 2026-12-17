@@ -5,14 +5,18 @@
 # no test reaches fails the gate by name; it is never left out of the report.
 #
 # The gate runs here in a small throwaway repository: this checkout's Makefile
-# and scripts/, one Python package (agents/demo) and two Go modules (backend,
-# cli). So the gate must take everything from the list and name no package of
+# and scripts/, two Python packages (agents/demo, agents/other) and two Go
+# modules (backend, cli). So the gate must take everything from the list and name no package of
 # its own. Fixed here:
 #   make coverage-gate COVERAGE_GATE_LIST=<file>   (default scripts/coverage-gate.txt)
 #   The list holds one path per line, relative to the repository root. `#` starts
 #   a comment. `<dir>/*` means every file below <dir>, at any depth.
 #     agents/<package>/...   Python: line and branch coverage
 #     backend/..., cli/...   Go: statement coverage
+#   Every unit and e2e test of a package that owns a listed file runs.
+#   Go test files are not gated. A Go file that a pattern matches but that this
+#   platform does not build (a build tag) cannot be measured: the gate names it
+#   and goes on. The same file listed by its own path fails.
 #
 # Needs agents/.venv-dev (`make build-agents-dev`) and Go. No network.
 #
@@ -24,7 +28,8 @@ set -u
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
 
 # A calling make passes its own flags and variables down: drop them.
-unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL COVERAGE_FILE GOCOVERDIR COVERAGE_GATE_LIST
+unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL COVERAGE_FILE GOCOVERDIR COVERAGE_GATE_LIST \
+    PYTEST_ADDOPTS
 
 ROOT=$(repo_root "$0")
 VENV="$ROOT/agents/.venv-dev"
@@ -49,7 +54,7 @@ cp -R "$ROOT/scripts" "$REPO/scripts"
 # The real venv is used as it is: nothing here may rebuild or relink it.
 ln -s "$VENV" "$REPO/agents/.venv-dev"
 printf '#!/bin/sh\nexit 0\n' > "$REPO/scripts/locked-venv.sh"
-PYTHONPATH="$REPO/agents/demo"
+PYTHONPATH="$REPO/agents/demo:$REPO/agents/other"
 export PYTHONPATH
 
 write agents/demo/pyproject.toml <<'PY'
@@ -101,6 +106,27 @@ write agents/demo/demo_agent/tree/__init__.py </dev/null
 write agents/demo/demo_agent/tree/deep/__init__.py </dev/null
 write agents/demo/demo_agent/tree/deep/lost.py <<'PY'
 VALUE = 1
+PY
+
+# A second package. Its test file has the name of one in the first package, as
+# the real packages have, so one pytest call cannot take both.
+write agents/other/pyproject.toml <<'PY'
+[project]
+name = "other"
+version = "0"
+PY
+write agents/other/other_agent/__init__.py </dev/null
+write agents/other/other_agent/deep/__init__.py </dev/null
+write agents/other/other_agent/deep/value.py <<'PY'
+def value():
+    return 1
+PY
+write agents/other/tests/unit/test_side.py <<'PY'
+from other_agent.deep.value import value
+
+
+def test_value():
+    assert value() == 1
 PY
 
 write backend/go.mod <<'GO'
@@ -169,6 +195,32 @@ package deep
 // Deep has no test.
 func Deep() string { return "deep" }
 GO
+# A covered folder, with a file that no platform builds.
+write backend/pkg/whole/whole.go <<'GO'
+package whole
+
+// Whole is covered by its test.
+func Whole() string { return "whole" }
+GO
+write backend/pkg/whole/elsewhere.go <<'GO'
+//go:build never_built
+
+package whole
+
+// Elsewhere is never compiled.
+func Elsewhere() string { return "elsewhere" }
+GO
+write backend/pkg/whole/whole_test.go <<'GO'
+package whole
+
+import "testing"
+
+func TestWhole(t *testing.T) {
+	if Whole() != "whole" {
+		t.Fatal("wrong value")
+	}
+}
+GO
 
 write cli/go.mod <<'GO'
 module github.com/vulture/cli
@@ -228,15 +280,15 @@ gate() {
 
 tail_of_out() { tail -5 "$OUT" | tr '\n' '|'; }
 
+# not_passed — why the last gate run did not pass; empty when it did.
+not_passed() { [ "$rc" -eq 0 ] || printf 'exit %s, want 0: %s' "$rc" "$(tail_of_out)"; }
+
 # gate_passes <name> <line>...
 gate_passes() {
     name=$1
     shift
     gate "$@"
-    detail=""
-    [ "$rc" -eq 0 ] || detail="exit $rc, want 0: $(tail_of_out)"
-    ! grep -q 'never imported' "$OUT" || detail="$detail a listed module was not measured: $(tail_of_out)"
-    verdict "$name" "$detail"
+    verdict "$name" "$(not_passed)"
 }
 
 # gate_fails_naming <name> <text> <line>... — the gate must fail, and a line that
@@ -253,8 +305,12 @@ gate_fails_naming() {
 }
 
 # --- Python ---------------------------------------------------------------------
-gate_passes "a listed module is measured by its package's unit and e2e tests" \
-    agents/demo/demo_agent/both.py
+gate agents/demo/demo_agent/both.py
+detail=$(not_passed)
+! grep -q 'never imported' "$OUT" || detail="$detail the module was not measured: $(tail_of_out)"
+verdict "a listed module is measured by its package's unit and e2e tests" "$detail"
+gate_passes "a covered folder of a second package passes next to a module of the first" \
+    agents/demo/demo_agent/both.py 'agents/other/other_agent/*'
 gate_fails_naming "a listed Python file that no test imports fails by name" \
     demo_agent/orphan.py agents/demo/demo_agent/both.py agents/demo/demo_agent/orphan.py
 gate_fails_naming "a file deep in a listed Python folder that no test imports fails by name" \
@@ -271,15 +327,58 @@ gate_fails_naming "a Go statement that no test reaches fails by name" \
 gate_fails_naming "a listed Go file with no row in the profile fails by name" \
     pkg/demo/unbuilt.go backend/pkg/demo/full.go backend/pkg/demo/unbuilt.go
 gate_fails_naming "a Go package without tests below a listed folder fails by name" \
-    pkg/tree/deep 'backend/pkg/tree/*'
+    pkg/tree/deep/deep.go 'backend/pkg/tree/*'
+gate 'backend/pkg/whole/*'
+detail=$(not_passed)
+grep -qF pkg/whole/elsewhere.go "$OUT" || detail="$detail the file that is not built here is not named"
+verdict "a covered Go folder passes, naming the file this platform does not build" "$detail"
 
 # --- the list -------------------------------------------------------------------
 gate_passes "one list holds Python and Go lines" \
     agents/demo/demo_agent/both.py backend/pkg/demo/full.go cli/tool.go
 gate_fails_naming "a failing Go line is not hidden by a Python line that passes" \
     pkg/demo/half.go agents/demo/demo_agent/both.py backend/pkg/demo/half.go
+gate_fails_naming "a failing Python line is not hidden by the lines after it" \
+    demo_agent/halfbranch.py agents/demo/demo_agent/halfbranch.py agents/demo/demo_agent/both.py \
+    backend/pkg/demo/full.go
 gate_fails_naming "a listed path that does not exist fails by name" \
     demo_agent/gone.py agents/demo/demo_agent/both.py agents/demo/demo_agent/gone.py
 gate_fails_naming "a list with no path fails, naming the list" "$LIST"
+
+# --- the tests change ------------------------------------------------------------
+# Last, because they rewrite tests that the cases above need.
+rm "$REPO/agents/demo/tests/e2e/test_side_e2e.py"
+gate_fails_naming "Python coverage of an earlier run does not count" \
+    demo_agent/both.py agents/demo/demo_agent/both.py
+write backend/pkg/demo/demo_test.go <<'GO'
+package demo
+
+import "testing"
+
+func TestDemo(t *testing.T) { Half(true) }
+GO
+gate_fails_naming "Go coverage of an earlier run does not count" \
+    pkg/demo/full.go backend/pkg/demo/full.go
+
+# Every line runs, and the test fails.
+write agents/demo/tests/unit/test_side.py <<'PY'
+from demo_agent.both import side
+
+
+def test_side():
+    assert side(True) == "left"
+    assert side(False) == "left"
+PY
+gate_fails_naming "a failing Python test fails the gate at full coverage" \
+    test_side.py agents/demo/demo_agent/both.py
+write backend/pkg/demo/demo_test.go <<'GO'
+package demo
+
+import "testing"
+
+func TestDemo(t *testing.T) { t.Fatal("wrong value: " + Full()) }
+GO
+gate_fails_naming "a failing Go test fails the gate at full coverage" \
+    TestDemo backend/pkg/demo/full.go
 
 finish
