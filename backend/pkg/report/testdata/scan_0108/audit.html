@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vulture report</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#F6F5F0;color:#1f2328;margin:2rem;line-height:1.45}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:2rem}h3{font-size:1rem;margin:1rem 0 .25rem}
+.top{background:#fff;border:1px solid #e5e3da;border-radius:8px;padding:1rem 1.25rem}
+.score{font-size:1.6rem;font-weight:600;color:#2563eb}
+.f{background:#fff;border:1px solid #e5e3da;border-radius:6px;padding:.6rem .9rem;margin:.4rem 0}
+.sev{font-weight:600;text-transform:uppercase;font-size:.8rem}
+pre{background:#f1efe8;padding:.5rem;overflow:auto;white-space:pre-wrap}
+code{font-size:.9em}
+</style>
+</head>
+<body>
+<h1>vulture</h1>
+<section class="top">
+<p>Verdict: <strong>completed</strong></p>
+<p>PQC readiness: <span class="score">0/100 (status complete)</span></p>
+<p>Engine chaos: completed</p><p>Engine cwe: completed</p><p>Engine cbom: completed</p>
+<p>Findings: 8</p>
+</section>
+<h2>Owner: @identity</h2>
+<h3><code>app/auth.py</code></h3>
+<div class="f"><span class="sev">high</span> MD5 hash
+<div><code>app/auth.py:41</code> · <code>cbom.hash.md5</code> · CWE-327</div>
+<p>Class broken.</p><p>Fix: Move to SHA-384 or SHA-512.</p><pre>digest = ***REDACTED***</pre></div>
+<h2>Owner: (no owner)</h2>
+<h3><code>app/`client`.py</code></h3>
+<div class="f"><span class="sev">low</span> HTTP call without a timeout
+<div><code>app/`client`.py:8</code> · <code>chaos.timeout.missing</code> · timeout</div>
+<p>requests.get has no timeout | it can hang.</p><p>Fix: Pass timeout=5.</p><pre>requests.get(url)</pre></div>
+<h3><code>app/auth.py</code></h3>
+<div class="f"><span class="sev">medium</span> Weak hash algorithm
+<div><code>app/auth.py:41</code> · <code>cwe.crypto.weak_hash</code> · CWE-327</div>
+<p>MD5 is used for a password digest.</p><p>Fix: Use a password hash such as Argon2id.</p><pre>digest = ***REDACTED***</pre></div>
+<h3><code>app/client_über.py</code></h3>
+<div class="f"><span class="sev">info</span> No retry on a failed call
+<div><code>app/client_über.py</code> · <code>chaos.retry.missing</code> · retry</div>
+<p>One attempt is made.</p><p>Fix: Retry with a backoff.</p></div>
+<h3><code>app/forms.py</code></h3>
+<div class="f"><span class="sev">urgent</span> Severity outside the known set
+<div><code>app/forms.py:12</code> · <code>cwe.input_validation.missing_validation</code> · CWE-20</div>
+<p>Kept to pin how it renders.</p><p>Fix: Validate the input.</p></div>
+<h3><code>app/legacy.py</code></h3>
+<div class="f"><span class="sev">low</span> Finding from before check ids
+<div><code>app/legacy.py:5</code> · <code></code> · fallback</div>
+<p>An older row has no check_id.</p><p>Fix: Add a fallback.</p><pre>call()</pre></div>
+<h3><code>app/orders.py</code></h3>
+<div class="f"><span class="sev">critical</span> SQL injection
+<div><code>app/orders.py:17</code> · <code>cwe.injection.sql</code> · CWE-89</div>
+<p>A query is built from &lt;request&gt; input &amp; run.</p><p>Fix: Use a parameterised query.</p><pre>cur.execute(f&#34;***REDACTED***&#34;)</pre></div>
+<h3><code>deploy/settings.py</code></h3>
+<div class="f"><span class="sev">high</span> Hard-coded credential
+<div><code>deploy/settings.py:3</code> · <code>cwe.secret.aws_key</code> · CWE-798</div>
+<p>The key ***REDACTED*** is in the source.</p><p>Fix: Rotate the key and read it from a vault.</p><pre>AWS_KEY = &#34;***REDACTED***&#34;</pre></div>
+
+
+
+</body>
+</html>

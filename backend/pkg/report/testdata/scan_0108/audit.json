@@ -1,0 +1,195 @@
+{
+  "id": "a0108",
+  "source_id": "s0108",
+  "source_path": "/srv/sources/shop",
+  "types": [
+    "chaos",
+    "cwe",
+    "cbom"
+  ],
+  "config": {},
+  "llm_model": "skills-only",
+  "status": "completed",
+  "findings": [
+    {
+      "id": "cwe-1",
+      "audit_id": "a0108",
+      "agent_type": "cwe",
+      "severity": "medium",
+      "category": "CWE-327",
+      "title": "Weak hash algorithm",
+      "description": "MD5 is used for a password digest.",
+      "file_path": "/srv/sources/shop/app/auth.py",
+      "line_start": 41,
+      "line_end": 41,
+      "recommendation": "Use a password hash such as Argon2id.",
+      "check_id": "cwe.crypto.weak_hash",
+      "code_snippet": "digest = hashlib.md5(password.encode()).hexdigest()",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/327.html"
+      ],
+      "provenance": "skill"
+    },
+    {
+      "id": "cbom-1",
+      "audit_id": "a0108",
+      "agent_type": "cbom",
+      "severity": "high",
+      "category": "CWE-327",
+      "title": "MD5 hash",
+      "description": "Class broken.",
+      "file_path": "/srv/sources/shop/app/auth.py",
+      "line_start": 41,
+      "line_end": 41,
+      "recommendation": "Move to SHA-384 or SHA-512.",
+      "check_id": "cbom.hash.md5",
+      "code_snippet": "digest = hashlib.md5(password.encode()).hexdigest()",
+      "references": [
+        "cbom:crypto-md5",
+        "owner:@identity",
+        "nsa:pp-26-4956:31"
+      ]
+    },
+    {
+      "id": "cwe-2",
+      "audit_id": "a0108",
+      "agent_type": "cwe",
+      "severity": "critical",
+      "category": "CWE-89",
+      "title": "SQL injection",
+      "description": "A query is built from <request> input & run.",
+      "file_path": "/srv/sources/shop/app/orders.py",
+      "line_start": 17,
+      "line_end": 19,
+      "recommendation": "Use a parameterised query.",
+      "check_id": "cwe.injection.sql",
+      "code_snippet": "cur.execute(f\"SELECT * FROM orders WHERE id = {order_id}\")",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/89.html"
+      ],
+      "provenance": "skill",
+      "compliance_labels": [
+        {
+          "framework": "owasp",
+          "edition": "2025",
+          "category_id": "A05:2025",
+          "category_name": "Injection",
+          "cwe": "CWE-89"
+        }
+      ]
+    },
+    {
+      "id": "cwe-3",
+      "audit_id": "a0108",
+      "agent_type": "cwe",
+      "severity": "high",
+      "category": "CWE-798",
+      "title": "Hard-coded credential",
+      "description": "The key AKIAIOSFODNN7EXAMPLE is in the source.",
+      "file_path": "/srv/sources/shop/deploy/settings.py",
+      "line_start": 3,
+      "line_end": 3,
+      "recommendation": "Rotate the key and read it from a vault.",
+      "check_id": "cwe.secret.aws_key",
+      "code_snippet": "AWS_KEY = \"AKIAIOSFODNN7EXAMPLE\""
+    },
+    {
+      "id": "chaos-1",
+      "audit_id": "a0108",
+      "agent_type": "chaos",
+      "severity": "low",
+      "category": "timeout",
+      "title": "HTTP call without a timeout",
+      "description": "requests.get has no timeout | it can hang.",
+      "file_path": "/srv/sources/shop/app/`client`.py",
+      "line_start": 8,
+      "line_end": 8,
+      "recommendation": "Pass timeout=5.",
+      "check_id": "chaos.timeout.missing",
+      "code_snippet": "requests.get(url)"
+    },
+    {
+      "id": "chaos-2",
+      "audit_id": "a0108",
+      "agent_type": "chaos",
+      "severity": "info",
+      "category": "retry",
+      "title": "No retry on a failed call",
+      "description": "One attempt is made.",
+      "file_path": "/srv/sources/shop/app/client_über.py",
+      "line_start": 0,
+      "line_end": 0,
+      "recommendation": "Retry with a backoff.",
+      "check_id": "chaos.retry.missing",
+      "code_snippet": ""
+    },
+    {
+      "id": "cwe-4",
+      "audit_id": "a0108",
+      "agent_type": "cwe",
+      "severity": "urgent",
+      "category": "CWE-20",
+      "title": "Severity outside the known set",
+      "description": "Kept to pin how it renders.",
+      "file_path": "/srv/sources/shop/app/forms.py",
+      "line_start": 12,
+      "line_end": 12,
+      "recommendation": "Validate the input.",
+      "check_id": "cwe.input_validation.missing_validation",
+      "code_snippet": ""
+    },
+    {
+      "id": "chaos-3",
+      "audit_id": "a0108",
+      "agent_type": "chaos",
+      "severity": "low",
+      "category": "fallback",
+      "title": "Finding from before check ids",
+      "description": "An older row has no check_id.",
+      "file_path": "/srv/sources/shop/app/legacy.py",
+      "line_start": 5,
+      "line_end": 5,
+      "recommendation": "Add a fallback.",
+      "check_id": "",
+      "code_snippet": "call()"
+    }
+  ],
+  "findings_count": 8,
+  "scores": {
+    "chaos": 88,
+    "cwe": 41,
+    "cbom": 0
+  },
+  "pqc_readiness": {
+    "status": "complete",
+    "scope": "full",
+    "policy": {
+      "id": "nsa-pp-26-4956",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "in_scope_total": 2,
+    "ready": 0,
+    "not_ready": 2,
+    "counts": {
+      "not_approved": 2
+    },
+    "by_function": {
+      "signature": {
+        "not_approved": 2
+      }
+    },
+    "quantum": {
+      "shor_vulnerable": 2,
+      "pq": 0,
+      "symmetric": 0
+    },
+    "shor_vulnerable_key_establishment": 0,
+    "libraries": 1,
+    "incomplete_sources": [],
+    "incomplete_sources_total": 0,
+    "document": "stored"
+  },
+  "created_at": "2026-12-10T10:00:00Z",
+  "completed_at": "2026-12-10T10:01:30Z",
+  "origins_recorded": false
+}
