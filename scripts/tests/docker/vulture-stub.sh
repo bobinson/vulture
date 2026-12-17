@@ -5,7 +5,7 @@
 # and the runner assertions call: version / doctor / uninstall / scan.
 #
 # `doctor` mirrors the real check: it returns 0 only when the bundled/built
-# Python interpreter exists at runtime/python/bin/python3.12 (so a successful
+# Python interpreter exists at runtime/python/bin/python3.14 (so a successful
 # system-Python install flips doctor 2 -> 0), else WARN/2.
 set -u
 # Resolve the install root from this binary's location ($HOME/.vulture/bin/vulture).
@@ -18,8 +18,8 @@ case "${1:-}" in
         cat "$HOME_DIR/VERSION" 2>/dev/null || echo "vulture-stub (unknown)"
         ;;
     doctor)
-        if [ -x "$HOME_DIR/runtime/python/bin/python3.12" ]; then
-            echo "python runtime: OK ($HOME_DIR/runtime/python/bin/python3.12)"
+        if [ -x "$HOME_DIR/runtime/python/bin/python3.14" ]; then
+            echo "python runtime: OK ($HOME_DIR/runtime/python/bin/python3.14)"
             exit 0
         fi
         echo "python runtime: WARN — not present (agents need Docker or system-Python install)" >&2

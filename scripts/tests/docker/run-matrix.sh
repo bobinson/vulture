@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run the full cross-distro installer e2e matrix (Ubuntu 24.04 + Fedora 41,
-# with/without Python 3.12) via run-one.sh. Local convenience + CI fallback.
+# Run the full cross-distro installer e2e matrix (Ubuntu 26.04 + Fedora 43,
+# with/without Python 3.14) via run-one.sh. Local convenience + CI fallback.
 # Exits non-zero if any scenario fails.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

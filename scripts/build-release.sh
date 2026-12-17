@@ -208,7 +208,7 @@ else
 fi
 
 # ─── python-build-standalone (Tier B) ──────────────────────────────────────
-# OPT-IN at build time: VULTURE_BUNDLE_PBS=1 bundles a CPython 3.12 interpreter
+# OPT-IN at build time: VULTURE_BUNDLE_PBS=1 bundles a CPython 3.14 interpreter
 # (python-build-standalone) into runtime/python/ AND pre-installs the hashed
 # agent deps into it, so the shipped tarball runs the Python agents OFFLINE with
 # NO system Python and NO Docker. When the flag is UNSET the default release
@@ -242,7 +242,7 @@ case "${VULTURE_BUNDLE_PBS:-}" in
 esac
 
 if [ "$_bundle_pbs" = 1 ]; then
-    echo "==> python-build-standalone (bundling CPython 3.12 for ${OS}/${ARCH} → ${PBS_TRIPLE})"
+    echo "==> python-build-standalone (bundling CPython 3.14 for ${OS}/${ARCH} → ${PBS_TRIPLE})"
     # UPSTREAM PBS repo for the direct-fetch fallback (indygreg). NOT the vendor
     # repo fetch-vendored-pbs.sh uses (that is VULTURE_PBS_VENDOR_REPO).
     PBS_REPO=${VULTURE_PBS_UPSTREAM_REPO:-indygreg/python-build-standalone}
@@ -252,8 +252,8 @@ if [ "$_bundle_pbs" = 1 ]; then
     # (scripts/pbs-shas-<tag>.txt), reviewed at commit time — NOT the release's
     # own self-published SHA256SUMS (which an upstream-release compromise could
     # rewrite alongside the asset). Bump both the pin file and these on upgrade.
-    PBS_TAG=${VULTURE_PBS_TAG:-20261021}
-    PBS_PYVER=${VULTURE_PBS_PYVER:-3.12.15}
+    PBS_TAG=${VULTURE_PBS_TAG:-20261215}
+    PBS_PYVER=${VULTURE_PBS_PYVER:-3.14.11}
     PBS_ASSET="cpython-${PBS_PYVER}+${PBS_TAG}-${PBS_TRIPLE}-install_only.tar.gz"
 
     PBS_PIN="$REPO_ROOT/scripts/pbs-shas-${PBS_TAG}.txt"
@@ -287,13 +287,13 @@ if [ "$_bundle_pbs" = 1 ]; then
     mv "$PBS_EXTRACT/python" "$STAGE/runtime/python"
     rm -rf "$PBS_EXTRACT" "$PBS_DL"
 
-    # PBS ships bin/python3.12 already, but add the alias if a dist only has
-    # bin/python3 — the install-mode launcher + doctor expect python3.12.
-    if [ ! -e "$STAGE/runtime/python/bin/python3.12" ]; then
+    # PBS ships bin/python3.14 already, but add the alias if a dist only has
+    # bin/python3 — the install-mode launcher + doctor expect python3.14.
+    if [ ! -e "$STAGE/runtime/python/bin/python3.14" ]; then
         if [ -e "$STAGE/runtime/python/bin/python3" ]; then
-            ln -s python3 "$STAGE/runtime/python/bin/python3.12"
+            ln -s python3 "$STAGE/runtime/python/bin/python3.14"
         else
-            echo "Error: PBS dist has no bin/python3 to alias as python3.12" >&2
+            echo "Error: PBS dist has no bin/python3 to alias as python3.14" >&2
             exit 1
         fi
     fi
@@ -308,17 +308,17 @@ if [ "$_bundle_pbs" = 1 ]; then
 
     # Pre-install the hashed agent deps into the bundled interpreter so the
     # shipped tarball installs OFFLINE (install.sh skips pip when uvicorn imports).
-    # 3.12 is REQUIRED (litellm pins <3.14; the >=3.12 floor + <3.14 ceiling
-    # already exist). --require-hashes + --only-binary keeps it fail-closed.
+    # 3.14 is REQUIRED: the lockfile is resolved for it and the Go binary looks
+    # for bin/python3.14. --require-hashes + --only-binary keeps it fail-closed.
     _frozen="$STAGE/runtime/agents/requirements-frozen.txt"
     if grep -q -- '--hash=' "$_frozen" 2>/dev/null; then
-        echo "    pip install --require-hashes agent deps into bundled python3.12"
+        echo "    pip install --require-hashes agent deps into bundled python3.14"
         # PYTHONNOUSERSITE=1 + empty PYTHONPATH: hermetic build. Otherwise the
         # bundled interpreter sees the BUILD host's ~/.local/lib site-packages,
         # pip treats those as "already satisfied", and omits them from the
         # bundled runtime — shipping an incomplete tarball (e.g. missing
         # annotated_doc → fastapi import fails on the target).
-        PYTHONNOUSERSITE=1 PYTHONPATH='' "$STAGE/runtime/python/bin/python3.12" -m pip install \
+        PYTHONNOUSERSITE=1 PYTHONPATH='' "$STAGE/runtime/python/bin/python3.14" -m pip install \
             --require-hashes --only-binary :all: --no-cache-dir \
             --disable-pip-version-check \
             -r "$_frozen" \
@@ -332,7 +332,7 @@ else
     echo "==> python-build-standalone (NOT bundled — set VULTURE_BUNDLE_PBS=1 to bundle)"
     # Lean default (Tier B opt-in unset): no fetch/SHA/interpreter — just the
     # marker. Native agent execution then requires VULTURE_USE_SYSTEM_PYTHON=1
-    # against a host python3.12 (using the hashed lockfile staged above); else
+    # against a host python3.14 (using the hashed lockfile staged above); else
     # the install is CLI-only. See docs/features/0055_native_installer_hardening/.
     # The bundle branch creates runtime/python by mv; this branch must mkdir it.
     mkdir -p "$STAGE/runtime/python"
@@ -341,7 +341,7 @@ else
 This tarball does NOT bundle python-build-standalone (built without
 VULTURE_BUNDLE_PBS=1). Native agent execution requires either a
 VULTURE_BUNDLE_PBS=1 release, or VULTURE_USE_SYSTEM_PYTHON=1 with a host
-python3.12 (which installs the hashed requirements-frozen.txt shipped
+python3.14 (which installs the hashed requirements-frozen.txt shipped
 alongside this marker).
 EOF
 fi

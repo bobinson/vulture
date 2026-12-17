@@ -1,7 +1,7 @@
 name: install-docker-e2e
 
 # Feature 0055 — cross-distro install.sh end-to-end tests in fresh containers
-# (Ubuntu 24.04 + Fedora 41, with/without Python 3.12). Runs the real installer
+# (Ubuntu 26.04 + Fedora 43, with/without Python 3.14). Runs the real installer
 # offline against a fabricated tarball; the system-Python scenarios build a venv
 # and install a hash-pinned dep set. Fedora is the CONTAINER, so no Fedora runner
 # is needed — docker on a GitHub-hosted ubuntu runner drives both distros.

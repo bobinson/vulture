@@ -108,8 +108,8 @@ jobs:
       # VULTURE_PBS_TAG/PYVER drive both the cosign-verified download of the
       # vendored asset (fetch-vendored-pbs.sh) and build-release.sh's pin
       # lookup, so the fetched tarball always matches the committed SHA pin.
-      VULTURE_PBS_TAG: '20261021'
-      VULTURE_PBS_PYVER: '3.12.15'
+      VULTURE_PBS_TAG: '20261215'
+      VULTURE_PBS_PYVER: '3.14.11'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

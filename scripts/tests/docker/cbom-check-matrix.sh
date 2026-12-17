@@ -4,7 +4,7 @@
 #
 # Proves that a native install runs `vulture check --types cbom` on every
 # supported distro, with NO network and NO system Python: the release tarball
-# bundles CPython 3.12, so a bare image is the honest host.
+# bundles CPython 3.14, so a bare image is the honest host.
 #
 # Per image, inside `docker run --network none`:
 #   1. install.sh installs the tarball offline (VULTURE_OFFLINE_TARBALL +
@@ -46,7 +46,7 @@ export HOME=/root VULTURE_HOME=/root/.vulture VULTURE_OFFLINE_TARBALL="/work/$TA
 sh /repo/install.sh >/tmp/install.log 2>&1 || { cat /tmp/install.log; fail "install.sh"; }
 VUL="$HOME/.local/bin/vulture"
 [ -L "$VUL" ] || fail "no ~/.local/bin/vulture symlink"
-PY="$VULTURE_HOME/runtime/python/bin/python3.12"
+PY="$VULTURE_HOME/runtime/python/bin/python3.14"
 
 mkdir -p /repo-under-test/app && cd /repo-under-test
 cat > app/keys.py <<'PY'

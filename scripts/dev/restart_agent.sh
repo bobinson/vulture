@@ -31,7 +31,7 @@ shift 2 || true
 RUNTIME="${VULTURE_RUNTIME_DIR:-$HOME/.vulture/runtime}"
 APP="${AGENT}_agent.main:app"
 AGENT_DIR="$RUNTIME/agents/$AGENT"
-PYBIN="$RUNTIME/python/bin/python3.12"
+PYBIN="$RUNTIME/python/bin/python3.14"
 LOG="$(mktemp -t "vulture-${AGENT}-XXXXXX.log")"
 
 [ -d "$AGENT_DIR" ] || { echo "error: agent dir not found: $AGENT_DIR (set VULTURE_RUNTIME_DIR)"; exit 3; }

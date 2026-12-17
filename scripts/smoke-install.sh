@@ -53,7 +53,7 @@ export VULTURE_NO_UPDATE_CHECK=true
 export VULTURE_ALLOW_UNSIGNED=true   # local builds aren't cosign-signed
 # Disable the SYSTEM-Python agent path so a LEAN (PBS_NOT_BUNDLED) tarball stays
 # deterministic: with AUTO detect (the default), a runner that happens to have
-# Python 3.12/3.13 would pull the entire hash-pinned agent closure (~80 PyPI
+# Python 3.14 would pull the entire hash-pinned agent closure (~80 PyPI
 # wheels) on every release build × platform, making releases slow and PyPI-flaky.
 # That system-Python install path is covered by the docker e2e matrix
 # (scripts/tests/docker) on controlled interpreters.
@@ -246,14 +246,14 @@ fi
 echo "    daemon healthy at $API"
 
 # is_bundled — true (0) when this tarball BUNDLES a python-build-standalone
-# runtime: the PBS_NOT_BUNDLED marker is ABSENT and runtime/python/bin/python3.12
+# runtime: the PBS_NOT_BUNDLED marker is ABSENT and runtime/python/bin/python3.14
 # is executable. A bundled tarball runs the Python agents from its own
 # interpreter (install.sh prefers it over VULTURE_USE_SYSTEM_PYTHON), so agents
 # MUST come up and a real scan MUST surface findings. A lean tarball trips the
 # marker and is allowed to degrade to 0 findings.
 is_bundled() {
     [ ! -f "$SMOKE_HOME_REAL/runtime/python/PBS_NOT_BUNDLED" ] \
-        && [ -x "$SMOKE_HOME_REAL/runtime/python/bin/python3.12" ]
+        && [ -x "$SMOKE_HOME_REAL/runtime/python/bin/python3.14" ]
 }
 
 # Decide the contract up front: a BUNDLED tarball REQUIRES agents (generous

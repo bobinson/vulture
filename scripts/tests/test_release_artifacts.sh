@@ -16,9 +16,9 @@
 #       bundle container images, and no workflow publishes one (feature 0102:
 #       a plugin image would redistribute the engine it wraps).
 #   C7: build-release.sh has a VULTURE_BUNDLE_PBS opt-in path that is
-#       env-guarded, downloads a cpython 3.12 install_only PBS tarball,
+#       env-guarded, downloads a cpython 3.14 install_only PBS tarball,
 #       SHA256-verifies it fail-closed against a committed pin (the mismatch
-#       comparison block itself exits 1), yields runtime/python/bin/python3.12,
+#       comparison block itself exits 1), yields runtime/python/bin/python3.14,
 #       and writes a PBS_NOT_BUNDLED marker when the var is unset.
 #
 # Harness contract: POSIX sh, set -u, pass()/fail() counters, a final
@@ -130,8 +130,8 @@ assert_file_matches \
     'VULTURE_BUNDLE_PBS' \
     "no VULTURE_BUNDLE_PBS env guard for the PBS bundling path"
 
-test_c7_downloads_cpython312() {
-    name="C7-downloads-cpython-3.12-install_only"
+test_c7_downloads_cpython314() {
+    name="C7-downloads-cpython-3.14-install_only"
     detail=""
     grep -Eq 'curl' "$BUILD_SH" \
         || detail="$detail no curl download;"
@@ -139,15 +139,15 @@ test_c7_downloads_cpython312() {
         || detail="$detail no cpython asset reference;"
     grep -Eq 'install_only' "$BUILD_SH" \
         || detail="$detail not the install_only PBS flavour;"
-    grep -Eq 'PBS_PYVER.*3\.12' "$BUILD_SH" \
-        || detail="$detail PBS python version is not 3.12;"
+    grep -Eq 'PBS_PYVER.*3\.14' "$BUILD_SH" \
+        || detail="$detail PBS python version is not 3.14;"
     if [ -z "$detail" ]; then
         pass "$name"
     else
         fail "$name" "$detail"
     fi
 }
-test_c7_downloads_cpython312
+test_c7_downloads_cpython314
 
 test_c7_sha_failclosed_pin() {
     name="C7-sha256-verify-failclosed-committed-pin"
@@ -177,10 +177,10 @@ test_c7_sha_failclosed_pin() {
 test_c7_sha_failclosed_pin
 
 assert_file_matches \
-    "C7-yields-runtime-python-bin-python3.12" \
+    "C7-yields-runtime-python-bin-python3.14" \
     "$BUILD_SH" \
-    'runtime/python/bin/python3\.12' \
-    "bundling path does not yield runtime/python/bin/python3.12"
+    'runtime/python/bin/python3\.14' \
+    "bundling path does not yield runtime/python/bin/python3.14"
 
 assert_file_matches \
     "C7-PBS_NOT_BUNDLED-marker-when-unset" \

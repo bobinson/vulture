@@ -22,7 +22,7 @@ func TestAgentRuntime(t *testing.T) {
 	l := &Launcher{cfg: &Config{ProjectRoot: "/proj"}, detect: &Detect{PythonPath: "/usr/bin/python3"}}
 
 	py, dir := l.agentRuntime()
-	if want := filepath.Join(home, "runtime", "python", "bin", "python3.12"); py != want {
+	if want := filepath.Join(home, "runtime", "python", "bin", "python3.14"); py != want {
 		t.Errorf("install interpreter: got %q want %q", py, want)
 	}
 	if want := filepath.Join(home, "runtime", "agents"); dir != want {
@@ -46,7 +46,7 @@ func TestAgentRuntime(t *testing.T) {
 // hard-fail when no bundled venv is present (CLI-only installs still run the
 // backend + skills); agents are simply reported unavailable.
 func TestCheckInstallPrereqs_NoVenvIsSoft(t *testing.T) {
-	t.Setenv("VULTURE_HOME", t.TempDir()) // no runtime/python/bin/python3.12
+	t.Setenv("VULTURE_HOME", t.TempDir()) // no runtime/python/bin/python3.14
 	d, err := CheckInstallPrereqs()
 	if err != nil {
 		t.Fatalf("CheckInstallPrereqs hard-failed without a venv: %v", err)

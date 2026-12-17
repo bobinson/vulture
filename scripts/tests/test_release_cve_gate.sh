@@ -198,7 +198,7 @@ fixture() {
 }
 
 build_fixture() {
-    _sp="$1/runtime/python/lib/python3.12/site-packages"
+    _sp="$1/runtime/python/lib/python3.14/site-packages"
     mkdir -p "$1/bin" "$_sp/demo-1.0.dist-info/sboms" "$_sp/other-2.0.dist-info/sboms"
     printf '%s\n%s\n' "$3" "$2" > "$1/VERSION"
     printf 'go binary\n' > "$1/bin/vulture"

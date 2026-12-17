@@ -4,11 +4,11 @@
 # standalone) e2e (feature 0055 / bug 0002).
 #
 # Modeled on plugin-smoke.sh. PROVES that a native install runs the Python
-# agents with NO system Python and NO Docker, using a BUNDLED CPython 3.12
+# agents with NO system Python and NO Docker, using a BUNDLED CPython 3.14
 # interpreter (python-build-standalone) shipped INSIDE the release tarball.
 #
-# The container base is a BARE distro with NO python3 installed (ubuntu:24.04
-# / fedora:41 both ship no python3). So if `vulture start` brings agents up,
+# The container base is a BARE distro with NO python3 installed (ubuntu:26.04
+# / fedora:43 both ship no python3). So if `vulture start` brings agents up,
 # they MUST be running on the bundled interpreter — there is no other Python.
 #
 # It installs the release tarball OFFLINE (VULTURE_OFFLINE_TARBALL +
@@ -16,7 +16,7 @@
 # (`vulture start --foreground`, which serves API + embedded SPA on :28080),
 # and asserts:
 #
-#   (a) $VULTURE_HOME/runtime/python/bin/python3.12 EXISTS and RUNS, importing
+#   (a) $VULTURE_HOME/runtime/python/bin/python3.14 EXISTS and RUNS, importing
 #       sys + uvicorn + fastapi (the agent deps are pre-installed at build).
 #   (b) `vulture start --foreground &` brings the backend up on
 #       127.0.0.1:28080 AND at least one agent /health returns 200 — i.e. the
@@ -38,8 +38,8 @@ TARBALL=${2:-$REPO/dist/vulture-v0.0.4-linux-amd64.tar.gz}
 [ -f "$TARBALL" ] || { echo "FAIL [pbs] tarball not found: $TARBALL" >&2; exit 1; }
 
 case "$DISTRO" in
-    ubuntu) IMAGE=ubuntu:24.04 ;;
-    fedora) IMAGE=fedora:41 ;;
+    ubuntu) IMAGE=ubuntu:26.04 ;;
+    fedora) IMAGE=fedora:43 ;;
     *) echo "FAIL [pbs] unknown distro: $DISTRO (want ubuntu|fedora)" >&2; exit 2 ;;
 esac
 
@@ -49,7 +49,7 @@ TARNAME=$(basename "$TARBALL")
 # vulture-<version>-<os>-<arch>.tar.gz
 VER=$(printf '%s' "$TARNAME" | sed -E 's/^vulture-(.*)-(linux|darwin)-(amd64|arm64)\.tar\.gz$/\1/')
 
-echo "==> [pbs/$DISTRO] OFFLINE install bundled tarball ($TARNAME, ver=$VER); prove agents run on bundled python3.12"
+echo "==> [pbs/$DISTRO] OFFLINE install bundled tarball ($TARNAME, ver=$VER); prove agents run on bundled python3.14"
 docker run --rm --network none \
     -v "$FIXDIR":/fix:ro -v "$REPO":/repo:ro \
     -e "TARNAME=$TARNAME" -e "VER=$VER" \
@@ -77,7 +77,7 @@ docker run --rm --network none \
     sh /repo/install.sh >/tmp/install.log 2>&1 \
         || { echo "FAIL [pbs] install.sh failed:"; cat /tmp/install.log; exit 1; }
 
-    PYBIN="$VULTURE_HOME/runtime/python/bin/python3.12"
+    PYBIN="$VULTURE_HOME/runtime/python/bin/python3.14"
 
     # --- (a) bundled interpreter exists + runs + imports the agent stack ---
     if [ ! -x "$PYBIN" ]; then
@@ -150,7 +150,7 @@ PY
         cat /tmp/serve.log >&2
         exit 1
     fi
-    echo "PBS agents OK: backend up + >=1 agent healthy on bundled python3.12"
+    echo "PBS agents OK: backend up + >=1 agent healthy on bundled python3.14"
 
     # --- (c) vulture doctor python check OK (exit not 1) ---
     set +e
@@ -169,6 +169,6 @@ PY
     fi
     echo "PBS doctor OK: python runtime check [OK] (exit $DRC)"
 
-    echo "PBS OK: bundled python3.12 present, agents ran on it offline, doctor OK"
+    echo "PBS OK: bundled python3.14 present, agents ran on it offline, doctor OK"
 '
 echo "PASS [pbs/$DISTRO] bundled python-build-standalone runs agents with no system Python"

@@ -27,7 +27,7 @@ esac
 rc=0
 sh /repo/install.sh >"$OUT" 2>&1 || rc=$?
 
-venv_built() { [ -f "$VHOME/runtime/python/pyvenv.cfg" ] && [ -x "$VHOME/runtime/python/bin/python3.12" ]; }
+venv_built() { [ -f "$VHOME/runtime/python/pyvenv.cfg" ] && [ -x "$VHOME/runtime/python/bin/python3.14" ]; }
 
 case "$SCENARIO" in
     no-python|py-no-optin)
@@ -46,7 +46,7 @@ case "$SCENARIO" in
         # System-Python venv + hash-pinned deps installed; doctor flips to OK.
         [ "$rc" -eq 0 ] || fail "expected success, rc=$rc"
         venv_built || fail "venv not built at runtime/python"
-        "$VHOME/runtime/python/bin/python3.12" -c 'import fastapi, uvicorn, pydantic, pydantic_core' 2>/dev/null \
+        "$VHOME/runtime/python/bin/python3.14" -c 'import fastapi, uvicorn, pydantic, pydantic_core' 2>/dev/null \
             || fail "hash-pinned agent deps (fastapi/uvicorn/pydantic) not importable from the venv"
         "$VHOME/bin/vulture" doctor >/dev/null 2>&1; drc=$?
         [ "$drc" -eq 0 ] || fail "doctor expected OK(0) after venv install, got $drc"
@@ -57,7 +57,7 @@ case "$SCENARIO" in
         [ "$rc" -ne 0 ] || fail "expected fail-closed (rc!=0) on hashless lockfile, got 0"
         grep -qiE 'hash|lockfile|frozen' "$OUT" || fail "refusal did not mention hashes"
         venv_built && [ -x "$VHOME/runtime/python/bin/pip" ] && \
-            "$VHOME/runtime/python/bin/python3.12" -c 'import pathspec' 2>/dev/null \
+            "$VHOME/runtime/python/bin/python3.14" -c 'import pathspec' 2>/dev/null \
             && fail "deps were installed despite hashless lockfile"
         pass "fail-closed on hashless lockfile (rc=$rc)"
         ;;

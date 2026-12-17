@@ -71,7 +71,7 @@ func checkPython(mode localdev.Mode) (c struct {
 	fix  string
 }) {
 	c.name = "Python runtime reachable"
-	c.fix = "install Python 3.12+ and re-run the installer, or use Docker for agent scanning"
+	c.fix = "install Python 3.14+ and re-run the installer, or use Docker for agent scanning"
 	bin := localdev.PythonBin(mode)
 	if bin == "" {
 		// Dev mode: skip (the launcher detects system python).
