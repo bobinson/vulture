@@ -368,8 +368,9 @@ baseline from the base branch, not from the pull request (see
 [ci_integration.md](ci_integration.md#baseline-and-the-files-that-can-hide-findings)).
 
 `--write-baseline` writes nothing, and exits 2, when an engine failed or is
-partial (see **Partial runs** below): a baseline must record one complete
-run. The error names each cause and its fix. The file is written to a
+partial (see **Partial runs** below), or when a gated whole-repository run
+selected no file: a baseline must record one complete run, and an existing
+file stays as it was. The error names each cause and its fix. The file is written to a
 temporary file and then renamed into place; an existing target that is a
 symlink or a folder is refused. This is the one file `check` writes besides
 its `--output` files.
@@ -383,12 +384,32 @@ it skipped is printed as `not scanned: <path> (<reason>)`:
 | `too_large` | The file is over `VULTURE_MAX_FILE_SIZE` (512 KB) | Exclude it in `.vultureignore`, or raise `VULTURE_MAX_FILE_SIZE` |
 | `minified` | A minified or bundled file | Exclude it, or set `VULTURE_SCAN_MINIFIED=true` |
 | `truncated` | A file listing a skill used stopped at `VULTURE_MAX_FILES` | Raise `VULTURE_MAX_FILES`, or exclude files |
-| `unreadable` | A folder the run cannot read | Make it readable, or exclude it |
+| `unreadable` | A folder or a file the run cannot read | Make it readable, or exclude it |
+| `deleted` | The file went away during the run (a build step, an editor save) | Run again |
 
 A skill can also skip very long lines; it says so in a note naming
 `VULTURE_CWE778_MAX_LINE_CHARS` (`0` turns that guard off), and the file is
-reported as `partly scanned: <path> (n long lines skipped)`. None of these
-changes the exit code.
+reported as `partly scanned: <path> (n long lines skipped)`. When a code
+parser worker fails, `cwe` reads the files with its slower fallback, prints a
+note and is `partial`; run again. None of these changes the exit code.
+
+`cbom` lists two more reasons. Its status stays `complete` with them, so
+they do not stop `--write-baseline`:
+
+| Reason | Why | Fix |
+|--------|-----|-----|
+| `parse_error` | `cbom` could not parse the file (a broken manifest, lock file or key) | Fix the file, or exclude it |
+| `encrypted` | A key file locked with a password: its type or size is not visible | Nothing to do, or exclude it |
+
+`cbom` keeps `complete` for an `unreadable` file or folder too, so check its
+`not scanned` lines before you write a baseline with it.
+
+Two counts are for information only. A selected file that no skill of an
+engine reads (an image, an archive, a lock file) is counted in the stderr
+note `<type>: N selected files are outside its file set` and in the text
+summary as `N outside file set`. A selected file that no engine read is
+counted on the `Skipped: N selected files no engine read` line. Neither
+count changes the status or the exit code.
 
 **Findings two engines report at one site.** `cwe` and `cbom` can both report
 one weak-crypto line (both tag it CWE-326 or CWE-327). With
@@ -420,7 +441,9 @@ more entry.
 the run together. Then `check` prints
 `vulture check: engine failed: timed out after <N>s (...)`, writes no output
 and exits 2. A whole-repository run on a very large repository may need a
-higher value; `0` means no limit.
+higher value; `0` means no limit. The value is read as the agents read it
+(`1_800` is 1800); a value that is not a whole number is 900, with a warning
+on stderr.
 
 **Memory.** Each of the two file-read caches keeps up to 1,024 files. On a
 repository with many large files (1,500 generated files of 500 KB each) a
@@ -457,8 +480,11 @@ Run a whole-repository check for these.
 | `csv` | The CBOM as CSV, one row per use (`cbom` only) |
 
 **Files that can hide findings.** In a `--changed` or `--base` run, or when
-you name files, the root `.vultureignore`, every `.gitignore` and the
-`--baseline` file among the files checked can hide findings. `check` names
+you name files, the root `.vultureignore`, every `.gitignore`, every
+`pyvenv.cfg` (the walk skips the folder that holds one, as a Python
+virtualenv) and the `--baseline` file among the files checked can hide
+findings. When `--baseline` is a symlink, the file it points to counts too,
+if it is under the root. `check` names
 them in one note on stderr and in the JSON key `suppressors_changed`, so a
 reviewer can look at them. The exit code does not change. In `--changed` and
 `--base` runs a deleted root `.vultureignore` is not named (git lists no
@@ -475,7 +501,7 @@ a note.
 
 | Code | Meaning |
 |------|---------|
-| 0 | Pass, or no files to check. Always 0 with `--exit-on none`, whatever was found |
+| 0 | Pass, or no files to check. With `--exit-on none` no finding blocks, so a run without an error exits 0 (an error is still exit 2) |
 | 1 | Blocked: a finding is at or above its engine's gate (`--exit-on`, or the engine's own gate) |
 | 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), an engine failed or the run passed the time limit, an output or the `--write-baseline` file could not be written, or a whole-repository run selected no file at all while a gate applies (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
 
