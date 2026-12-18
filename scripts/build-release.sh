@@ -19,6 +19,10 @@
 set -euo pipefail
 
 VERSION=${1:-}
+# The interpreter the release binary looks for in runtime/python/bin
+# (runtime/python/bin/python3.14): python plus backend/pkg/vhome.PythonVersion.
+# Change the two together, and PY_BIN in install.sh.
+PY_BIN="python3.14"
 OS=${2:-$(uname -s | tr '[:upper:]' '[:lower:]')}
 ARCH=${3:-$(uname -m)}
 
@@ -287,13 +291,13 @@ if [ "$_bundle_pbs" = 1 ]; then
     mv "$PBS_EXTRACT/python" "$STAGE/runtime/python"
     rm -rf "$PBS_EXTRACT" "$PBS_DL"
 
-    # PBS ships bin/python3.14 already, but add the alias if a dist only has
-    # bin/python3 — the install-mode launcher + doctor expect python3.14.
-    if [ ! -e "$STAGE/runtime/python/bin/python3.14" ]; then
+    # PBS ships bin/$PY_BIN already, but add the alias if a dist only has
+    # bin/python3 — the install-mode launcher + doctor expect $PY_BIN.
+    if [ ! -e "$STAGE/runtime/python/bin/$PY_BIN" ]; then
         if [ -e "$STAGE/runtime/python/bin/python3" ]; then
-            ln -s python3 "$STAGE/runtime/python/bin/python3.14"
+            ln -s python3 "$STAGE/runtime/python/bin/$PY_BIN"
         else
-            echo "Error: PBS dist has no bin/python3 to alias as python3.14" >&2
+            echo "Error: PBS dist has no bin/python3 to alias as $PY_BIN" >&2
             exit 1
         fi
     fi
@@ -312,13 +316,13 @@ if [ "$_bundle_pbs" = 1 ]; then
     # for bin/python3.14. --require-hashes + --only-binary keeps it fail-closed.
     _frozen="$STAGE/runtime/agents/requirements-frozen.txt"
     if grep -q -- '--hash=' "$_frozen" 2>/dev/null; then
-        echo "    pip install --require-hashes agent deps into bundled python3.14"
+        echo "    pip install --require-hashes agent deps into bundled $PY_BIN"
         # PYTHONNOUSERSITE=1 + empty PYTHONPATH: hermetic build. Otherwise the
         # bundled interpreter sees the BUILD host's ~/.local/lib site-packages,
         # pip treats those as "already satisfied", and omits them from the
         # bundled runtime — shipping an incomplete tarball (e.g. missing
         # annotated_doc → fastapi import fails on the target).
-        PYTHONNOUSERSITE=1 PYTHONPATH='' "$STAGE/runtime/python/bin/python3.14" -m pip install \
+        PYTHONNOUSERSITE=1 PYTHONPATH='' "$STAGE/runtime/python/bin/$PY_BIN" -m pip install \
             --require-hashes --only-binary :all: --no-cache-dir \
             --disable-pip-version-check \
             -r "$_frozen" \
@@ -341,7 +345,7 @@ else
 This tarball does NOT bundle python-build-standalone (built without
 VULTURE_BUNDLE_PBS=1). Native agent execution requires either a
 VULTURE_BUNDLE_PBS=1 release, or VULTURE_USE_SYSTEM_PYTHON=1 with a host
-python3.14 (which installs the hashed requirements-frozen.txt shipped
+$PY_BIN (which installs the hashed requirements-frozen.txt shipped
 alongside this marker).
 EOF
 fi

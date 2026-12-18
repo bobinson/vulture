@@ -55,6 +55,9 @@ RELEASES_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/l
 # nor a bundled runtime can load them on an older glibc. The Go CLI has no such
 # floor, so it binds only an install that brings the agents. See check_glibc.
 GLIBC_MIN="2.28"
+# The interpreter the release binary looks for in runtime/python/bin: python
+# plus backend/pkg/vhome.PythonVersion. Change the two together.
+PY_BIN="python3.14"
 
 log()  { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -573,7 +576,7 @@ detect_system_python() {
     if [ -n "${VULTURE_PYTHON:-}" ]; then
         _cands="$VULTURE_PYTHON"
     else
-        _cands="python3.14 python3"
+        _cands="$PY_BIN python3"
     fi
     for _c in $_cands; do
         _bin=$(command -v "$_c" 2>/dev/null) || continue
@@ -590,7 +593,7 @@ create_system_venv() {
     _root="$VULTURE_HOME/runtime/python"
     _vbin="$_root/bin"
     # Idempotent: reuse a working venv; rebuild only if broken/partial.
-    if [ -x "$_vbin/python3.14" ] && "$_vbin/python3.14" -c 'import sys' 2>/dev/null; then
+    if [ -x "$_vbin/$PY_BIN" ] && "$_vbin/$PY_BIN" -c 'import sys' 2>/dev/null; then
         log "reusing existing runtime venv at $_root"
     else
         [ -e "$_root" ] && rm -rf "$_root"
@@ -600,10 +603,10 @@ create_system_venv() {
         log "creating runtime venv (system Python: $_interp) at $_root"
         "$_interp" -m venv --copies "$_root" || err "venv creation failed at $_root"
     fi
-    # Guarantee the Go-expected python3.14 name when the venv lacks it.
-    [ -e "$_vbin/python3.14" ] || ln -s python3 "$_vbin/python3.14" \
-        || err "could not create python3.14 alias in venv"
-    "$_vbin/python3.14" -c 'import sys; assert sys.version_info[:2] >= (3,14)' \
+    # Guarantee the Go-expected $PY_BIN name when the venv lacks it.
+    [ -e "$_vbin/$PY_BIN" ] || ln -s python3 "$_vbin/$PY_BIN" \
+        || err "could not create $PY_BIN alias in venv"
+    "$_vbin/$PY_BIN" -c 'import sys; assert sys.version_info[:2] >= (3,14)' \
         || err "runtime venv interpreter failed version self-check"
 }
 
@@ -611,7 +614,7 @@ create_system_venv() {
 # system-Python venv with --require-hashes (fail-closed on a hashless lock).
 install_deps_system_venv() {
     _pip="$VULTURE_HOME/runtime/python/bin/pip"
-    _py="$VULTURE_HOME/runtime/python/bin/python3.14"
+    _py="$VULTURE_HOME/runtime/python/bin/$PY_BIN"
     _reqs="$VULTURE_HOME/runtime/agents/requirements-frozen.txt"
     _index="${VULTURE_PIP_INDEX_URL:-https://pypi.org/simple}"
     # Tier B-lite REQUIRES a hashed lockfile (B1), same rule as the bundled
@@ -746,7 +749,7 @@ install_python_deps() {
 # whose own binary looks for that name.
 bundled_python() {
     _bin="$VULTURE_HOME/runtime/python/bin"
-    if [ -x "$_bin/python3.14" ]; then printf '%s\n' "$_bin/python3.14"; else printf '%s\n' "$_bin/python3"; fi
+    if [ -x "$_bin/$PY_BIN" ]; then printf '%s\n' "$_bin/$PY_BIN"; else printf '%s\n' "$_bin/python3"; fi
 }
 
 # Existing bundled-runtime install path, factored out so
