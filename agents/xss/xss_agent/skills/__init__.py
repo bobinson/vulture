@@ -5,7 +5,7 @@ are built on first access (``shared.lazy_exports``), so importing this
 package never loads the Agents SDK.
 """
 
-from shared.lazy_exports import lazy_exports
+from shared.lazy_exports import lazy_skill_exports
 from xss_agent.skills.dom_xss_check import check_dom_xss
 from xss_agent.skills.header_injection_check import check_header_injection
 from xss_agent.skills.reflected_xss_check import check_reflected_xss
@@ -20,15 +20,5 @@ SKILL_MAP = {
     "header_injection": check_header_injection,
 }
 
-# Tool name -> the skill module that builds it. SKILL_TOOLS keeps SKILL_MAP's order.
-_HOMES: dict[str, str] = {
-    f"{fn.__name__}_tool": fn.__module__.rpartition(".")[2] for fn in SKILL_MAP.values()
-}
-
-__all__ = [
-    "SKILL_MAP",
-    "SKILL_TOOLS",
-    *sorted([*(fn.__name__ for fn in SKILL_MAP.values()), *_HOMES]),
-]
-
-__getattr__, __dir__ = lazy_exports(globals(), _HOMES, {"SKILL_TOOLS": tuple(_HOMES)})
+# Each skill's ``<fn>_tool`` comes from its own module; SKILL_TOOLS keeps SKILL_MAP's order.
+__all__, __getattr__, __dir__ = lazy_skill_exports(globals(), SKILL_MAP)

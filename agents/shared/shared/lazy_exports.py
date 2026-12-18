@@ -1,8 +1,9 @@
 """Lazy SDK tools and lazy package re-exports.
 
 A module that builds its SDK tools through :func:`lazy_tools`, and a package
-that re-exports through :func:`lazy_exports`, import the Agents SDK only when a
-tool is first used, so an offline run never loads it.
+that re-exports through :func:`lazy_exports` (a skill package through
+:func:`lazy_skill_exports`), import the Agents SDK only when a tool is first
+used, so an offline run never loads it.
 
 Both return PEP 562 hooks. A name they serve is stored in the module's own
 namespace on first access, so Python finds it there afterwards and the hook
@@ -71,3 +72,15 @@ def lazy_exports(
         return sorted({*namespace, *homes, *list_names})
 
     return __getattr__, __dir__
+
+
+def lazy_skill_exports(
+    namespace: dict, skill_map: dict[str, Callable[..., Any]]
+) -> tuple[list[str], Callable[[str], Any], Callable[[], list[str]]]:
+    """``(__all__, __getattr__, __dir__)`` for a skill package. Each skill
+    function's ``<fn>_tool`` is built from the module that defines it, on
+    first access, and ``SKILL_TOOLS`` lists them in ``skill_map``'s order."""
+    homes = {f"{fn.__name__}_tool": fn.__module__.rpartition(".")[2] for fn in skill_map.values()}
+    names = sorted([*(fn.__name__ for fn in skill_map.values()), *homes])
+    hooks = lazy_exports(namespace, homes, {"SKILL_TOOLS": tuple(homes)})
+    return ["SKILL_MAP", "SKILL_TOOLS", *names], *hooks

@@ -30,7 +30,7 @@ from cwe_agent.skills.uncaught_exception_check import check_uncaught_exception
 from cwe_agent.skills.weak_entropy_check import check_weak_entropy
 from cwe_agent.skills.web_security_check import check_web_security
 from cwe_agent.skills.workspace_autorun_check import check_workspace_autorun
-from shared.lazy_exports import lazy_exports
+from shared.lazy_exports import lazy_skill_exports
 
 SKILL_MAP = {
     "injection": check_injection,
@@ -60,15 +60,5 @@ SKILL_MAP = {
     "workspace_autorun": check_workspace_autorun,
 }
 
-# Tool name -> the skill module that builds it. SKILL_TOOLS keeps SKILL_MAP's order.
-_HOMES: dict[str, str] = {
-    f"{fn.__name__}_tool": fn.__module__.rpartition(".")[2] for fn in SKILL_MAP.values()
-}
-
-__all__ = [
-    "SKILL_MAP",
-    "SKILL_TOOLS",
-    *sorted([*(fn.__name__ for fn in SKILL_MAP.values()), *_HOMES]),
-]
-
-__getattr__, __dir__ = lazy_exports(globals(), _HOMES, {"SKILL_TOOLS": tuple(_HOMES)})
+# Each skill's ``<fn>_tool`` comes from its own module; SKILL_TOOLS keeps SKILL_MAP's order.
+__all__, __getattr__, __dir__ = lazy_skill_exports(globals(), SKILL_MAP)

@@ -69,6 +69,8 @@ _HOMES: dict[str, str] = {
     "model_needed": "roles",  # beside PREFILTER (A27 (4))
 }
 # Public submodules reachable as attributes of the package without an import of their own.
+# This case is why the package keeps its own hook instead of ``shared.lazy_exports``,
+# which serves names from submodules but not the submodules themselves.
 _SUBMODULES = frozenset({"consume", "coverage"})
 
 
