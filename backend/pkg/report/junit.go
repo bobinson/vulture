@@ -107,7 +107,9 @@ func failedEngines(es []Engine) Engine {
 
 // reportedBy counts the rows each engine reported, a row folded into
 // another engine's row included, so an engine whose only row was folded
-// away never gets the passing "no findings" case (feature 0108 §5.6).
+// away never gets the passing "no findings" case (feature 0108 §5.6). A
+// plain row counts for its own engine; a folded row counts once for each
+// entry of Engines, its own engine (the first entry) included.
 func reportedBy(fs []Finding) map[string]int {
 	n := map[string]int{}
 	for _, f := range fs {
