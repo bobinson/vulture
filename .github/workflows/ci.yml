@@ -115,6 +115,17 @@ jobs:
         run: sh scripts/tests/test_make_targets.sh
       - name: the install matrix takes its engine types from the binary
         run: sh scripts/tests/test_check_matrix_types.sh
+      - name: CI runs every shell test of make test-scripts
+        run: sh scripts/tests/test_ci_runs_script_tests.sh
+      # The perf gate test builds a small Go client and times it with GNU time.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Install GNU time
+        run: sudo apt-get install -y time
+      - name: the 0108 perf gate script never passes a gate that measured nothing
+        run: sh scripts/tests/test_check_0108_perf.sh
 
   build-backend:
     runs-on: ubuntu-latest
