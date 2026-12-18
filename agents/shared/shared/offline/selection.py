@@ -19,6 +19,7 @@ import os
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import accumulate, groupby
 from pathlib import Path
 
 from shared.tools.file_scanner import probes_once, tree_files, unreadable_dirs, walk_reaches
@@ -26,6 +27,10 @@ from shared.tools.file_scanner import probes_once, tree_files, unreadable_dirs, 
 _DIFF = ("diff", "--name-only", "-z", "--diff-filter=d", "--no-ext-diff", "--no-textconv")
 _WHOLE = "run without --changed / --base to check the whole repository"
 _FETCH = "fetch more history (actions/checkout with fetch-depth: 0)"
+# Bytes of file names per git call of the unstaged diff: a chunk stays below
+# this plus one name, far below any command-line limit (Windows: 32 767).
+_PATHSPEC_BYTES = 24_000
+_LITERAL = ":(literal)"  # a file name as a pathspec: no glob, no other magic
 # The ``not_scanned`` reasons, one constant each. The selection gives the
 # first four; a skill engine gives the last three for a file it did not read.
 OUTSIDE_ROOT = "outside_root"  # a named path outside the root
@@ -200,28 +205,49 @@ def _diff_names(top: Path, mode: str, base_ref: str | None) -> list[str]:
     return _staged(top) if mode == "changed" else _since_base(top, base_ref or "")
 
 
-def _unstaged(top: Path, root: Path, mode: str, kept: list[Path]) -> tuple[str, ...]:
+def _unstaged(
+    top: Path, root: Path, mode: str, kept: list[Path], spelled: dict[Path, str]
+) -> tuple[str, ...]:
     """The kept staged files that also have unstaged changes, root-relative and
-    sorted (design §4.11): one more git call, only for ``changed`` with a file kept."""
+    sorted (design §4.11): one more git call (per chunk of names), only for
+    ``changed`` with a file kept."""
     if mode != "changed" or not kept:
         return ()
-    return _dirty(top, root, kept)
+    return _dirty(top, root, kept, spelled)
 
 
-def _dirty(top: Path, root: Path, kept: list[Path]) -> tuple[str, ...]:
+def _dirty(top: Path, root: Path, kept: list[Path], spelled: dict[Path, str]) -> tuple[str, ...]:
     """The ``kept`` files the work tree differs from the index in (index against
-    working tree, as the staged diff compares HEAD against the index)."""
-    raw = _git_or(top, "git diff of the unstaged files failed", *_DIFF)
-    dirty = {real_path(top / rel) for rel in _names(raw)}
+    working tree, as the staged diff compares HEAD against the index). Git is
+    asked about the kept files only, by the names it gave (``spelled``), as
+    literal pathspecs: the cost follows the change set, not the repository."""
+    dirty = _unstaged_paths(top, [_LITERAL + spelled[path] for path in kept])
     return tuple(sorted(root_relative(path, root) for path in kept if path in dirty))
+
+
+def _unstaged_paths(top: Path, pathspecs: list[str]) -> set[Path]:
+    """The files among ``pathspecs`` with unstaged changes, one git call per chunk."""
+    return {real_path(top / rel) for chunk in _chunks(pathspecs) for rel in _unstaged_names(top, chunk)}
+
+
+def _unstaged_names(top: Path, pathspecs: list[str]) -> list[str]:
+    args = (*_DIFF, "--", *pathspecs)
+    return _names(_git_or(top, "git diff of the unstaged files failed", *args))
+
+
+def _chunks(names: list[str]) -> list[list[str]]:
+    """``names`` in order, cut into runs of about ``_PATHSPEC_BYTES`` bytes."""
+    ends = accumulate(len(os.fsencode(name)) + 1 for name in names)
+    runs = groupby(zip(ends, names, strict=True), key=lambda pair: pair[0] // _PATHSPEC_BYTES)
+    return [[name for _end, name in run] for _key, run in runs]
 
 
 def _change_set_since(root: Path, mode: str, base_ref: str | None, document: bool) -> Selection:
     """The ``changed`` or ``base`` selection: the files git names, then the walk's test."""
     top = _work_tree(root)
-    candidates = [real_path(top / rel) for rel in _diff_names(top, mode, base_ref)]
-    kept, dropped = _change_set(root, candidates)
-    unstaged = _unstaged(top, root, mode, kept)
+    spelled = {real_path(top / rel): rel for rel in _diff_names(top, mode, base_ref)}
+    kept, dropped = _change_set(root, spelled)
+    unstaged = _unstaged(top, root, mode, kept, spelled)
     return Selection(root, mode, tuple(kept), base_ref, document, tuple(dropped), unstaged)
 
 
