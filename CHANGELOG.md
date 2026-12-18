@@ -890,6 +890,10 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 - **The agents' `list_files` tool on Python 3.13 and later:** a pattern ending in
   `**` (such as `src/**`) returned no file. It now lists every file below, as
   `Path.rglob` does since Python 3.13.
+- **A file name that is not valid UTF-8 no longer fails an audit (feature
+  0108).** A server audit or a `vulture check` over such a file failed at the
+  last step with `UnicodeEncodeError`. It now finishes. The finding ids of
+  files with valid names do not change.
 - **0110 live CBOM scans: four defects found scanning OpenStack 2025.1 and a
   large private repository.**
   - **An audit with no source is refused unless it only names discover or
