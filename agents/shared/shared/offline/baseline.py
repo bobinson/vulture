@@ -18,12 +18,10 @@ import json
 import os
 import re
 import stat
-import tempfile
 from collections import deque
 from pathlib import Path
 from typing import Any
 
-from shared.offline.fingerprint import v2
 from shared.offline.selection import CheckError
 
 SCHEMA = "vulture-baseline/1"
@@ -94,6 +92,8 @@ def _line(finding: dict) -> int:
 
 def _groups(findings: list[dict]) -> dict[str, list[int]]:
     """The positions in ``findings`` of the rows of each fingerprint, in report order."""
+    from shared.offline.fingerprint import v2  # only with a baseline flag: hashlib
+
     groups: dict[str, list[int]] = {}
     for pos, finding in enumerate(findings):
         groups.setdefault(v2(finding), []).append(pos)
@@ -128,6 +128,8 @@ def write(path: Path, findings: list[dict], tool_version: str) -> None:
     instead of writing through it. Raises ``OSError``; on any failure the temp
     file is removed and an existing ``path`` is unchanged.
     """
+    import tempfile  # only to write a baseline: it loads shutil and random
+
     path = Path(path)
     _check_target(path)
     text = _document(findings, tool_version)
