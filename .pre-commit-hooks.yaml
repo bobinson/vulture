@@ -1,0 +1,13 @@
+# The vulture pre-commit hook. It needs the `vulture` binary on PATH.
+# pre-commit passes the staged files after the args (every tracked file under
+# `pre-commit run --all-files`). Keep `--` last when you override `args`:
+# a file name after it is never read as a flag.
+- id: vulture-check
+  name: vulture check
+  description: Offline check of the files in a commit (no server, no API key, no network).
+  entry: vulture check
+  args: [--types, cwe, --exit-on, high, --]
+  language: system
+  pass_filenames: true
+  require_serial: true
+  stages: [pre-commit]

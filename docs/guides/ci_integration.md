@@ -2,9 +2,7 @@
 
 Integrate Vulture compliance audits into your CI/CD pipelines. CI runners act as thin clients (Mode D) that submit scan requests to a centralized Vulture server (Mode B). The CI runner never executes the backend, agents, or LLMs itself.
 
-> No server? To gate a pull request or a commit on the CWE skills alone (changed files only, no backend, no LLM), use `vulture-offline-skills`. See [offline_skills_gate.md](offline_skills_gate.md).
->
-> No server, and you want a post-quantum readiness report (CBOM)? `vulture check --types cbom` runs on the CI runner itself. See [Offline PQC check](#offline-pqc-check-vulture-check).
+> No server? `vulture check --types cwe --exit-on high` runs the CWE skills on the CI runner itself, and `--types cbom` adds a post-quantum readiness report (CBOM). See [Offline check](#offline-check-vulture-check).
 
 ```
 CI runner (ephemeral)                 Central server (persistent VM)
@@ -359,13 +357,15 @@ or `csv`). `vulture check --output` is strict: an unknown format is exit 2.
 
 ---
 
-## Offline PQC check (`vulture check`)
+## Offline check (`vulture check`)
 
-`vulture check --types cbom` lists the cryptography in the checked-out
-repository and checks it for post-quantum readiness (see
-[cbom_agent.md](cbom_agent.md)). It runs on the CI runner. It needs **no
+`vulture check` runs Vulture's engines on the CI runner itself. It needs **no
 server, no API key and no network** once Vulture is installed, so it needs
-none of the secrets above.
+none of the secrets above. Two engines:
+
+- `cwe`: the CWE agent's skills (no LLM). It **blocks at `high`** by default.
+- `cbom`: the cryptography inventory and its post-quantum readiness (see
+  [cbom_agent.md](cbom_agent.md)). It **alerts only** by default.
 
 What to know before you add it:
 
@@ -376,16 +376,32 @@ What to know before you add it:
 - **It scans the whole repository** by default. `--base <ref>` checks only
   the files changed since the merge base with `<ref>`; that needs the history
   (`fetch-depth: 0`).
-- **It alerts, it does not block.** It exits 0 whatever it finds. Add
-  `--exit-on <severity>` to fail the job on findings at or above that
-  severity (exit 1). Exit 2 means the check itself failed; it is never a pass.
+- **Write `--exit-on high` out** in every step that runs `cwe`. It is also
+  `cwe`'s own gate, but written out, the step keeps blocking whatever the
+  default becomes. A `cbom`-only step stays alert-only: no `--exit-on`.
+- **`--exit-on` applies to every engine of the run.** `--types cwe,cbom
+  --exit-on high` in one step makes `cbom` block at `high` too (for example
+  on X25519, P-256 or RSA-2048 key establishment), and a site both engines
+  report is shown once, naming both (see
+  [cli_usage.md](cli_usage.md#vulture-check)). The recipes below run `cbom`
+  in its own step to keep it alert-only.
+- **Time limit.** The whole run stops after `VULTURE_AGENT_MAX_AUDIT_SECONDS`
+  seconds (default 900). Then the step prints
+  `vulture check: engine failed: timed out after 900s (...)`, writes no
+  output file and exits 2. Raise the value for a very large repository, or set
+  `0` for no limit; keep the job's `timeout-minutes` above it.
 - **Several outputs in one run.** `--output FORMAT=PATH` can be repeated; at
-  most one output goes to stdout.
+  most one output goes to stdout. Write `html` only to a file
+  (`--output html=PATH`), never to stdout in a job log.
 
-### GitHub Actions example
+### GitHub Actions: whole repository
+
+Run this on a push to the default branch (and, if you like, on a pull
+request that should check the whole repository). Two steps: the `cwe` step
+blocks and uploads SARIF; the `cbom` step alerts only and uploads no SARIF.
 
 ```yaml
-name: PQC readiness (CBOM)
+name: Vulture check
 
 on:
   pull_request:
@@ -397,9 +413,9 @@ permissions:
   security-events: write   # needed to upload SARIF to code scanning
 
 jobs:
-  cbom:
+  vulture-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -414,35 +430,40 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: CBOM check (offline)
+      - name: CWE check (offline, blocks at high)
+        run: |
+          vulture check --types cwe --exit-on high \
+            --output text \
+            --output sarif=vulture.sarif \
+            --output md=vulture.md
+
+      - name: CBOM check (offline, alert only)
+        if: always()
         run: |
           vulture check --types cbom \
             --output text \
-            --output sarif=vulture-cbom.sarif \
             --output md=vulture-cbom.md \
-            --output cyclonedx=vulture-cbom.cdx.json \
-            --output csv=vulture-cbom.csv
+            --output cyclonedx=vulture-cbom.cdx.json
 
       - name: Job summary
         if: always()
         run: |
-          if [ -f vulture-cbom.md ]; then cat vulture-cbom.md >> "$GITHUB_STEP_SUMMARY"; fi
+          for f in vulture.md vulture-cbom.md; do
+            if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
 
       - name: Upload SARIF to code scanning
         if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
-          sarif_file: vulture-cbom.sarif
-          category: vulture-cbom
+          sarif_file: vulture.sarif
 
       - name: Keep the CBOM
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vulture-cbom
-          path: |
-            vulture-cbom.cdx.json
-            vulture-cbom.csv
+          path: vulture-cbom.cdx.json
           retention-days: 90
 ```
 
@@ -451,34 +472,40 @@ Notes on the example:
 - `--output text` keeps a readable report in the job log. Without any
   `--output`, `check` prints text; once you give one, it writes only what you
   ask for.
-- Write the Markdown to a file and append it to `$GITHUB_STEP_SUMMARY`, as
-  above. Do not point `--output md=` at `$GITHUB_STEP_SUMMARY` itself: each
-  output is written to a temporary file and renamed over the target, which
-  would replace the summary instead of adding to it.
-- SARIF `ruleId` is the finding's `check_id` (for example
-  `cbom.key_establishment.rsa`), and each result carries a stable
-  `partialFingerprints` value, so code scanning keeps one alert per finding
-  across runs. Levels: `critical`/`high` are `error`, `medium` is `warning`,
-  `low`/`info` are `note`. No code snippet is uploaded.
+- Write the Markdown to a file and append it to `$GITHUB_STEP_SUMMARY` in a
+  later step, as above. Do not point `--output md=` at `$GITHUB_STEP_SUMMARY`
+  itself: each output is written to a temporary file and renamed over the
+  target, which would replace the summary instead of adding to it.
+- **One SARIF per mode.** Vulture's SARIF names its own category:
+  `automationDetails.id` is `vulture-check/<mode>/`, here
+  `vulture-check/full/`. upload-sarif's `category` input does not change a
+  run that already names its category, so leave it out. GitHub keeps one
+  alert set per tool and category and replaces it on the next upload; two
+  full-run uploads in one workflow run would clash. That is why the `cbom`
+  step uploads no SARIF: put every engine whose alerts you want in code
+  scanning in the one full-run step.
+- **Upload SARIF from full runs only.** A changed-files run covers only some
+  files; its category (`vulture-check/base/`, `vulture-check/changed/`) is a
+  separate configuration that never matches the full run's alerts.
+- SARIF `ruleId` is the finding's `check_id`, and each result carries a
+  stable `partialFingerprints` value, so code scanning keeps one alert per
+  finding across runs. Levels: `critical`/`high` are `error`, `medium` is
+  `warning`, `low`/`info` are `note`. No code snippet is uploaded.
+- The exit code is decided from the full finding list, before any output is
+  cut to GitHub's limits. Keep `if: always()` on the later steps, so the
+  summary, the SARIF and the CBOM are kept when the gate fails the job.
 - To pin a release, set `VULTURE_VERSION: vX.Y.Z` next to
   `VULTURE_USE_SYSTEM_PYTHON` in the install step.
 - `.github/workflow-examples/vulture-audit.yml` has a shorter, commented-out
-  version (the check and the SARIF upload) to add to the server audit job.
+  version to add to the server audit job.
 
-### Gating
+**Moving from the older CBOM recipe.** It uploaded its SARIF with
+`category: vulture-cbom`. From this release on, Vulture's SARIF names its own
+category (`vulture-check/full/`), so the alerts move there. Delete the old
+`vulture-cbom` configuration once in the repository's code scanning settings,
+so its alerts do not stay open.
 
-To fail the job on high findings or worse:
-
-```yaml
-      - name: CBOM check (offline, gate on high)
-        run: vulture check --types cbom --exit-on high --output text --output sarif=vulture-cbom.sarif
-```
-
-The exit code is decided from the full finding list, before any output is
-cut to GitHub's limits. Keep `if: always()` on the upload steps, so the SARIF
-and the CBOM are kept when the gate fails the job.
-
-### Only the changed files of a pull request
+### GitHub Actions: only the changed files of a pull request
 
 ```yaml
       - uses: actions/checkout@v4
@@ -487,25 +514,163 @@ and the CBOM are kept when the gate fails the job.
 
       # ... install steps as above ...
 
-      - name: CBOM check of the changed files
+      - name: CWE check of the changed files
         if: github.event_name == 'pull_request'
         run: |
-          vulture check --types cbom --base "origin/${{ github.base_ref }}" \
-            --output text --output sarif=vulture-cbom.sarif
+          vulture check --types cwe --exit-on high \
+            --base "origin/${{ github.base_ref }}" \
+            --output github --output md=vulture.md
+
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f vulture.md ]; then cat vulture.md >> "$GITHUB_STEP_SUMMARY"; fi
 ```
 
-In this mode the readiness covers only the changed files, and the CycloneDX
-file says `vulture:scope=changed-files` with `compositions` incomplete. Use
-the default whole-repository run for the inventory you keep. A shallow clone
-with no merge base is exit 2, with a hint to fetch more history.
+`--output github` writes annotations on the diff (at most 10 errors, 10
+warnings and 9 notices per step, then one line with the count left out). No
+SARIF upload from this run. A shallow clone with no merge base is exit 2,
+with a hint to fetch more history. For `cbom` alone in this mode the
+readiness covers only the changed files, and the CycloneDX file says
+`vulture:scope=changed-files`; use a whole-repository run for the inventory
+you keep.
+
+### A CBOM-only job
+
+To run only the cryptography inventory, use the whole-repository recipe
+with only its `cbom` step, and add `--output sarif=vulture-cbom.sarif` and
+the upload step (no `category`) if you want its findings in code scanning.
+It alerts only. To fail the job on high findings or worse, opt in:
+
+```yaml
+      - name: CBOM check (offline, gate on high)
+        run: vulture check --types cbom --exit-on high --output text --output sarif=vulture-cbom.sarif
+```
+
+### GitLab CI
+
+```yaml
+vulture-check:
+  image: python:3.14
+  timeout: 20m
+  script:
+    - curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - vulture check --types cwe --exit-on high
+        --output text
+        --output gitlab=gl-code-quality.json
+        --output junit=vulture-junit.xml
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+      junit: vulture-junit.xml
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+- Write the Code Quality report (`gitlab`) only from whole-repository runs.
+  GitLab compares a merge request's findings with those of the target
+  branch, so a changed-files report would show every finding outside the
+  change as fixed. `junit` may come from any run.
+- Two limits of the Code Quality fingerprint: when a new finding of a check
+  appears above an older one in the same file, the count is right but
+  GitLab points at the older row; and fixing one finding while adding
+  another of the same check in the same file shows no change.
+
+### Bitbucket Pipelines and Azure Pipelines
+
+Both read JUnit XML. Bitbucket picks up test reports from a folder such as
+`test-results`, so run `mkdir -p test-results` and add
+`--output junit=test-results/vulture.xml` to the `vulture check` command.
+In Azure, add `--output junit=vulture-junit.xml` and publish the file with
+the `PublishTestResults@2` task (`testResultsFormat: JUnit`,
+`condition: always()`). Each engine is one test suite; a blocking finding is
+a failure, any other finding is skipped, and an engine that failed shows one
+error.
+
+### Baseline and the files that can hide findings
+
+A project with old findings can turn the gate on today with a baseline:
+
+1. Once, on the default branch, write it and commit it:
+   `vulture check --types cwe --exit-on high --write-baseline .vulture-baseline.json`.
+   It refuses a run where an engine failed or is partial (a file too large,
+   minified, cut by `VULTURE_MAX_FILES` or in a folder it cannot read; long
+   lines skipped, see `VULTURE_CWE778_MAX_LINE_CHARS`), and names each cause
+   with its fix.
+2. Pull-request jobs read the baseline **from the base branch**, into a path
+   outside the checkout, so a pull request cannot widen its own baseline:
+
+   ```yaml
+      - name: Baseline from the base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          if git show "origin/${{ github.base_ref }}:.vulture-baseline.json" \
+               > "$RUNNER_TEMP/vulture-baseline.json" 2>/dev/null; then
+            echo "VULTURE_BASELINE_ARGS=--baseline $RUNNER_TEMP/vulture-baseline.json" >> "$GITHUB_ENV"
+          fi
+
+      - name: CWE check of the changed files
+        if: github.event_name == 'pull_request'
+        run: |
+          vulture check --types cwe --exit-on high $VULTURE_BASELINE_ARGS \
+            --base "origin/${{ github.base_ref }}" \
+            --output github --output md=vulture.md
+   ```
+
+   While the base branch has no baseline, the job runs without `--baseline`.
+3. A new baseline entry lands in its own pull request that a code owner
+   approves. `# nosec` on the line is the visible alternative.
+
+With this recipe, a pull request that edits its own `.vulture-baseline.json`
+does not change its own gate.
+
+The baseline file holds fingerprints and line numbers only, so a reviewer
+cannot read what it hides. `.vultureignore` and every `.gitignore` can hide
+findings too, and each can arrive in the same pull request as the code it
+hides. Put them under code owners (a `.gitignore` with no leading slash, so
+every depth matches):
+
+```
+# .github/CODEOWNERS
+/.vulture-baseline.json  @your-org/security
+/.vultureignore          @your-org/security
+.gitignore               @your-org/security
+```
+
+CODEOWNERS also covers a deleted root `.vultureignore`, which `check` never
+names. In a `--base`, `--changed` or file-name run, `check` names the root
+`.vultureignore`, every `.gitignore` and the `--baseline` file among the
+files checked in one stderr note (`note: this change edits files that can
+hide findings: ...; have them reviewed`) and in the JSON key
+`suppressors_changed`. The note does not change the exit code. With the
+recipe above, `--baseline` names the copy outside the checkout, so the note
+never names the pull request's own `.vulture-baseline.json`; CODEOWNERS
+does.
+
+Two limits of the baseline match: fixing one finding and adding another of
+the same check in the same file looks unchanged; and when a change moves
+lines and adds a finding of the same check in the same file, the row
+reported new may be a moved old one (the count, and so the gate, is right).
+
+### pre-commit in CI
+
+`pre-commit run --all-files` (pre-commit.ci, the pre-commit action) runs the
+shipped `vulture-check` hook over every tracked file. It is a convenience,
+not the CI gate: it lists every tracked file an ignore rule hides as
+`ignored`, names every ignore file on each run, and has no guard against a
+run that checks no file; a long file list is split into several calls, each
+with its own report. Gate CI with the direct whole-repository recipe above
+(one process, the whole repository).
 
 ### Exit codes of `vulture check`
 
 | Code | Meaning |
 |------|---------|
-| 0 | Pass, or no files to check. Always 0 without `--exit-on` |
-| 1 | A finding is at or above `--exit-on` |
-| 2 | The check failed: usage error, git error, engine error, or an output could not be written |
+| 0 | Pass, or no files to check. Always 0 with `--exit-on none` |
+| 1 | A finding is at or above its engine's gate: `--exit-on`, else the engine's own (`cwe`: `high`; `cbom`: never) |
+| 2 | The check failed: usage error, git error, engine error, the time limit, an output or the baseline could not be written, or a gated whole-repository run selected no file |
 
 Full flag list: [cli_usage.md](cli_usage.md#vulture-check).
 

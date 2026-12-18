@@ -504,6 +504,17 @@ Every row is `high` and blocks the offline pre-commit gate, so every row needs t
 - **Scope reporting**: the walker enters an editor directory only to reach these files, and reports everything else in it — the unread files and the sub-directories — through `pruned_dirs()` at that granularity. The container itself is deliberately NOT reported: the backend's scope check is a prefix match, so a bare `.vscode` would put the file that WAS read out of scope, and an out-of-scope lineage row returns before the tier rules and could never close. See `shared/tests/unit/test_0091_editor_config_scope.py`.
 - **Rollback**: `VULTURE_SCAN_EDITOR_CONFIG=false` prunes the editor directories in full again, exactly as before feature 0091. The container becomes the reported prefix, every path beneath it is correctly out of scope, and this skill reports nothing from them.
 
+## Offline engine (`vulture check --types cwe`)
+
+`cwe_agent/offline_engine.py` registers this agent's `SKILL_MAP` as the `cwe` engine of `vulture check` (feature 0108). It runs on the developer's machine or a CI runner: no server, no LLM, no network.
+
+- **Same skills, same finalize**: the shared `SkillEngine` runs every skill of `SKILL_MAP`, in order, then the same deterministic finalize a server audit runs with the LLM off (redaction, the collapse of duplicate rows on one line, the validate stage L1/L2). For the same files it reports the rows a server audit reports.
+- **Gate**: `default_gate="high"`, so the engine blocks at `high` and above unless `--exit-on` sets another floor (`none` turns it off). A `# nosec` waiver marks a row `likely_fp`, which never blocks.
+- **Change sets**: with `--changed`, `--base` or file names, the skills list only the selected files and make no walk of the tree. Checks that look across files see less: the catalog cap of 8 files per CWE counts selected files, the served-folder check of `info_exposure_check` and the CWE-209 follow see only the selected files, and the `insufficient_logging_check` aggregate rows stay off by default.
+- **Partial**: a file over `VULTURE_MAX_FILE_SIZE` (`too_large`), a minified file (`minified`) or one a cut listing left out (`truncated`) is named as not scanned and makes the engine `partial`; so do skipped long lines (`VULTURE_CWE778_MAX_LINE_CHARS`). A skill that raises fails the engine (exit 2).
+- **Rollback**: removing the engine's line from `ENGINES` (`shared/offline/engines.py`) removes the type; `vulture check` then refuses `--types cwe`.
+- See `docs/guides/cli_usage.md` (`vulture check`) for flags, formats and hooks.
+
 ## Self-Learning (LLM Phase)
 
 When the LLM phase is enabled (`VULTURE_USE_LLM=true`), the agent augments skill findings with:

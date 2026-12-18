@@ -383,9 +383,15 @@ vulture results <audit-id>                     # detailed results for one audit
 ```
 
 To gate a commit or a CI job on the CWE skills without a server, run
-`vulture-offline-skills <files...>`: it needs no backend and no LLM, and exits
-0 (pass), 1 (blocking findings) or 2 (tool or usage error). See
-[docs/guides/offline_skills_gate.md](docs/guides/offline_skills_gate.md).
+`vulture check --types cwe --exit-on high`: it needs no backend, no LLM and no
+network, checks the whole repository (or `--changed`, `--base REF`, or the files
+you name), and exits 0 (pass), 1 (blocking findings) or 2 (error). Add `cbom`
+(`--types cwe,cbom`) for the cryptography inventory. A pre-commit hook ships in
+`.pre-commit-hooks.yaml`. See
+[docs/guides/cli_usage.md](docs/guides/cli_usage.md#vulture-check) and
+[docs/guides/ci_integration.md](docs/guides/ci_integration.md#offline-check-vulture-check).
+The older `vulture-offline-skills` runner stays for existing hooks
+([docs/guides/offline_skills_gate.md](docs/guides/offline_skills_gate.md)).
 
 ## Contributing
 

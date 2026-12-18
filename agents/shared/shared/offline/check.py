@@ -101,8 +101,21 @@ def _mode(args: argparse.Namespace) -> str:
     return next(iter(chosen), "full")
 
 
+def _split(argv: list[str] | None) -> tuple[list[str], list[str]]:
+    """The flags before the first ``--`` and the file names after it. The names
+    never reach the parser: some Python 3.12 releases read a name such as
+    ``--exit-on=none`` after ``--`` as a flag (§4.8)."""
+    given = sys.argv[1:] if argv is None else list(argv)
+    if "--" not in given:
+        return given, []
+    cut = given.index("--")
+    return given[:cut], given[cut + 1 :]
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
-    args = _parser().parse_intermixed_args(argv)
+    flags, names = _split(argv)
+    args = _parser().parse_intermixed_args(flags)
+    args.files = [*args.files, *names]
     if args.server is not None or args.api_key is not None or args.publish:
         raise CheckError(_NETWORK)
     args.types = _types(args.types)

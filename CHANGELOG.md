@@ -89,6 +89,30 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   [docs/guides/cli_usage.md](docs/guides/cli_usage.md) and
   [docs/guides/ci_integration.md](docs/guides/ci_integration.md).
 
+- **Feature 0108 — `vulture check` runs the CWE skills, with a gate per
+  engine.** `vulture check --types cwe` runs the CWE agent's skills offline
+  (no server, no LLM, no network) through one engine shared by every agent
+  that can run offline; `--types cwe,cbom` runs both. Each engine has its own
+  default gate: `cwe` blocks at `high`, `cbom` stays alert-only.
+  `--exit-on <severity>` sets one floor for every engine, and `--exit-on none`
+  turns every gate off. New: `--baseline FILE` / `--write-baseline FILE`
+  (only new findings block; the file holds fingerprints and line numbers, no
+  code); the formats `github` (annotations), `gitlab` (Code Quality) and
+  `junit`; a new text layout with one summary line per engine and `--color`;
+  SARIF rule help, `security-severity` and a category per mode
+  (`vulture-check/<mode>/`); a site that `cwe` and `cbom` both report shown
+  once, naming both engines (json keeps every row); a time limit for the
+  whole run (`VULTURE_AGENT_MAX_AUDIT_SECONDS`, default 900 s, exit 2); a
+  `partial` status that names each file an engine could not read and why; a
+  note naming the ignore files and the baseline file in a change set; exit 2
+  when a gated whole-repository run selects no file. The repository ships a
+  pre-commit hook, `vulture-check` (`.pre-commit-hooks.yaml`), that checks
+  the files pre-commit passes, so `pre-commit run --all-files` checks every
+  tracked file. Every argument after the first `--` is a file name, also on
+  Python releases whose argument parser would read it as a flag. See
+  [docs/guides/cli_usage.md](docs/guides/cli_usage.md#vulture-check) and
+  [docs/guides/ci_integration.md](docs/guides/ci_integration.md#offline-check-vulture-check).
+
 - **Feature 0102 — Shared AST layer (`shared.ast`).** A structural layer in the
   shared agent library: tree-sitter parse tree → normalised file model → scopes
   and def-use → data flow inside one file, for JavaScript, TypeScript, Python,
@@ -205,6 +229,16 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
   such a host, install Python 3.14 or use Docker, else the install is CLI-only
   (the installer says so). Re-running `install.sh` replaces an older 3.12
   runtime and keeps your data and settings.
+- **`vulture check` SARIF names its own category (feature 0108).** Its
+  `automationDetails.id` is `vulture-check/<mode>/` (`full`, `changed`,
+  `base` or `files`), and upload-sarif's `category` input cannot change it.
+  If you used the shipped CBOM recipe, which uploaded with
+  `category: vulture-cbom`, its alerts now arrive under
+  `vulture-check/full/`: delete the old `vulture-cbom` configuration once in
+  the repository's code scanning settings, so its alerts do not stay open.
+  Upload SARIF only from whole-repository runs, one per workflow run.
+- **`vulture-offline-skills` is superseded by `vulture check --types cwe`
+  (feature 0108).** The old runner stays for existing hooks.
 - **One set of test targets for every feature (feature 0108).** `make e2e-ui` runs all
   browser specs in the Playwright image, and CI now does the same; before, CI ran only one
   of them. `make coverage-gate` holds the files listed in `scripts/coverage-gate.txt` to
