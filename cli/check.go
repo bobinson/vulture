@@ -19,11 +19,11 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/vulture/backend/pkg/agentlimit"
 	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/pyruntime"
 	"github.com/vulture/backend/pkg/report"
@@ -399,17 +399,16 @@ func runChild(argv []string) ([]byte, int, error) {
 // (cmd.WaitDelay; feature 0108 §5.7).
 var childGrace = 5 * time.Second
 
-// defaultChildSeconds is the limit when the variable is unset, blank or not
-// an integer: the agents' default whole-audit deadline.
-const defaultChildSeconds = 900
-
 // childLimit reads VULTURE_AGENT_MAX_AUDIT_SECONDS as the agents do
-// (_safe_int_env, spaces trimmed): the limit, and false when there is none
-// (0 or less). A value too large for a Duration is cut to the largest one.
+// (agentlimit.Seconds, the twin of _safe_int_env): the limit, and false when
+// there is none (0 or less). A value that is not an integer is the agents'
+// default with one warning, as the agents log invalid_env_int. A value too
+// large for a Duration is cut to the largest one.
 func childLimit() (time.Duration, bool) {
-	n, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("VULTURE_AGENT_MAX_AUDIT_SECONDS")), 10, 64)
-	if err != nil {
-		n = defaultChildSeconds
+	value := os.Getenv(agentlimit.Var)
+	n, valid := agentlimit.Seconds(value)
+	if !valid {
+		fmt.Fprintf(os.Stderr, "vulture check: warning: %s=%q is not an integer; using %ds\n", agentlimit.Var, value, n)
 	}
 	return time.Duration(min(n, math.MaxInt64/int64(time.Second))) * time.Second, n > 0
 }

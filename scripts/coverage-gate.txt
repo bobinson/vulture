@@ -21,6 +21,7 @@ agents/shared/shared/text_safety.py           # makes file names and text safe t
 agents/shared/shared/transport/__init__.py    # the lazy transport; the other transport files are older code
 
 backend/cmd/vulture/check*.go                 # the native `vulture check` command
+backend/pkg/agentlimit/*                      # VULTURE_AGENT_MAX_AUDIT_SECONDS read as the agents read it
 backend/pkg/agentregistry/offline.go          # the offline types of `vulture check` and their default gates
 backend/pkg/cbomcsv/*                         # the CBOM as CSV
 backend/pkg/fileutil/atomic.go                # atomic file writes; the other files of the package are older code

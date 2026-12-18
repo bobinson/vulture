@@ -17,6 +17,7 @@ import (
 	"github.com/vulture/backend/internal/agui"
 	"github.com/vulture/backend/internal/config"
 	"github.com/vulture/backend/internal/model"
+	"github.com/vulture/backend/pkg/agentlimit"
 	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/pluginregistry"
 )
@@ -76,11 +77,12 @@ const (
 	// agents/shared/tests/unit/test_0093_transport_diagnostics.py.
 	defaultLLMCallTimeoutSec = config.DefaultLLMCallTimeoutSec
 	// Mirrors the agent-side default whole-audit ceiling, i.e.
-	// audit_runner's _safe_int_env("VULTURE_AGENT_MAX_AUDIT_SECONDS", 900).
+	// audit_runner's _safe_int_env("VULTURE_AGENT_MAX_AUDIT_SECONDS", 900),
+	// shared with `vulture check` (agentlimit.DefaultSeconds).
 	// An UNSET var therefore does not mean "no agent deadline": the agent
 	// still stops itself at 900s, so the margin check has to use 900 or it
 	// declares the shipped default configuration safe when it is not.
-	defaultAgentMaxAuditSec = 900
+	defaultAgentMaxAuditSec = agentlimit.DefaultSeconds
 )
 
 // timeoutMarginWarning reports a configuration in which the backend can close
