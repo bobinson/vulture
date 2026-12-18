@@ -321,11 +321,21 @@ func judge(stderr io.Writer, out []byte, code int, runErr error) (*report.Report
 	}
 	rep, err := report.FromCheckJSON(out)
 	if err != nil {
-		fmt.Fprintf(stderr, "vulture check: engine failed (exit %d): no %s report on stdout: %v\n", code, report.CheckSchema, err)
+		noReport(stderr, out, code, err)
 		return nil, exitError
 	}
 	printNotes(stderr, rep.Notes)
 	return &rep, verdictExit(stderr, rep, code)
+}
+
+// noReport says the engine gave no report, except after a usage error the
+// engine found: exit 2 with nothing on stdout, its own "vulture check:
+// error:" line already printed (a bad --baseline file, F7, F8, F14).
+func noReport(stderr io.Writer, out []byte, code int, err error) {
+	if code == exitError && len(out) == 0 {
+		return
+	}
+	fmt.Fprintf(stderr, "vulture check: engine failed (exit %d): no %s report on stdout: %v\n", code, report.CheckSchema, err)
 }
 
 // printNotes prints each line the report parser wrote, once, before any
