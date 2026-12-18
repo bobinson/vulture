@@ -78,7 +78,7 @@ func TestRenderPreparedRefusesAnUnknownFormat_0108(t *testing.T) {
 
 func TestRenderTextEqualsRenderPreparedText_0108(t *testing.T) {
 	r := report0108(t, rich0108())
-	plain := renderOK(t, "text", r)
+	plain := render(t, "text", r)
 	for _, color := range []bool{false, true} {
 		o := report.TextOptions{Color: color}
 		var a, b bytes.Buffer
@@ -186,13 +186,13 @@ func (w *failAfter0108) Write(p []byte) (int, error) {
 func TestEveryRendererReturnsTheWriteError_0108(t *testing.T) {
 	r := report0108(t, rich0108())
 	p := report.Prepare(r)
-	render := map[string]func(io.Writer) error{
+	outputs := map[string]func(io.Writer) error{
 		"coloured text": func(w io.Writer) error { return report.RenderPreparedText(w, p, report.TextOptions{Color: true}) },
 	}
 	for _, format := range formats0108 {
-		render[format] = func(w io.Writer) error { return report.RenderPrepared(w, format, p) }
+		outputs[format] = func(w io.Writer) error { return report.RenderPrepared(w, format, p) }
 	}
-	for name, fn := range render {
+	for name, fn := range outputs {
 		var full bytes.Buffer
 		if err := fn(&full); err != nil || full.Len() == 0 {
 			t.Errorf("%s: %v, %d bytes", name, err, full.Len())

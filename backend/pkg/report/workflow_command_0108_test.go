@@ -52,7 +52,7 @@ func TestNoTextOrMDLineStartsWithACommand_0108(t *testing.T) {
 	r := report0108(t, workflowDoc0108())
 	for _, format := range []string{"text", "md"} {
 		t.Run(format, func(t *testing.T) {
-			out := renderOK(t, format, r)
+			out := render(t, format, r)
 			if got := commandLines(out); len(got) != 0 {
 				t.Errorf("%s lines start with \"::\": %q", format, got)
 			}
@@ -70,7 +70,7 @@ func TestNoTextOrMDLineStartsWithACommand_0108(t *testing.T) {
 }
 
 func TestGitHubOneLinePerFindingNoRawPropertyColon_0108(t *testing.T) {
-	out := renderOK(t, "github", report0108(t, workflowDoc0108()))
+	out := render(t, "github", report0108(t, workflowDoc0108()))
 	lines := lines0108(out)
 	if len(lines) != 3 {
 		t.Fatalf("3 findings gave %d lines:\n%s", len(lines), out)

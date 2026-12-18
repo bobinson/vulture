@@ -30,8 +30,8 @@ func settable0108(v reflect.Value) reflect.Value {
 }
 
 // fillStrings0108 sets every string and []string reachable from the struct
-// v (through fields, slices of structs and pointers to structs) to
-// hostile0108, except the finding's raw identity.
+// v (through fields, nested structs, slices of structs and pointers to
+// structs) to hostile0108, except the finding's raw identity.
 func fillStrings0108(v reflect.Value) {
 	for i := range v.NumField() {
 		if v.Type().Field(i).Name == "raw" {
@@ -53,6 +53,8 @@ func fillValue0108(f reflect.Value) {
 		}
 	case f.Kind() == reflect.Pointer && !f.IsNil() && f.Elem().Kind() == reflect.Struct:
 		fillStrings0108(f.Elem())
+	case f.Kind() == reflect.Struct:
+		fillStrings0108(f)
 	}
 }
 
@@ -87,7 +89,7 @@ func checkClean0108(t *testing.T, path string, got, want reflect.Value) {
 		if !got.IsNil() {
 			checkStruct0108(t, path, got.Elem(), want.Elem())
 		}
-	case got.Kind() == reflect.Struct && got.Type() != reflect.TypeOf(EngineSummary{}):
+	case got.Kind() == reflect.Struct:
 		checkStruct0108(t, path, got, want)
 	default:
 		if !reflect.DeepEqual(settable0108Copy(got), settable0108Copy(want)) {

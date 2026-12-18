@@ -148,12 +148,31 @@ func TestSARIFEndLine_0108(t *testing.T) {
 
 func TestSARIFStillOneRunNoSnippet_0108(t *testing.T) {
 	r := report0108(t, sarifDoc0108("full"))
-	out := renderOK(t, "sarif", r)
+	out := render(t, "sarif", r)
 	if strings.Contains(out, "snippetMarker0108") || strings.Contains(out, `"snippet"`) {
 		t.Errorf("SARIF carries code text:\n%s", out)
 	}
-	if run := sarif0108(t, r); len(run.Results) != 3 || run.AutomationDetails == nil {
+	run := sarif0108(t, r)
+	if len(run.Results) != 3 || run.AutomationDetails == nil {
 		t.Errorf("want one run with 3 results and automationDetails, got %d results, %+v", len(run.Results), run.AutomationDetails)
+	}
+	sql := sarifDoc0108("full")["findings"].([]any)[0].(map[string]any)
+	v2 := v2Of0108(sql)
+	if fp := run.result(t, "cwe.sql").PartialFingerprints; fp["vultureFingerprint/v2"] != v2 || fp["vultureFingerprint/v2line"] != v2+":12" {
+		t.Errorf("cwe.sql partialFingerprints = %v, want v2 %s and v2line %s:12 kept", fp, v2, v2)
+	}
+}
+
+// A rule takes its fullDescription and security-severity from its most
+// severe finding, whatever the wire order.
+func TestSARIFRuleFromItsMostSevereFinding_0108(t *testing.T) {
+	low := row0108("cwe.sql", "low", "svc/a.py", 3, "Low one")
+	high := row0108("cwe.sql", "high", "svc/b.py", 9, "High one")
+	run := sarif0108(t, report0108(t, doc0108("full", "pass", eng0108{typ: "cwe", status: "complete", rows: []map[string]any{low, high}})))
+	rule := run.rule(t, "cwe.sql")
+	if rule.Properties["security-severity"] != "8.0" || rule.FullDescription == nil || rule.FullDescription.Text != "description of High one" {
+		t.Errorf("rule cwe.sql security-severity %#v fullDescription %+v, want 8.0 and the high finding's description",
+			rule.Properties["security-severity"], rule.FullDescription)
 	}
 }
 
@@ -166,13 +185,13 @@ func TestSARIFAuditGetsNoCheckFields_0108(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := renderOK(t, "sarif", r)
+	out := render(t, "sarif", r)
 	for _, key := range []string{"automationDetails", "semanticVersion", "fullDescription", "security-severity", "baselineState", "endLine", "markdown"} {
 		if strings.Contains(out, key) {
 			t.Errorf("audit SARIF holds %q:\n%s", key, out)
 		}
 	}
-	if !strings.Contains(renderOK(t, "sarif", report0108(t, sarifDoc0108("full"))), "automationDetails") {
+	if !strings.Contains(render(t, "sarif", report0108(t, sarifDoc0108("full"))), "automationDetails") {
 		t.Errorf("a check report has no automationDetails")
 	}
 }

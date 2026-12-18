@@ -16,6 +16,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"os"
@@ -437,34 +438,20 @@ func TestE2E_0108CheckToACharacterDevice(t *testing.T) {
 // its exit code.
 func e2eDevNull0108(t *testing.T, bin string, env []string, args ...string) int {
 	t.Helper()
-	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = null.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 	home := t.TempDir()
-	cmd := exec.Command(bin, "-test.run=^TestScan0110Probe$")
+	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestScan0110Probe$")
 	cmd.Env = append(os.Environ(), "SCAN0110_PROBE_ARGS="+strings.Join(args, "\x1f"), "HOME="+home, "VULTURE_HOME="+home)
 	cmd.Env = append(cmd.Env, env...)
-	cmd.Dir, cmd.Stdout = home, null
+	cmd.Dir, cmd.Stdout, cmd.WaitDelay = home, devNull0108(t), time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	done := make(chan error, 1)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	err := cmd.Run()
+	if ctx.Err() != nil || cmd.ProcessState == nil {
+		t.Fatalf("the CLI did not run or did not end within 60s (%v); stderr: %s", err, stderr.String())
 	}
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		if cmd.ProcessState == nil {
-			t.Fatalf("the CLI did not run: %v", err)
-		}
-		return cmd.ProcessState.ExitCode()
-	case <-time.After(60 * time.Second):
-		_ = cmd.Process.Kill()
-		t.Fatalf("the CLI did not end within 60s; stderr: %s", stderr.String())
-	}
-	return -1
+	return cmd.ProcessState.ExitCode()
 }
 
 func TestE2E_0108EngineNoteThroughMain(t *testing.T) {

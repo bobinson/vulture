@@ -105,6 +105,19 @@ func TestJUnitFailedEngineHasAnErrorCase_0108(t *testing.T) {
 	}
 }
 
+// XML metacharacters in a path, a title or a recommendation are escaped:
+// the output parses and gives the text back.
+func TestJUnitEscapesXML_0108(t *testing.T) {
+	const title = `a < b & "c" ]]> 'd'`
+	row := blocking0108(row0108("cwe.sql", "high", `svc/<x>&"y".py`, 12, title))
+	row["recommendation"] = "use </failure><failure> & more"
+	s, _ := junit0108(t, report0108(t, doc0108("full", "blocked", eng0108{typ: "cwe", status: "complete", exitOn: "high", rows: []map[string]any{row}})))
+	c := s.suite(t, "vulture.cwe").testcase(t, "cwe.sql:12")
+	if c.Classname != `svc/<x>&"y".py` || c.Failure == nil || c.Failure.Message != title || !strings.Contains(c.Failure.Text, "use </failure><failure> & more") {
+		t.Errorf("escaped case = %+v, want the path, title and recommendation back", c)
+	}
+}
+
 func TestJUnitStripsControlRunes_0108(t *testing.T) {
 	row := blocking0108(row0108("cwe.sql", "high", hostileTitle("svc/"), 12, hostileTitle("SQL ")))
 	row["recommendation"] = hostileTitle("Fix ")

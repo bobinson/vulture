@@ -29,7 +29,7 @@ func TestScanOutputUnchanged_0108(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := renderOK(t, format, r); got != string(want) {
+			if got := render(t, format, r); got != string(want) {
 				t.Errorf("scan %s output changed since S0:\n%s\nwant:\n%s", format, got, want)
 			}
 		})

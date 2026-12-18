@@ -12,19 +12,11 @@ package report_test
 
 import (
 	"testing"
-
-	"github.com/vulture/backend/pkg/findingid"
 )
 
 // glDoc0108 is one cwe engine with the given rows.
 func glDoc0108(rows ...map[string]any) map[string]any {
 	return doc0108("full", "pass", eng0108{typ: "cwe", status: "complete", exitOn: "high", rows: rows})
-}
-
-// v2Of0108 is the v2 fingerprint of a row, from its raw fields.
-func v2Of0108(row map[string]any) string {
-	s := func(k string) string { v, _ := row[k].(string); return v }
-	return findingid.V2(s("check_id"), s("title"), s("file_path"), "", s("category"), s("agent_type"), false)
 }
 
 func TestGitLabFieldsAndSeverity_0108(t *testing.T) {
@@ -100,6 +92,23 @@ func TestGitLabBaselineNeverRenumbers_0108(t *testing.T) {
 	}
 	if got := fpOf0108(t, rows, "cwe.sql: late"); got != v2Of0108(late)+":1" {
 		t.Errorf("the row at 90 = %s, want %s:1", got, v2Of0108(late))
+	}
+}
+
+// GitLab reads an array: a report with no rows to write is `[]`, never
+// `null`, also when every row is baseline-matched.
+func TestGitLabEmptyIsAnArray_0108(t *testing.T) {
+	docs := map[string]map[string]any{
+		"no findings":     glDoc0108(),
+		"all in baseline": withBaseline(glDoc0108(row0108("cwe.sql", "high", "svc/a.py", 12, "old")), 0),
+	}
+	for name, doc := range docs {
+		out := render(t, "gitlab", report0108(t, doc))
+		var v any
+		decodeJSON(t, "gitlab", out, &v)
+		if list, ok := v.([]any); !ok || len(list) != 0 {
+			t.Errorf("%s: gitlab output %q, want an empty JSON array", name, out)
+		}
 	}
 }
 

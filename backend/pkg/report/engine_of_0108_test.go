@@ -35,7 +35,7 @@ func TestOneEngineOwnsEveryFinding_0108(t *testing.T) {
 	if len(r.Notes) != 0 {
 		t.Errorf("Notes = %q, want none", r.Notes)
 	}
-	line := linesStarting(renderOK(t, "text", r), "cbom ")
+	line := linesStarting(render(t, "text", r), "cbom ")
 	if len(line) != 1 || !strings.Contains(line[0], "complete") || strings.ContainsAny(line[0], "0123456789") || strings.Contains(line[0], "findings") {
 		t.Errorf("cbom summary line without summary = %q, want type and status and no counts", line)
 	}
@@ -102,6 +102,17 @@ func TestNoNoteWithoutFindings_0108(t *testing.T) {
 	}
 	if r.Kind != "check" {
 		t.Errorf("Kind = %q, want check", r.Kind)
+	}
+}
+
+// No findings but a non-zero count does not add up: rule 3, one note.
+func TestNoteWhenNoFindingsButACount_0108(t *testing.T) {
+	doc := doc0108("full", "pass",
+		eng0108{typ: "cwe", status: "complete"},
+		eng0108{typ: "cbom", status: "complete"})
+	doc["engines"].([]any)[1].(map[string]any)["summary"].(map[string]any)["findings"] = 1
+	if r := report0108(t, doc); !slices.Equal(r.Notes, []string{engineNote0108}) {
+		t.Errorf("no findings, counts 0 + 1: Notes = %q, want exactly the §5.2 line", r.Notes)
 	}
 }
 

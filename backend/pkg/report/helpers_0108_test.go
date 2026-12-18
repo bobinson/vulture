@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vulture/backend/pkg/findingid"
 	"github.com/vulture/backend/pkg/report"
 )
 
@@ -26,24 +27,14 @@ var severities0108 = []string{"critical", "high", "medium", "low", "info"}
 // blockKey marks a test row as one of blocking_rows; doc0108 removes it.
 const blockKey = "_blocks"
 
-// row0108 is one finding row. Its agent_type is the check_id's first part,
-// its category CWE-79 unless the caller changes it.
+// row0108 is one finding row (the frozen finding helper's). Its agent_type
+// is the check_id's first part, its category CWE-79 and its references
+// empty unless the caller changes them.
 func row0108(checkID, severity, path string, line int, title string) map[string]any {
+	row := finding(checkID, severity, path, line, title)
 	agent, _, _ := strings.Cut(checkID, ".")
-	return map[string]any{
-		"check_id":       checkID,
-		"agent_type":     agent,
-		"title":          title,
-		"description":    "description of " + title,
-		"severity":       severity,
-		"category":       "CWE-79",
-		"file_path":      path,
-		"line_start":     line,
-		"line_end":       line,
-		"code_snippet":   "",
-		"recommendation": "recommendation for " + checkID,
-		"references":     []string{},
-	}
+	row["agent_type"], row["category"], row["references"] = agent, "CWE-79", []string{}
+	return row
 }
 
 // blocking0108 marks row as a row that blocks and returns it.
@@ -131,6 +122,12 @@ func stringsAny(list []string) []any {
 	return out
 }
 
+// v2Of0108 is the v2 fingerprint of a row, from its raw fields, as SARIF
+// and gitlab compute it.
+func v2Of0108(row map[string]any) string {
+	return findingid.V2(str(row, "check_id"), str(row, "title"), str(row, "file_path"), "", str(row, "category"), str(row, "agent_type"), false)
+}
+
 // report0108 encodes doc and reads it with FromCheckJSON.
 func report0108(t *testing.T, doc map[string]any) report.Report {
 	t.Helper()
@@ -150,16 +147,6 @@ func withBaseline(doc map[string]any, matched ...int) map[string]any {
 	}
 	doc["baseline"] = map[string]any{"path": "baseline.json", "matched": len(set), "new": len(rows) - len(set), "stale": nil}
 	return doc
-}
-
-// renderOK renders r in format with Render; the test fails on an error.
-func renderOK(t *testing.T, format string, r report.Report) string {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := report.Render(&buf, format, r); err != nil {
-		t.Fatalf("Render(%s): %v", format, err)
-	}
-	return buf.String()
 }
 
 // colourText renders r as text through RenderText with colour on or off.
@@ -240,11 +227,12 @@ type sarifRegion0108 struct {
 }
 
 type sarifResult0108 struct {
-	RuleID        string   `json:"ruleId"`
-	Level         string   `json:"level"`
-	Message       text0108 `json:"message"`
-	BaselineState *string  `json:"baselineState"`
-	Locations     []struct {
+	RuleID              string            `json:"ruleId"`
+	Level               string            `json:"level"`
+	Message             text0108          `json:"message"`
+	BaselineState       *string           `json:"baselineState"`
+	PartialFingerprints map[string]string `json:"partialFingerprints"`
+	Locations           []struct {
 		PhysicalLocation struct {
 			ArtifactLocation struct {
 				URI string `json:"uri"`
@@ -275,7 +263,7 @@ func sarif0108(t *testing.T, r report.Report) sarifRun0108 {
 	var log struct {
 		Runs []sarifRun0108 `json:"runs"`
 	}
-	decodeJSON(t, "sarif", renderOK(t, "sarif", r), &log)
+	decodeJSON(t, "sarif", render(t, "sarif", r), &log)
 	if len(log.Runs) != 1 {
 		t.Fatalf("SARIF has %d runs, want 1", len(log.Runs))
 	}
@@ -350,7 +338,7 @@ type junitSuites0108 struct {
 // junit0108 renders r as JUnit XML and decodes it.
 func junit0108(t *testing.T, r report.Report) (junitSuites0108, string) {
 	t.Helper()
-	out := renderOK(t, "junit", r)
+	out := render(t, "junit", r)
 	var s junitSuites0108
 	if err := xml.Unmarshal([]byte(out), &s); err != nil {
 		t.Fatalf("junit output does not parse as <testsuites>: %v\n%s", err, out)
@@ -407,7 +395,7 @@ type gitlab0108 struct {
 func gitlabRows(t *testing.T, r report.Report) []gitlab0108 {
 	t.Helper()
 	var rows []gitlab0108
-	decodeJSON(t, "gitlab", renderOK(t, "gitlab", r), &rows)
+	decodeJSON(t, "gitlab", render(t, "gitlab", r), &rows)
 	return rows
 }
 
@@ -435,11 +423,11 @@ type ghLine0108 struct {
 // fails on a line that is not one.
 func githubLines(t *testing.T, out string) []ghLine0108 {
 	t.Helper()
+	if out == "" {
+		return nil
+	}
 	var cmds []ghLine0108
 	for _, l := range lines0108(out) {
-		if l == "" && out == "" {
-			continue
-		}
 		rest, ok := strings.CutPrefix(l, "::")
 		head, data, found := strings.Cut(rest, "::")
 		if !ok || !found {
@@ -464,7 +452,7 @@ func (g ghLine0108) prop(name string) string {
 // githubOf renders r as github and parses it.
 func githubOf(t *testing.T, r report.Report) []ghLine0108 {
 	t.Helper()
-	return githubLines(t, renderOK(t, "github", r))
+	return githubLines(t, render(t, "github", r))
 }
 
 // countCmd counts the lines with command cmd and properties (an

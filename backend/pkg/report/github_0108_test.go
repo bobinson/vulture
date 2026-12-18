@@ -44,7 +44,7 @@ func ghReport0108(t *testing.T, groups ...[]map[string]any) report.Report {
 func TestGitHubEscaping_0108(t *testing.T) {
 	row := row0108("cwe.a:b,c", "high", "dir/a%b:c,d.py", 4, "50% of input, here: ok")
 	row["line_end"] = 6
-	out := renderOK(t, "github", report0108(t, ghDoc0108(row)))
+	out := render(t, "github", report0108(t, ghDoc0108(row)))
 	lines := githubLines(t, out)
 	if len(lines) != 1 {
 		t.Fatalf("want one line, got:\n%s", out)
@@ -65,7 +65,7 @@ func TestGitHubEscaping_0108(t *testing.T) {
 }
 
 func TestGitHubTitleCannotForgeACommand_0108(t *testing.T) {
-	out := renderOK(t, "github", report0108(t, ghDoc0108(
+	out := render(t, "github", report0108(t, ghDoc0108(
 		row0108("cwe.x", "high", "a.py", 1, "ok\n::error::x"),
 		row0108("cwe.y", "low", "b.py", 2, "ok\r\n::warning file=z::y"),
 	)))

@@ -53,7 +53,6 @@ func TestEngineSummaryParsed_0108(t *testing.T) {
 	}
 	doc := twoEngines0108(t, "complete", "blocked")
 	block := doc["engines"].([]any)[0].(map[string]any)
-	delete(block, "summary")
 	block["summary"] = map[string]any{"findings": 3, "outside_file_set": 4, "scanned": 9, "blocking": 1, "by_severity": map[string]any{"high": 1}}
 	if s := report0108(t, doc).Engines[0].Summary; s.OutsideFileSet != 4 || s.Scanned != 9 {
 		t.Errorf("summary scanned/outside_file_set = %d/%d, want 9/4", s.Scanned, s.OutsideFileSet)
@@ -65,7 +64,7 @@ func TestEngineSummaryParsed_0108(t *testing.T) {
 }
 
 func TestTextHasOneSummaryLinePerEngine_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, twoEngines0108(t, "complete", "blocked")))
+	out := render(t, "text", report0108(t, twoEngines0108(t, "complete", "blocked")))
 	cwe := linesStarting(out, "cwe ")
 	cbom := linesStarting(out, "cbom ")
 	if len(cwe) != 1 || len(cbom) != 1 {
@@ -96,7 +95,7 @@ func mdCells0108(row string) []string {
 }
 
 func TestMDHasTheEngineTableBeforeFindings_0108(t *testing.T) {
-	out := renderOK(t, "md", report0108(t, twoEngines0108(t, "complete", "blocked")))
+	out := render(t, "md", report0108(t, twoEngines0108(t, "complete", "blocked")))
 	header := lineWith(t, out, "| Engine |")
 	if cells := mdCells0108(header); !reflect.DeepEqual(cells, []string{"Engine", "Status", "Findings", "Blocking", "Gate"}) {
 		t.Fatalf("md engine table header = %q", cells)
@@ -122,7 +121,7 @@ func TestMDHasTheEngineTableBeforeFindings_0108(t *testing.T) {
 }
 
 func TestHTMLHasOneBlockPerEngineBeforeTheFirstFinding_0108(t *testing.T) {
-	out := visibleText(renderOK(t, "html", report0108(t, twoEngines0108(t, "complete", "blocked"))))
+	out := visibleText(render(t, "html", report0108(t, twoEngines0108(t, "complete", "blocked"))))
 	first := strings.Index(out, "SQL query built from input")
 	for _, want := range []string{"3 findings", "gate high: 1 block", "2 findings", "alert only", "PQC readiness: 43/100 (status complete)"} {
 		at := strings.Index(out, want)
@@ -135,7 +134,7 @@ func TestHTMLHasOneBlockPerEngineBeforeTheFirstFinding_0108(t *testing.T) {
 func TestPartialEngineShownAsPartial_0108(t *testing.T) {
 	for verdict, exit := range map[string]string{"pass": "(exit 0)", "blocked": "(exit 1)"} {
 		r := report0108(t, twoEngines0108(t, "partial", verdict))
-		text := renderOK(t, "text", r)
+		text := render(t, "text", r)
 		if cwe := linesStarting(text, "cwe "); len(cwe) != 1 || !strings.Contains(cwe[0], "partial") {
 			t.Errorf("text: the cwe summary line %q does not say partial", cwe)
 		}
@@ -143,7 +142,7 @@ func TestPartialEngineShownAsPartial_0108(t *testing.T) {
 			t.Errorf("verdict %s: the findings line %q does not end with %s", verdict, f, exit)
 		}
 		for _, format := range []string{"md", "html"} {
-			if out := readable(format, renderOK(t, format, r)); !strings.Contains(out, "partial") {
+			if out := readable(format, render(t, format, r)); !strings.Contains(out, "partial") {
 				t.Errorf("%s does not say partial:\n%s", format, out)
 			}
 		}
@@ -156,12 +155,12 @@ func TestPartialEngineShownAsPartial_0108(t *testing.T) {
 func TestNoSummarySaysNotScanned_0108(t *testing.T) {
 	r := report0108(t, twoEngines0108(t, "partial", "pass"))
 	for _, format := range []string{"text", "md", "html"} {
-		out := readable(format, renderOK(t, format, r))
+		out := readable(format, render(t, format, r))
 		if noScanWords.MatchString(out) {
 			t.Errorf("%s says %q with no not_scanned entry:\n%s", format, noScanWords.FindString(out), out)
 		}
 	}
-	if line := linesStarting(renderOK(t, "text", r), "cwe "); len(line) != 1 {
+	if line := linesStarting(render(t, "text", r), "cwe "); len(line) != 1 {
 		t.Errorf("no cwe summary line to check: %q", line)
 	}
 }
@@ -173,12 +172,12 @@ func TestFailedEngineStillShowsItsFindings_0108(t *testing.T) {
 	doc := twoEngines0108(t, "failed", "error")
 	doc["engines"].([]any)[0].(map[string]any)["errors"] = []any{"cwe skill boom failed: RuntimeError"}
 	r := report0108(t, doc)
-	text := renderOK(t, "text", r)
+	text := render(t, "text", r)
 	if cwe := linesStarting(text, "cwe "); len(cwe) != 1 || !failedLine0108.MatchString(cwe[0]) {
 		t.Errorf("text: the cwe summary line %q does not say failed", cwe)
 	}
 	for _, format := range []string{"text", "md", "html"} {
-		out := readable(format, renderOK(t, format, r))
+		out := readable(format, render(t, format, r))
 		for _, want := range []string{"SQL query built from input", "Log line holds input"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s lacks %q:\n%s", format, want, out)

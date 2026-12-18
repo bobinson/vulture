@@ -23,7 +23,7 @@ func baselineDoc0108() map[string]any {
 func TestHumanFormatsLeaveBaselineRowsOut_0108(t *testing.T) {
 	r := report0108(t, baselineDoc0108())
 	for _, format := range []string{"text", "md", "html"} {
-		out := readable(format, renderOK(t, format, r))
+		out := readable(format, render(t, format, r))
 		if strings.Contains(out, "Old one") || strings.Contains(out, "Old two") || !strings.Contains(out, "New one") {
 			t.Errorf("%s: want only the new row shown:\n%s", format, out)
 		}
@@ -31,7 +31,7 @@ func TestHumanFormatsLeaveBaselineRowsOut_0108(t *testing.T) {
 			t.Errorf("%s lacks \"(2 in baseline, not shown)\":\n%s", format, out)
 		}
 	}
-	if f := linesStarting(renderOK(t, "text", r), "Findings: "); len(f) != 1 || !strings.Contains(f[0], "(2 in baseline, not shown)") {
+	if f := linesStarting(render(t, "text", r), "Findings: "); len(f) != 1 || !strings.Contains(f[0], "(2 in baseline, not shown)") {
 		t.Errorf("text: the count is not on the findings line: %q", f)
 	}
 }
@@ -39,7 +39,7 @@ func TestHumanFormatsLeaveBaselineRowsOut_0108(t *testing.T) {
 func TestGitHubAndGitLabLeaveBaselineRowsOut_0108(t *testing.T) {
 	r := report0108(t, baselineDoc0108())
 	for _, format := range []string{"github", "gitlab"} {
-		out := renderOK(t, format, r)
+		out := render(t, format, r)
 		if strings.Contains(out, "Old one") || strings.Contains(out, "Old two") || !strings.Contains(out, "New one") {
 			t.Errorf("%s: want only the new row:\n%s", format, out)
 		}

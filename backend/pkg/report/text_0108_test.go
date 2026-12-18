@@ -74,7 +74,7 @@ func rowsOf0108(t *testing.T, out, path string) []string {
 }
 
 func TestTextGroupsByFile_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	headers := linesStarting(out, "file: ")
 	want := []string{"file: Makefile", "file: lib/util.py", "file: svc/app.py"}
 	if !slices.Equal(headers, want) {
@@ -95,7 +95,7 @@ func TestTextGroupsByFile_0108(t *testing.T) {
 }
 
 func TestTextRowColumns_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	rows := rowsOf0108(t, out, "svc/app.py")
 	if len(rows) != 6 {
 		t.Fatalf("svc/app.py has %d rows, want 6:\n%s", len(rows), out)
@@ -116,7 +116,7 @@ func TestTextRowColumns_0108(t *testing.T) {
 }
 
 func TestTextRowWithoutLineShowsDash_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	rows := rowsOf0108(t, out, "Makefile")
 	if len(rows) != 1 {
 		t.Fatalf("Makefile rows = %q, want one", rows)
@@ -138,7 +138,7 @@ func nextLine0108(t *testing.T, out, row string) string {
 }
 
 func TestTextFixOncePerCheckID_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	byID := map[string][]string{}
 	for _, path := range []string{"Makefile", "lib/util.py", "svc/app.py"} {
 		for _, row := range rowsOf0108(t, out, path) {
@@ -161,7 +161,7 @@ func TestTextFixOncePerCheckID_0108(t *testing.T) {
 }
 
 func TestTextNoDescriptionOwnerKept_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	if strings.Contains(out, "description of ") {
 		t.Errorf("text prints a description:\n%s", out)
 	}
@@ -180,7 +180,7 @@ func TestTextNoDescriptionOwnerKept_0108(t *testing.T) {
 }
 
 func TestTextNotScannedEntries_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	for _, want := range []string{"  -  app/wide.py  (3 long lines skipped)", "  -  vendor/big.js  (too_large)"} {
 		if !slices.Contains(lines0108(out), want) {
 			t.Errorf("text lacks the entry line %q:\n%s", want, out)
@@ -194,7 +194,7 @@ func TestTextNotScannedEntries_0108(t *testing.T) {
 }
 
 func TestTextFindingsLine_0108(t *testing.T) {
-	out := renderOK(t, "text", report0108(t, layoutDoc0108()))
+	out := render(t, "text", report0108(t, layoutDoc0108()))
 	want := fmt.Sprintf("Findings: %d in %d files; %d block (exit %d)", 8, 3, 2, 1)
 	if got := linesStarting(out, "Findings: "); len(got) != 1 || got[0] != want {
 		t.Errorf("findings line = %q, want %q", got, want)
@@ -208,7 +208,7 @@ var sgr0108 = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func TestTextColourOnlyWithColor_0108(t *testing.T) {
 	r := report0108(t, layoutDoc0108())
-	if out := renderOK(t, "text", r); strings.Contains(out, esc0108) {
+	if out := render(t, "text", r); strings.Contains(out, esc0108) {
 		t.Errorf("Render(text) holds an escape sequence")
 	}
 	if out := colourText(t, r, false); strings.Contains(out, esc0108) || out == "" {
