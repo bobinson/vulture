@@ -1142,7 +1142,20 @@ def _entered(
 ) -> tuple[Path, Any, bool] | None:
     """The directory ``parts`` names below the root, with the walk's state
     inside it (its ignore rules, the autorun-only restriction), or ``None``
-    when ``classify`` says the walk would not enter one of them."""
+    when ``classify`` says the walk would not enter one of them. Inside
+    :func:`probes_once` each directory is worked out once."""
+    memo = _PROBES.get()
+    if memo is None:
+        return _enter(scan_root, parts, classify)
+    key = (scan_root, parts, classify)
+    if key not in memo.entered:
+        memo.entered[key] = _enter(scan_root, parts, classify)
+    return memo.entered[key]
+
+
+def _enter(
+    scan_root: Path, parts: tuple[str, ...], classify: Callable[..., str],
+) -> tuple[Path, Any, bool] | None:
     rules, entry, restricted = _load_ignore_spec(str(scan_root)), scan_root, False
     for part in parts:
         entry = entry / part
@@ -1171,9 +1184,48 @@ def _spelled_on_disk(entry: Path) -> bool:
     directory lists them, so a probe may reach a path only spelled that way.
     """
     try:
-        return entry.name in os.listdir(entry.parent)
+        return entry.name in _names_in(entry.parent)
     except OSError:
         return False
+
+
+class _Probes:
+    """What one ``probes_once`` block worked out: each directory's names, and
+    the walk's state inside each directory a probe entered."""
+
+    __slots__ = ("entered", "names")
+
+    def __init__(self) -> None:
+        self.names: dict[Path, frozenset[str]] = {}
+        self.entered: dict[tuple, tuple[Path, Any, bool] | None] = {}
+
+
+_PROBES: contextvars.ContextVar[_Probes | None] = contextvars.ContextVar(
+    "vulture_probes", default=None
+)
+
+
+@contextmanager
+def probes_once() -> Iterator[None]:
+    """Within the block, :func:`walk_reaches` and :func:`walk_excludes` list
+    and classify each directory once, for a caller that probes many paths of
+    one tree at one moment (an offline selection of named or changed files).
+    Outside it nothing is cached, so a file made later is seen."""
+    token = _PROBES.set(_Probes())
+    try:
+        yield
+    finally:
+        _PROBES.reset(token)
+
+
+def _names_in(directory: Path) -> frozenset[str] | list[str]:
+    memo = _PROBES.get()
+    if memo is None:
+        return os.listdir(directory)
+    names = memo.names.get(directory)
+    if names is None:
+        names = memo.names[directory] = frozenset(os.listdir(directory))
+    return names
 
 
 def present(source_path: str | Path, rel: str) -> bool:

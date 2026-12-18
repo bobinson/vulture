@@ -21,7 +21,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from shared.tools.file_scanner import tree_files, unreadable_dirs, walk_reaches
+from shared.tools.file_scanner import probes_once, tree_files, unreadable_dirs, walk_reaches
 
 _DIFF = ("diff", "--name-only", "-z", "--diff-filter=d", "--no-ext-diff", "--no-textconv")
 _WHOLE = "run without --changed / --base to check the whole repository"
@@ -178,15 +178,22 @@ def root_relative(raw: object, root: Path) -> str:
 
 
 def _change_set(root: Path, candidates: Iterable[Path]) -> tuple[list[Path], list[dict]]:
+    """The candidates the walk reaches, and the others with their reason. Each
+    folder is listed and classified once for all of them."""
     kept: list[Path] = []
     dropped: list[dict] = []
-    for path in dict.fromkeys(candidates):
-        reason = _reason(root, path)
-        if reason is None:
-            kept.append(path)
-        else:
-            dropped.append({"path": root_relative(path, root), "reason": reason})
+    with probes_once():
+        for path in dict.fromkeys(candidates):
+            _sort_one(root, path, kept, dropped)
     return kept, dropped
+
+
+def _sort_one(root: Path, path: Path, kept: list[Path], dropped: list[dict]) -> None:
+    reason = _reason(root, path)
+    if reason is None:
+        kept.append(path)
+    else:
+        dropped.append({"path": root_relative(path, root), "reason": reason})
 
 
 def _diff_names(top: Path, mode: str, base_ref: str | None) -> list[str]:
