@@ -11,14 +11,13 @@ module and ``lazy_exports`` in each package (``cwe_agent.skills``,
   xss skill on a small repo, reports the server modules it loaded, then reads
   both ``SKILL_TOOLS`` as the server does.
 - In process: the server agents hold the packages' tools; ``shared.tools``
-  serves its tools and nothing else; a new agent package written the cwe way,
+  serves its tools and functions and nothing else; a new agent package written the cwe way,
   with and without a list name, serves its tools through the real SDK.
 """
 
 from __future__ import annotations
 
-import json
-import subprocess
+import importlib
 import sys
 import types
 import uuid
@@ -28,22 +27,15 @@ from pathlib import Path
 import pytest
 from agents import FunctionTool
 
-import shared
-
-AGENTS_DIR = Path(shared.__file__).resolve().parents[2]
-DIRS = [str(AGENTS_DIR / name) for name in ("shared", "cwe", "xss")]
-FORBIDDEN = ["agents", "openai", "mcp", "starlette", "fastapi", "litellm"]
+from tests.support.isolated_child import agent_dirs, run_isolated
 
 _CHILD = """\
-import json, sys
-sys.path[:0] = json.loads(sys.argv[1])
-forbidden = set(json.loads(sys.argv[3]))
 root = sys.argv[2]
 import cwe_agent.skills, xss_agent.skills
 cwe = cwe_agent.skills.SKILL_MAP["injection"](root)
 xss = xss_agent.skills.SKILL_MAP["reflected_xss"](root)
 offline = {
-    "loaded": sorted(forbidden & {name.split(".")[0] for name in sys.modules}),
+    "loaded": server_stack_loaded(),
     "cwe_categories": sorted({f["category"] for f in cwe["findings"]}),
     "xss_findings": len(xss["findings"]),
 }
@@ -67,16 +59,7 @@ def child(tmp_path_factory: pytest.TempPathFactory) -> dict:
     # Scan targets only: written to disk for the skills to find, never run.
     (root / "cmd.py").write_text("import os\ndef run(cmd):\n    os.system(cmd)\n")
     (root / "views.py").write_text("def view():\n    return mark_safe(data)\n")
-    proc = subprocess.run(
-        [sys.executable, "-I", "-c", _CHILD, json.dumps(DIRS), str(root), json.dumps(FORBIDDEN)],
-        cwd=str(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert proc.returncode == 0, proc.stderr
-    return json.loads(proc.stdout)
+    return run_isolated(_CHILD, agent_dirs("shared", "cwe", "xss"), [str(root)], root)
 
 
 class TestOfflineProcess:
@@ -138,6 +121,27 @@ class TestServerTools:
         for tool in shared.tools.ALL_TOOLS:
             assert getattr(shared.tools, tool.name + "_tool") is tool
         assert {"ALL_TOOLS", *(name + "_tool" for name in names)} <= set(dir(shared.tools))
+
+    def test_the_shared_tool_package_serves_its_functions(self) -> None:
+        """green at RED (guard): ``shared.tools`` also serves the six plain
+        functions behind its tools, each the object its home module holds, and
+        ``from shared.tools import *`` names all twelve and ``ALL_TOOLS``."""
+        import shared.tools
+
+        homes = {
+            "read_file": "file_reader",
+            "list_files": "file_lister",
+            "search_pattern": "pattern_matcher",
+            "parse_ast": "ast_parser",
+            "check_dependencies": "dependency_checker",
+            "git_log": "git_history",
+        }
+        for name, home in homes.items():
+            module = importlib.import_module(f"shared.tools.{home}")
+            assert getattr(shared.tools, name) is getattr(module, name)
+        exported = {"ALL_TOOLS", *homes, *(name + "_tool" for name in homes)}
+        assert set(shared.tools.__all__) == exported
+        assert exported <= set(dir(shared.tools))
 
     def test_the_shared_tool_package_serves_nothing_else(self) -> None:
         """green at RED (guard): an unknown name is an ``AttributeError``, and

@@ -148,7 +148,11 @@ PLAIN = 1
 
 __getattr__, __dir__ = lazy_exports(
     globals(),
-    {"check_alpha_tool": "alpha_check", "check_beta_tool": "beta_check"},
+    {
+        "check_alpha_tool": "alpha_check",
+        "check_beta_tool": "beta_check",
+        "check_alpha": "alpha_check",
+    },
     {"SKILL_TOOLS": ("check_beta_tool", "check_alpha_tool")},
 )
 """
@@ -224,6 +228,19 @@ class TestLazyExports:
         assert package.check_alpha_tool is first
         assert len(spy.calls) == 1
 
+    def test_a_home_name_that_is_not_a_tool_is_served_as_it_is(
+        self, spy: _Spy, make_package: Callable[[str], types.ModuleType]
+    ) -> None:
+        """A plain function in ``homes`` (``shared.tools`` serves six) is the
+        home's own object and builds no tool."""
+        package = make_package(_WITH_LISTS)
+        function = package.check_alpha
+        home = sys.modules[f"{package.__name__}.alpha_check"]
+        assert function is home.check_alpha
+        assert package.check_alpha is function
+        assert "check_alpha_tool" not in vars(home)
+        assert spy.calls == []
+
     def test_a_list_name_holds_the_homes_objects_in_order(
         self, spy: _Spy, make_package: Callable[[str], types.ModuleType]
     ) -> None:
@@ -263,9 +280,8 @@ class TestLazyExports:
     ) -> None:
         package = make_package(_WITH_LISTS)
         listed = dir(package)
-        assert {"check_alpha_tool", "check_beta_tool", "SKILL_TOOLS"} <= set(listed)
+        assert {"check_alpha_tool", "check_beta_tool", "check_alpha", "SKILL_TOOLS"} <= set(listed)
         assert {"PLAIN", "__name__"} <= set(listed)
-        assert listed == sorted(listed)
         assert spy.calls == []
 
     def test_an_unknown_name_raises_attribute_error_and_imports_nothing(

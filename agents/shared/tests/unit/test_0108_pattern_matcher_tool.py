@@ -14,35 +14,25 @@ module tool twice. Each test reads one part of the child's report.
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-from pathlib import Path
-
 import pytest
 
-import shared
-
-SHARED_DIR = Path(shared.__file__).resolve().parents[1]
-FORBIDDEN = ["agents", "openai", "mcp", "starlette", "fastapi", "litellm"]
+from tests.support.isolated_child import agent_dirs, run_isolated
 
 _CHILD = """\
-import json, sys
-sys.path[:0] = [sys.argv[1]]
-forbidden = set(json.loads(sys.argv[3]))
 report = {}
 from shared.tools import pattern_matcher
-report["loaded"] = sorted(forbidden & {name.split(".")[0] for name in sys.modules})
+report["loaded"] = server_stack_loaded()
 report["doc"] = pattern_matcher.make_search_pattern_tool.__doc__
 try:
     built = pattern_matcher.make_search_pattern_tool(sys.argv[2])
 except Exception as exc:
-    report["factory"] = {"error": type(exc).__name__ + ": " + str(exc)}
-else:
-    from agents import FunctionTool
-    report["factory"] = {"function_tool": isinstance(built, FunctionTool), "name": built.name}
+    built = exc
 from agents import FunctionTool
 import shared.tools
+if isinstance(built, Exception):
+    report["factory"] = {"error": type(built).__name__ + ": " + str(built)}
+else:
+    report["factory"] = {"function_tool": isinstance(built, FunctionTool), "name": built.name}
 first = pattern_matcher.search_pattern_tool
 report["module_tool"] = {
     "function_tool": isinstance(first, FunctionTool),
@@ -58,16 +48,7 @@ print(json.dumps(report))
 def child(tmp_path_factory: pytest.TempPathFactory) -> dict:
     root = tmp_path_factory.mktemp("search_root")
     (root / "app.py").write_text("print('hello')\n")
-    proc = subprocess.run(
-        [sys.executable, "-I", "-c", _CHILD, str(SHARED_DIR), str(root), json.dumps(FORBIDDEN)],
-        cwd=str(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert proc.returncode == 0, proc.stderr
-    return json.loads(proc.stdout)
+    return run_isolated(_CHILD, agent_dirs("shared"), [str(root)], root)
 
 
 def test_importing_pattern_matcher_loads_no_sdk(child: dict) -> None:
