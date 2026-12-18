@@ -134,3 +134,24 @@ def test_a_normal_run_leaves_the_sigterm_handler_as_it_was(
 
     assert main(["--types", "quiet", "--root", str(root)]) == 0
     assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_a_run_off_the_main_thread_sets_no_handler(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, neutral_dir: Path
+) -> None:
+    """Only the main thread may set a signal handler: a run in another thread
+    leaves SIGTERM alone and still gives its exit code."""
+    import threading
+
+    root = neutral_dir / "repo"
+    write(root, "a.py", "def a():\n    return 1\n")
+    install_engine(monkeypatch, "quiet", FakeEngine(lambda _s: FakeResult([], {}, {}, [], [])))
+    before = signal.getsignal(signal.SIGTERM)
+    from shared.offline.check import main
+
+    codes: list[int] = []
+    worker = threading.Thread(target=lambda: codes.append(main(["--types", "quiet", "--root", str(root)])))
+    worker.start()
+    worker.join(timeout=120)
+    assert codes == [0]
+    assert signal.getsignal(signal.SIGTERM) is before
