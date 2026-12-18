@@ -5,8 +5,12 @@ Selects the files (whole repository by default, D29), runs each type named in
 prints ONE ``vulture-check/1`` JSON document on stdout; notes go to stderr.
 No network call is made (D19) and nothing is written under the root.
 
-Exit codes: 0 pass / no files, 1 blocked (only with an explicit
-``--exit-on``, D9), 2 usage, git or engine error.
+Exit codes: 0 pass / no files, 1 blocked, 2 usage, git or engine error. The
+gate (design §7): ``--exit-on <severity>`` is the floor of every engine,
+``--exit-on none`` blocks nothing, and without it each engine blocks at its own
+``default_gate`` (none: it only alerts, 0110 D9). A full run that selects no
+file while a floor applies is an error too: an ignore file that hides every
+file cannot turn a gated step into a pass (§4.10).
 """
 
 from __future__ import annotations
@@ -15,14 +19,15 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Iterator
 from itertools import chain
-from typing import Any, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 from shared.offline.engines import ENGINES, EngineRun, run_engine
 from shared.offline.output import note as _note
 from shared.offline.selection import CheckError, Selection, find_root, root_relative, select
-from shared.offline.verdict import EXIT_ERROR, SEVERITIES, blocking_findings, decide
+from shared.offline.verdict import EXIT_ERROR, SEVERITIES, blocking_positions, decide
 from shared.tools.file_scanner import clear_caches
 
 PROG = "vulture check"
@@ -30,6 +35,7 @@ SCHEMA = "vulture-check/1"
 _NETWORK = "--server, --api-key and --publish are not part of check: publishing arrives in 0111"
 LONG_LINES = "long_lines_skipped"
 _COUNT = re.compile(r"[0-9]{1,9}")  # a skipped-lines count, ASCII digits only
+NO_GATE = "none"  # --exit-on none: no engine blocks
 
 
 class _Parser(argparse.ArgumentParser):
@@ -44,8 +50,9 @@ def _parser() -> argparse.ArgumentParser:
                 description="Check a repository offline (no server, no LLM).")
     p.add_argument("files", nargs="*", metavar="FILE", help="Check exactly these files.")
     p.add_argument("--types", help="Comma list of engines to run (required).")
-    p.add_argument("--exit-on", type=str.lower, choices=SEVERITIES,
-                   help="Exit 1 on a finding at or above this severity.")
+    p.add_argument("--exit-on", type=str.lower, choices=(*SEVERITIES, NO_GATE),
+                   help="Exit 1 on a finding at or above this severity, in every engine "
+                        "(none: never). Default: each engine's own gate.")
     p.add_argument("--changed", action="store_true", help="Check the staged files.")
     p.add_argument("--base", metavar="REF", help="Check the files changed since the merge base with REF.")
     p.add_argument("--root", help="Repository root (default: the git top level, else the cwd).")
@@ -142,9 +149,30 @@ def _status(run: EngineRun) -> str:
     return "partial" if run.result.inventory.get("partial") else "complete"
 
 
-def _engine_block(run: EngineRun) -> dict:
-    return {"type": run.type, "status": _status(run),
-            "errors": list(run.result.errors), "inventory": run.result.inventory}
+class _Judged(NamedTuple):
+    """One engine's rows in the report and what its gate made of them."""
+
+    run: EngineRun
+    rows: list[dict]  # its rows of the report's findings, rollups out
+    floor: str | None  # the floor that applied; None: no floor
+    blocking: list[int]  # positions in the report's findings of its rows that block
+
+
+def _engine_block(judged: _Judged, selected: frozenset[str]) -> dict:
+    run = judged.run
+    return {"type": run.type, "status": _status(run), "errors": list(run.result.errors),
+            "inventory": run.result.inventory, "summary": _summary(judged, selected),
+            "exit_on": judged.floor}
+
+
+def _summary(judged: _Judged, selected: frozenset[str]) -> dict:
+    """``engines[].summary`` (design §6): counts over this engine's rows; ``scanned``
+    = the selected files it read."""
+    counts = Counter(str(row.get("severity", "")).lower() for row in judged.rows)
+    inventory = judged.run.result.inventory
+    return {"findings": len(judged.rows), "by_severity": {s: counts[s] for s in SEVERITIES},
+            "blocking": len(judged.blocking), "scanned": len(judged.run.read & selected),
+            "outside_file_set": inventory.get("outside_file_set") or 0}
 
 
 def _section_policy(section: Any) -> Any:
@@ -166,20 +194,84 @@ def _selection_block(selection: Selection) -> dict:
     return block
 
 
-def _blocking(findings: list[dict], exit_on: str | None) -> list[dict]:
-    """No ``--exit-on``, no gate (D9: CBOM alerts, it does not block)."""
-    return blocking_findings(findings, exit_on) if exit_on else []
+def _floor(gate: str | None, exit_on: str | None) -> str | None:
+    """The floor of an engine whose own gate is ``gate`` (design §7)."""
+    if exit_on is None:
+        return gate
+    return None if exit_on == NO_GATE else exit_on
 
 
-def _failed(runs: list[EngineRun]) -> bool:
-    return any(run.result.errors for run in runs)
+def _blocking(runs: list[EngineRun], exit_on: str | None, selected: int) -> list[_Judged]:
+    """Each engine's rows, floor and blocking positions. The verdict, every
+    ``summary.blocking`` and ``blocking_rows`` all come from here, so they agree."""
+    judged: list[_Judged] = []
+    start = 0
+    for run in runs:
+        rows, floor = _rows(run), _floor(run.gate, exit_on)
+        judged.append(_Judged(run, rows, floor, _positions(rows, floor, start, selected)))
+        start += len(rows)
+    return judged
+
+
+def _positions(rows: list[dict], floor: str | None, start: int, selected: int) -> list[int]:
+    """The positions of ``rows`` (the first at ``start``) that block. Nothing blocks
+    without a floor, nor in a run that selected no file (F13: verdict ``no_files``)."""
+    if not (floor and selected):
+        return []
+    return [start + i for i in blocking_positions(rows, floor)]
+
+
+def _gated_but_empty(mode: str, selected: int, floors: Iterable[str | None]) -> bool:
+    """A full run that selected no file while a floor applies (design §7, F22)."""
+    return mode == "full" and not selected and any(floors)
+
+
+def _error(selection: Selection, judged: list[_Judged]) -> bool:
+    """Verdict ``error``: an engine error, or a gated full run that selected no file."""
+    failed = any(j.run.result.errors for j in judged)
+    floors = (j.floor for j in judged)
+    return failed or _gated_but_empty(selection.mode, len(selection.files), floors)
+
+
+def _rows(run: EngineRun) -> list[dict]:
+    """One engine's findings without the rollup parents of the validate stage:
+    their members are all in the list, so nothing is counted twice."""
+    return [row for row in run.result.findings if not row.get("is_rollup")]
 
 
 def _findings(runs: list[EngineRun]) -> list[dict]:
-    """All engines' findings, concatenated: no cross-engine merge in 0110. A rollup
-    parent of the validate stage is left out: its members are all in the list, so
-    every row keeps its own identity and nothing is counted twice."""
-    return [row for run in runs for row in run.result.findings if not row.get("is_rollup")]
+    """All engines' findings, concatenated in ``--types`` order, rollups out: no
+    cross-engine merge, so every row keeps its own identity."""
+    return [row for run in runs for row in _rows(run)]
+
+
+# The note on files that can hide findings, per change-set mode (design §4.10).
+_HIDE_WORDS = {
+    "changed": ("this change edits", "have them reviewed"),
+    "base": ("this change edits", "have them reviewed"),
+    "files": ("the files checked include", "have changes to them reviewed"),
+}
+
+
+def _suppressors(selection: Selection) -> list[str]:
+    """The root ``.vultureignore`` and every ``.gitignore`` among a change set's
+    candidates under the root, sorted; ``[]`` in a full run, which cannot know
+    what changed. A git deletion is never a candidate (``--diff-filter=d``)."""
+    if selection.mode not in _HIDE_WORDS:
+        return []
+    return sorted(filter(_hides, _candidates(selection)))
+
+
+def _candidates(selection: Selection) -> Iterator[str]:
+    """Every candidate under the root, root-relative: the selected files and the
+    dropped ones (a file an ignore rule hides, itself included, is ``ignored``)."""
+    yield from (root_relative(path, selection.root) for path in selection.files)
+    yield from (e["path"] for e in selection.not_scanned if e["reason"] != "outside_root")
+
+
+def _hides(rel: str) -> bool:
+    """The root ``.vultureignore`` (the scanner reads no other) or a ``.gitignore``."""
+    return rel == ".vultureignore" or rel.rpartition("/")[2] == ".gitignore"
 
 
 def _documents(runs: list[EngineRun]) -> dict:
@@ -188,20 +280,31 @@ def _documents(runs: list[EngineRun]) -> dict:
 
 def build_report(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> tuple[dict, int]:
     """The ``vulture-check/1`` document and the exit code."""
-    findings = _findings(runs)
+    judged = _blocking(runs, args.exit_on, len(selection.files))
+    blocking_rows = list(chain.from_iterable(j.blocking for j in judged))
     not_scanned = _not_scanned(selection, runs)
     scanned, skipped = _coverage(selection, runs, {e["path"] for e in not_scanned})
-    verdict, code = decide(_failed(runs), _blocking(findings, args.exit_on), len(selection.files))
+    verdict, code = decide(_error(selection, judged), blocking_rows, len(selection.files))
+    selected = frozenset(map(str, selection.files))
     report = {
         "schema": SCHEMA, "tool_version": args.tool_version, "policy": _policy(runs),
         "verdict": verdict, "exit_on": args.exit_on, "selection": _selection_block(selection),
         "files_selected": len(selection.files), "scanned": scanned, "not_scanned": not_scanned,
-        "engines": [_engine_block(run) for run in runs], "files_skipped": skipped,
-        "findings": findings,
+        "engines": [_engine_block(j, selected) for j in judged], "files_skipped": skipped,
+        "findings": _findings(runs), "blocking_rows": blocking_rows,
     }
+    return report | _optional(args, selection, runs), code
+
+
+def _optional(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> dict:
+    """The keys a report holds only sometimes: ``documents`` with ``--document``,
+    ``suppressors_changed`` when a change set holds such a file (§6)."""
+    extra: dict[str, Any] = {}
     if args.document:
-        report["documents"] = _documents(runs)
-    return report, code
+        extra["documents"] = _documents(runs)
+    if names := _suppressors(selection):
+        extra["suppressors_changed"] = names
+    return extra
 
 
 # --- output ----------------------------------------------------------------------
@@ -241,11 +344,31 @@ def _named(names: list[str]) -> str:
     return ", ".join(names[:_NAMED]) + more
 
 
+_EMPTY = ("ERROR: no file was selected, yet a gate applies: check that .vultureignore and "
+          ".gitignore do not hide every file (--exit-on none allows a run with no file)")
+
+
+def _empty_notes(report: dict) -> list[str]:
+    """The ``ERROR:`` line of a gated full run that selected no file (design §7)."""
+    floors = (engine["exit_on"] for engine in report["engines"])
+    empty = _gated_but_empty(report["selection"]["mode"], report["files_selected"], floors)
+    return [_EMPTY] if empty else []
+
+
+def _suppressor_notes(report: dict) -> list[str]:
+    """The one note naming the files of a change set that can hide findings (§4.10)."""
+    names = report.get("suppressors_changed")
+    if not names:
+        return []
+    lead, ask = _HIDE_WORDS[report["selection"]["mode"]]
+    return [f"note: {lead} files that can hide findings: {', '.join(names)}; {ask}"]
+
+
 def _notes(report: dict) -> Iterable[str]:
     errors = (f"ERROR: {e}" for engine in report["engines"] for e in engine["errors"])
     outside = filter(None, map(_outside_note, report["engines"]))
-    return chain(errors, outside, _unstaged_notes(report["selection"]),
-                 map(_not_scanned_note, report["not_scanned"]))
+    return chain(errors, _empty_notes(report), outside, _unstaged_notes(report["selection"]),
+                 _suppressor_notes(report), map(_not_scanned_note, report["not_scanned"]))
 
 
 def _emit(report: dict, code: int) -> int:

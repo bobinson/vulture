@@ -18,8 +18,14 @@ def blocking_findings(findings: list[dict], severity: str) -> list[dict]:
     (``is_rollup``) only groups member rows that are themselves in
     ``findings``, so it never blocks: it would count each issue twice.
     """
+    return [findings[i] for i in blocking_positions(findings, severity)]
+
+
+def blocking_positions(findings: list[dict], severity: str) -> list[int]:
+    """The 0-based positions in ``findings`` of the rows :func:`blocking_findings`
+    returns, in order."""
     floor = _RANK[severity]
-    return [f for f in findings if _blocks(f, floor)]
+    return [i for i, f in enumerate(findings) if _blocks(f, floor)]
 
 
 def _blocks(finding: dict, floor: int) -> bool:
@@ -30,7 +36,7 @@ def _blocks(finding: dict, floor: int) -> bool:
     )
 
 
-def decide(failed: bool, blocking: list[dict], selected: int) -> tuple[str, int]:
+def decide(failed: bool, blocking: list, selected: int) -> tuple[str, int]:
     """The ``vulture-check/1`` verdict and exit code. An engine error wins over
     everything: a broken check is never a pass and never merely "blocked"."""
     if failed:

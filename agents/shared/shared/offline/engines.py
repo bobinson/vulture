@@ -73,4 +73,4 @@ def run_engine(name: str, selection: Selection) -> EngineRun:
         except Exception as exc:  # a broken engine is an error result, not a crash
             failed = EngineResult([], {}, {}, [f"{name} engine failed: {type(exc).__name__}: {exc}"], [])
             return EngineRun(name, failed)
-    return EngineRun(name, result, frozenset(reads))
+    return EngineRun(name, result, frozenset(reads), getattr(engine, "default_gate", None))

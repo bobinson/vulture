@@ -323,12 +323,18 @@ then renamed into place.
 | Format | What you get |
 |--------|--------------|
 | `text` | A short report: verdict, readiness, findings with their fix |
-| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`), `findings` |
+| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`, `summary` and `exit_on`, the gate that applied to it), `findings`, `blocking_rows` (the positions in `findings` of the rows that block), and `suppressors_changed` when a change-set run holds an ignore file |
 | `sarif` | SARIF 2.1.0. One rule per `check_id`; `critical`/`high` are `error`, `medium` is `warning`, `low`/`info` are `note`. No code snippet is uploaded |
 | `html` | One self-contained page |
 | `md` | Markdown for `$GITHUB_STEP_SUMMARY` or a PR comment |
 | `cyclonedx` | The CycloneDX 1.6 CBOM document |
 | `csv` | The CBOM as CSV, one row per use |
+
+In a `--changed` or `--base` run, or when you name files, the root
+`.vultureignore` and every `.gitignore` among the files checked can hide
+findings. `check` names them in one note on stderr and in the JSON key
+`suppressors_changed`, so a reviewer can look at them. The exit code does
+not change. A deleted ignore file is not named.
 
 The exit code is decided from the full finding list before anything is
 rendered. A SARIF or Markdown output that would pass GitHub's limits (25,000
@@ -341,7 +347,7 @@ a note.
 |------|---------|
 | 0 | Pass, or no files to check. Always 0 without `--exit-on`, whatever was found |
 | 1 | Blocked: a finding is at or above `--exit-on` |
-| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed, or an output could not be written. Never a pass |
+| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed, an output could not be written, or a whole-repository run with `--exit-on` selected no file at all (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
 
 A file the engine could only partly read (for example lines over 400
 characters) is reported as `partly scanned: <path> (n long lines skipped)`
