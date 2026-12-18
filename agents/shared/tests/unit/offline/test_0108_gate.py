@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 
 from shared.testing.offline_engines import requires_engine
-from tests.support.fake_skills import TLS_OFF
-from tests.support.gate_engines import engine_of, error_lines, gated, reading, row
-from tests.unit.offline._support import run_check, write
+from tests.support.fake_skills import TLS_OFF, engine_block
+from tests.support.gate_engines import check, error_lines, gated, reading, row
+from tests.unit.offline._support import write
 
 
 @pytest.fixture
@@ -32,12 +32,6 @@ def root(neutral_dir: Path) -> Path:
     return root
 
 
-def _run(capsys: pytest.CaptureFixture, root: Path, types: str, *extra: str):
-    run = run_check(["--types", types, "--root", str(root), *extra], capsys)
-    assert run.report is not None, run.text
-    return run
-
-
 # --- no --exit-on: each engine's own gate --------------------------------------
 
 
@@ -45,7 +39,7 @@ def test_a_high_finding_of_a_high_gated_engine_blocks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([], [row("high")]), gate="high")
-    run = _run(capsys, root, "gate")
+    run = check(capsys, root, "gate")
     assert (run.code, run.report["verdict"]) == (1, "blocked"), run.text
     assert run.report["blocking_rows"] == [0]
 
@@ -54,9 +48,9 @@ def test_the_same_finding_of_an_ungated_engine_passes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "alert", reading([], [row("high")]))
-    run = _run(capsys, root, "alert")
+    run = check(capsys, root, "alert")
     assert (run.code, run.report["verdict"]) == (0, "pass"), run.text
-    assert engine_of(run.report, "alert")["exit_on"] is None
+    assert engine_block(run.report, "alert")["exit_on"] is None
     assert run.report["blocking_rows"] == []
 
 
@@ -64,10 +58,20 @@ def test_a_finding_below_the_gate_passes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([], [row("medium")]), gate="high")
-    run = _run(capsys, root, "gate")
+    run = check(capsys, root, "gate")
     assert (run.code, run.report["verdict"]) == (0, "pass"), run.text
-    assert engine_of(run.report, "gate")["exit_on"] == "high"
+    assert engine_block(run.report, "gate")["exit_on"] == "high"
     assert run.report["blocking_rows"] == []
+
+
+def test_the_engine_s_own_gate_is_its_floor_not_a_fixed_high(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
+) -> None:
+    gated(monkeypatch, "gate", reading([], [row("low"), row("medium", line=2)]), gate="medium")
+    run = check(capsys, root, "gate")
+    assert (run.code, run.report["verdict"]) == (1, "blocked"), run.text
+    assert engine_block(run.report, "gate")["exit_on"] == "medium"
+    assert run.report["blocking_rows"] == [1]
 
 
 def test_each_engine_reports_its_own_gate_and_the_top_stays_null(
@@ -75,7 +79,7 @@ def test_each_engine_reports_its_own_gate_and_the_top_stays_null(
 ) -> None:
     gated(monkeypatch, "gate", reading([]), gate="high")
     gated(monkeypatch, "alert", reading([]))
-    run = _run(capsys, root, "gate,alert")
+    run = check(capsys, root, "gate,alert")
     assert run.report["exit_on"] is None
     assert [(e["type"], e["exit_on"]) for e in run.report["engines"]] == [
         ("gate", "high"),
@@ -91,7 +95,7 @@ def test_exit_on_none_never_blocks(
 ) -> None:
     gated(monkeypatch, "gate", reading([], [row("critical")]), gate="high")
     gated(monkeypatch, "alert", reading([], [row("critical", line=2)]))
-    run = _run(capsys, root, "gate,alert", "--exit-on", "none")
+    run = check(capsys, root, "gate,alert", "--exit-on", "none")
     assert (run.code, run.report["verdict"]) == (0, "pass"), run.text
     assert run.report["exit_on"] == "none"
     assert run.report["engines"], run.text
@@ -103,7 +107,7 @@ def test_exit_on_none_is_case_insensitive(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([], [row("critical")]), gate="high")
-    run = _run(capsys, root, "gate", "--exit-on", "NONE")
+    run = check(capsys, root, "gate", "--exit-on", "NONE")
     assert (run.code, run.report["exit_on"]) == (0, "none"), run.text
 
 
@@ -111,7 +115,7 @@ def test_an_engine_error_is_exit_2_with_exit_on_none(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([], errors=["gate skill x failed: boom"]), gate="high")
-    run = _run(capsys, root, "gate", "--exit-on", "none")
+    run = check(capsys, root, "gate", "--exit-on", "none")
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
     assert run.report["exit_on"] == "none"
     assert error_lines(run.err) == ["ERROR: gate skill x failed: boom"]
@@ -131,10 +135,10 @@ def test_a_crashed_cwe_skill_is_exit_2_with_exit_on_none(
 
     monkeypatch.setitem(SKILL_MAP, broken, boom)
     write(root, "tls.py", TLS_OFF)
-    run = _run(capsys, root, "cwe", "--exit-on", "none")
+    run = check(capsys, root, "cwe", "--exit-on", "none")
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
     assert run.report["exit_on"] == "none"
-    assert engine_of(run.report, "cwe")["exit_on"] is None
+    assert engine_block(run.report, "cwe")["exit_on"] is None
     assert f"ERROR: cwe skill {broken} failed: RuntimeError: skill exploded" in run.err
 
 
@@ -150,7 +154,7 @@ def test_an_explicit_floor_applies_to_every_engine(
     found[holder] = [row("low")]
     gated(monkeypatch, "gate", reading([], found["gate"]), gate="high")
     gated(monkeypatch, "alert", reading([], found["alert"]))
-    run = _run(capsys, root, "gate,alert", "--exit-on", "low")
+    run = check(capsys, root, "gate,alert", "--exit-on", "low")
     assert (run.code, run.report["verdict"]) == (1, "blocked"), run.text
     assert run.report["exit_on"] == "low"
 
@@ -160,7 +164,7 @@ def test_an_explicit_floor_is_every_engine_s_exit_on(
 ) -> None:
     gated(monkeypatch, "gate", reading([]), gate="high")
     gated(monkeypatch, "alert", reading([]))
-    run = _run(capsys, root, "gate,alert", "--exit-on", "critical")
+    run = check(capsys, root, "gate,alert", "--exit-on", "critical")
     assert [e["exit_on"] for e in run.report["engines"]] == ["critical", "critical"]
     assert run.report["blocking_rows"] == []
 
@@ -169,9 +173,9 @@ def test_an_explicit_floor_below_the_gate_wins(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([], [row("high"), row("medium", line=2)]), gate="high")
-    run = _run(capsys, root, "gate", "--exit-on", "medium")
+    run = check(capsys, root, "gate", "--exit-on", "medium")
     assert run.report["blocking_rows"] == [0, 1]
-    run = _run(capsys, root, "gate", "--exit-on", "critical")
+    run = check(capsys, root, "gate", "--exit-on", "critical")
     assert (run.code, run.report["verdict"]) == (0, "pass"), run.text
     assert run.report["blocking_rows"] == []
 
@@ -194,7 +198,7 @@ def _blocking_run(
 ):
     gated(monkeypatch, "gate", reading([], GATED_ROWS), gate="high")
     gated(monkeypatch, "alert", reading([], ALERT_ROWS))
-    run = _run(capsys, root, "gate,alert", *extra)
+    run = check(capsys, root, "gate,alert", *extra)
     assert len(run.report["findings"]) == 6, run.text
     return run
 
@@ -235,6 +239,6 @@ def test_blocking_rows_is_present_when_nothing_blocks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([]), gate="high")
-    run = _run(capsys, root, "gate")
+    run = check(capsys, root, "gate")
     assert run.report["blocking_rows"] == []
     assert run.report["findings"] == []

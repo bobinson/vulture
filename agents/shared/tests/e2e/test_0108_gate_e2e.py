@@ -31,10 +31,28 @@ import pytest
 
 from shared.offline.verdict import SEVERITIES
 from shared.testing.offline_engines import requires_engine
-from tests.support.fake_skills import TLS_OFF, commit_all, git, git_env, init_repo, neutral_root
-from tests.support.gate_engines import engine_of, error_lines, gated, hide_lines, reading, row
+from tests.support.fake_skills import (
+    TLS_OFF,
+    commit_all,
+    engine_block,
+    git,
+    git_env,
+    init_repo,
+    neutral_root,
+)
+from tests.support.gate_engines import (
+    CHANGE_NOTE,
+    FILES_NOTE,
+    check,
+    error_lines,
+    gated,
+    hide_lines,
+    reading,
+    row,
+    the_note,
+)
 from tests.support.isolated_child import agent_dirs
-from tests.unit.offline._support import BOOTSTRAP, RSA_2048, run_check, write
+from tests.unit.offline._support import BOOTSTRAP, RSA_2048, write
 
 CODE = "def a():\n    return 1\n"
 GATED = [
@@ -66,9 +84,7 @@ def _ci(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Pa
         "alert",
         reading(["app/b.py"], ALERT, inventory={"outside_file_set": 2}),
     )
-    run = run_check(["--types", "gate,alert", "--root", str(root), *extra], capsys)
-    assert run.report is not None, run.text
-    return run
+    return check(capsys, root, "gate,alert", *extra)
 
 
 def test_a_gated_engine_blocks_and_an_alert_only_engine_reports(
@@ -82,7 +98,7 @@ def test_a_gated_engine_blocks_and_an_alert_only_engine_reports(
         ("alert", None),
     ]
     assert report["blocking_rows"] == [0]
-    gate, alert = engine_of(report, "gate")["summary"], engine_of(report, "alert")["summary"]
+    gate, alert = engine_block(report, "gate")["summary"], engine_block(report, "alert")["summary"]
     assert gate == {
         "findings": 4,
         "by_severity": {"info": 0, "low": 0, "medium": 1, "high": 1, "critical": 1},
@@ -126,8 +142,7 @@ def test_an_engine_error_is_exit_2_whatever_the_floor(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, repo: Path
 ) -> None:
     gated(monkeypatch, "gate", reading([], errors=["gate skill x failed: boom"]), gate="high")
-    run = run_check(["--types", "gate", "--root", str(repo), "--exit-on", "none"], capsys)
-    assert run.report is not None, run.text
+    run = check(capsys, repo, "gate", "--exit-on", "none")
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
     assert error_lines(run.err) == ["ERROR: gate skill x failed: boom"]
 
@@ -145,11 +160,7 @@ def test_a_staged_gitignore_is_named_in_a_pre_commit_run(
     git(repo, "add", "-A")
     run = _ci(monkeypatch, capsys, repo, "--changed")
     assert run.report["suppressors_changed"] == [".vultureignore", "app/.gitignore"]
-    lines = hide_lines(run.err)
-    assert len(lines) == 1, run.err
-    assert lines[0].startswith("note: this change edits files that can hide findings: ")
-    assert lines[0].endswith("; have them reviewed")
-    assert "app/.vultureignore" not in lines[0]
+    assert "app/.vultureignore" not in the_note(run.err, CHANGE_NOTE)
     assert (run.code, run.report["verdict"]) == (1, "blocked"), run.text
 
 
@@ -162,9 +173,7 @@ def test_a_pull_request_hiding_everything_is_named_against_its_base(
     commit_all(repo, "hide")
     run = _ci(monkeypatch, capsys, repo, "--base", "main")
     assert run.report["suppressors_changed"] == [".vultureignore"]
-    lines = hide_lines(run.err)
-    assert len(lines) == 1, run.err
-    assert lines[0].startswith("note: this change edits files that can hide findings: ")
+    assert ".vultureignore" in the_note(run.err, CHANGE_NOTE)
     assert (run.code, run.report["verdict"]) == (0, "no_files"), run.text
 
 
@@ -176,10 +185,8 @@ def test_named_files_get_the_files_words(
     names = [str(repo / ".gitignore"), str(repo / "app/a.py"), str(outside)]
     run = _ci(monkeypatch, capsys, repo, *names)
     assert run.report["suppressors_changed"] == [".gitignore"]
-    lines = hide_lines(run.err)
-    assert len(lines) == 1, run.err
-    assert lines[0].startswith("note: the files checked include files that can hide findings: ")
-    assert lines[0].endswith("; have changes to them reviewed")
+    note = the_note(run.err, FILES_NOTE)
+    assert ".gitignore" in note and str(outside) not in note
 
 
 def test_a_change_without_such_a_file_names_nothing(
@@ -216,8 +223,7 @@ def test_the_same_run_without_a_floor_is_no_files(
     assert (run.code, run.report["verdict"]) == (0, "no_files"), run.text
     assert error_lines(run.err) == []
     gated(monkeypatch, "alert", reading([]))
-    run = run_check(["--types", "alert", "--root", str(repo)], capsys)
-    assert run.report is not None, run.text
+    run = check(capsys, repo, "alert")
     assert (run.code, run.report["verdict"]) == (0, "no_files"), run.text
     assert error_lines(run.err) == []
 
@@ -251,7 +257,7 @@ def test_cwe_blocks_on_its_own_gate_and_cbom_only_alerts(repo: Path) -> None:
     )
     assert (code, report["verdict"], report["exit_on"]) == (1, "blocked", None), text
     assert [e["exit_on"] for e in report["engines"]] == ["high", None]
-    cwe, cbom = engine_of(report, "cwe")["summary"], engine_of(report, "cbom")["summary"]
+    cwe, cbom = engine_block(report, "cwe")["summary"], engine_block(report, "cbom")["summary"]
     assert cbom["findings"] > 0 and cbom["blocking"] == 0, text
     assert cwe["blocking"] == len(report["blocking_rows"]) > 0, text
     assert all(i < cwe["findings"] for i in report["blocking_rows"]), text

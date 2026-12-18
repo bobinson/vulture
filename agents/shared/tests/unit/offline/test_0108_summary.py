@@ -20,8 +20,9 @@ from pathlib import Path
 import pytest
 
 from shared.offline.verdict import SEVERITIES
-from tests.support.gate_engines import engine_of, gated, reading, row
-from tests.unit.offline._support import RSA_2048, run_check, write
+from tests.support.fake_skills import engine_block
+from tests.support.gate_engines import check, gated, reading, row
+from tests.unit.offline._support import RSA_2048, write
 
 
 @pytest.fixture
@@ -33,14 +34,13 @@ def root(neutral_dir: Path) -> Path:
 
 
 def _run(capsys: pytest.CaptureFixture, root: Path, types: str, *extra: str):
-    run = run_check(["--types", types, "--root", str(root), *extra], capsys)
-    assert run.report is not None, run.text
+    run = check(capsys, root, types, *extra)
     assert run.report["engines"], run.text
     return run
 
 
 def _summary(report: dict, kind: str) -> dict:
-    return engine_of(report, kind)["summary"]
+    return engine_block(report, kind)["summary"]
 
 
 def test_every_engine_has_a_summary_with_its_five_keys(
@@ -144,5 +144,5 @@ def test_cbom_has_a_summary_with_no_outside_count(
     assert summary["outside_file_set"] == 0
     assert summary["findings"] == len(run.report["findings"]) > 0
     assert summary["blocking"] == 0
-    assert engine_of(run.report, "cbom")["exit_on"] is None
+    assert engine_block(run.report, "cbom")["exit_on"] is None
     assert summary["scanned"] >= 1

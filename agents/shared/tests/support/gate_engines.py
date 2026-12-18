@@ -14,7 +14,21 @@ from typing import Any
 
 import pytest
 
-from tests.unit.offline._support import FakeEngine, FakeResult, install_engine
+from tests.unit.offline._support import (
+    CheckRun,
+    FakeEngine,
+    FakeResult,
+    finding,
+    install_engine,
+    run_check,
+)
+
+# The two wordings of the suppressor note (design §4.10).
+CHANGE_NOTE = ("note: this change edits files that can hide findings: ", "; have them reviewed")
+FILES_NOTE = (
+    "note: the files checked include files that can hide findings: ",
+    "; have changes to them reviewed",
+)
 
 
 def gated(
@@ -22,13 +36,12 @@ def gated(
     name: str,
     behave: Callable[[Any], FakeResult],
     gate: str | None = None,
-) -> FakeEngine:
+) -> None:
     """Register ``behave`` as type ``name``; a ``gate`` becomes its ``default_gate``."""
     engine = FakeEngine(behave)
     if gate is not None:
         engine.default_gate = gate  # type: ignore[attr-defined]
     install_engine(monkeypatch, name, engine)
-    return engine
 
 
 def reading(
@@ -54,29 +67,30 @@ def reading(
 
 def row(severity: str, path: str = "app/a.py", line: int = 1, **extra: Any) -> dict:
     """One finding row of ``severity`` at ``path``:``line``."""
-    found = {
-        "check_id": "fake.check",
-        "category": "CWE-20",
-        "severity": severity,
-        "title": f"fake {severity} at {path}:{line}",
-        "file_path": path,
-        "line_start": line,
-        "line_end": line,
-    }
-    found.update(extra)
-    return found
+    return finding(severity, line, file_path=path, **extra)
 
 
-def engine_of(report: dict, kind: str) -> dict:
-    """The one ``engines[]`` entry of ``kind``."""
-    found = [e for e in report["engines"] if e["type"] == kind]
-    assert len(found) == 1, report["engines"]
-    return found[0]
+def check(capsys: pytest.CaptureFixture, root: Path, types: str, *extra: str) -> CheckRun:
+    """``vulture check --types <types> --root <root> <extra>`` in process; it
+    must print a report."""
+    run = run_check(["--types", types, "--root", str(root), *extra], capsys)
+    assert run.report is not None, run.text
+    return run
 
 
 def hide_lines(err: str) -> list[str]:
     """The stderr lines of the suppressor note (design §4.10)."""
     return [line for line in err.splitlines() if "can hide findings" in line]
+
+
+def the_note(err: str, words: tuple[str, str]) -> str:
+    """The one suppressor note, which starts and ends with ``words``."""
+    lines = hide_lines(err)
+    assert len(lines) == 1, err
+    start, end = words
+    assert lines[0].startswith(start), lines[0]
+    assert lines[0].endswith(end), lines[0]
+    return lines[0]
 
 
 def error_lines(err: str) -> list[str]:
