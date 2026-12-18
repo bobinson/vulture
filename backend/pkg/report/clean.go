@@ -115,7 +115,7 @@ func clean(s string) string {
 // CleanText is the exported form of clean, for text the CLI prints before
 // Prepare (engine errors).
 func CleanText(s string) string {
-	return ""
+	return clean(s)
 }
 
 // cleanProse is clean for a finding's prose: the full code-line redactor

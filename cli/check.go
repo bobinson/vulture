@@ -8,15 +8,21 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/pyruntime"
 	"github.com/vulture/backend/pkg/report"
 )
@@ -124,6 +130,7 @@ var checkFlags = map[string]argHandler{
 	"--base":    takePass,
 	"--root":    takePass,
 	"--changed": takeBool,
+	"--color":   takeColor,
 	"--":        takeRest,
 }
 
@@ -138,7 +145,7 @@ func (o *checkOpts) take(args []string, i int) (int, error) {
 		return h(o, args, i)
 	}
 	if strings.HasPrefix(a, "-") {
-		return 0, fmt.Errorf("%w: unknown flag %s (check accepts --types --exit-on --output --changed --base --root)", errUsage, a)
+		return 0, fmt.Errorf("%w: unknown flag %s (check accepts %s)", errUsage, a, checkFlagList())
 	}
 	o.files = append(o.files, a)
 	return 0, nil
@@ -173,6 +180,25 @@ func takePass(o *checkOpts, args []string, i int) (int, error) {
 	return 1, err
 }
 
+// checkFlagList is the checkFlags keys except "--", sorted, joined with ", ".
+func checkFlagList() string {
+	keys := slices.Sorted(maps.Keys(checkFlags))
+	return strings.Join(slices.DeleteFunc(keys, func(k string) bool { return k == "--" }), ", ")
+}
+
+// colorModes are the values of --color, which Go reads and never forwards.
+var colorModes = []string{"auto", "always", "never"}
+
+// takeColor checks the --color value. The text renderer reads it (S8); the
+// engine never sees it.
+func takeColor(o *checkOpts, args []string, i int) (int, error) {
+	v, err := flagValue(args, i)
+	if err == nil && !slices.Contains(colorModes, v) {
+		err = fmt.Errorf("%w: --color takes %s, not %q", errUsage, orJoin(colorModes), v)
+	}
+	return 1, err
+}
+
 func takeBool(o *checkOpts, args []string, i int) (int, error) {
 	o.pass = append(o.pass, args[i])
 	return 0, nil
@@ -198,27 +224,67 @@ func (o *checkOpts) validate() error {
 	return nil
 }
 
+// requireTypes refuses a run with no type, or with a type that has no
+// offline engine, before Python starts.
 func requireTypes(o checkOpts) error {
+	known := agentregistry.OfflineTypes()
 	if len(o.types) == 0 {
-		return fmt.Errorf("%w: pass --types (available: cbom)", errUsage)
+		return fmt.Errorf("%w: pass --types (available: %s)", errUsage, strings.Join(known, ", "))
+	}
+	for _, t := range o.types {
+		if !slices.Contains(known, t) {
+			return fmt.Errorf("%w: unknown --types '%s' (available: %s)", errUsage, t, strings.Join(known, ", "))
+		}
 	}
 	return nil
 }
 
 func requireOneStdout(o checkOpts) error { return oneStdout(o.outputs) }
 
+// requireCBOMForDocuments refuses a document format whose engine is not in
+// --types; the message names, for each such engine, its formats.
 func requireCBOMForDocuments(o checkOpts) error {
-	if needsCBOM(o.outputs) && !slices.Contains(o.types, "cbom") {
-		return fmt.Errorf("%w: --output cyclonedx and csv need cbom in --types", errUsage)
+	missing := missingDocumentEngines(o)
+	if len(missing) == 0 {
+		return nil
 	}
-	return nil
+	needs := make([]string, len(missing))
+	for i, e := range missing {
+		needs[i] = documentNeed(e)
+	}
+	return fmt.Errorf("%w: %s", errUsage, strings.Join(needs, "; "))
+}
+
+// missingDocumentEngines are the engines of the document outputs that
+// --types leaves out, sorted, each once.
+func missingDocumentEngines(o checkOpts) []string {
+	var missing []string
+	for _, s := range o.outputs {
+		if e := documentEngine[s.format]; e != "" && !slices.Contains(o.types, e) {
+			missing = append(missing, e)
+		}
+	}
+	slices.Sort(missing)
+	return slices.Compact(missing)
+}
+
+// documentNeed says which formats need engine: those documentEngine maps
+// to it, in check-list order, joined with " and ".
+func documentNeed(engine string) string {
+	var formats []string
+	for _, f := range checkFormatList {
+		if documentEngine[f] == engine {
+			formats = append(formats, f)
+		}
+	}
+	return "--output " + strings.Join(formats, " and ") + " need " + engine + " in --types"
 }
 
 // childArgs are the engine's arguments after the launch prefix.
 func (o checkOpts) childArgs() []string {
 	args := []string{"--types", strings.Join(o.types, ",")}
 	args = append(args, o.pass...)
-	if needsCBOM(o.outputs) {
+	if needsDocument(o.outputs) {
 		args = append(args, "--document")
 	}
 	args = append(args, "--tool-version", Version)
@@ -268,7 +334,7 @@ func engineErrors(rep report.Report) []string {
 	var msgs []string
 	for _, e := range rep.Engines {
 		for _, m := range e.Errors {
-			msgs = append(msgs, e.Type+": "+m)
+			msgs = append(msgs, report.CleanText(e.Type+": "+m))
 		}
 	}
 	return msgs
@@ -277,13 +343,22 @@ func engineErrors(rep report.Report) []string {
 // runChild is the real Run: the child's stdin is closed (nil reads
 // /dev/null), its stderr passes through, and its stdout is returned. A
 // normal non-zero exit is a code, not an error; a signal or a failed start
-// is an error.
+// is an error. Past the VULTURE_AGENT_MAX_AUDIT_SECONDS limit the child gets
+// SIGTERM, then SIGKILL after childGrace, and the answer is the timeout
+// error whatever the child's exit code (feature 0108 §5.7).
 func runChild(argv []string) ([]byte, int, error) {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	ctx, cancel, limit := childContext()
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = childGrace
 	cmd.Stderr = os.Stderr
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	err := cmd.Run()
+	if ctx.Err() != nil {
+		return out.Bytes(), -1, timeoutErr(limit)
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() >= 0 {
 		return out.Bytes(), ee.ExitCode(), nil
@@ -293,17 +368,79 @@ func runChild(argv []string) ([]byte, int, error) {
 
 // childGrace is how long a child may run after SIGTERM before Go kills it
 // (cmd.WaitDelay; feature 0108 §5.7).
-var childGrace time.Duration
+var childGrace = 5 * time.Second
 
-// childLimit reads VULTURE_AGENT_MAX_AUDIT_SECONDS as the agents do: the
-// limit, and false when there is none.
+// defaultChildSeconds is the limit when the variable is unset, blank or not
+// an integer: the agents' default whole-audit deadline.
+const defaultChildSeconds = 900
+
+// childLimit reads VULTURE_AGENT_MAX_AUDIT_SECONDS as the agents do
+// (_safe_int_env, spaces trimmed): the limit, and false when there is none
+// (0 or less). A value too large for a Duration is cut to the largest one.
 func childLimit() (time.Duration, bool) {
-	return 0, false
+	n, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("VULTURE_AGENT_MAX_AUDIT_SECONDS")), 10, 64)
+	if err != nil {
+		n = defaultChildSeconds
+	}
+	return time.Duration(min(n, math.MaxInt64/int64(time.Second))) * time.Second, n > 0
 }
 
-// timeoutErr is the error of a child stopped at the limit.
+// childContext is the child's context: with the limit's deadline, or none.
+func childContext() (context.Context, context.CancelFunc, time.Duration) {
+	limit, ok := childLimit()
+	if !ok {
+		ctx, cancel := context.WithCancel(context.Background())
+		return ctx, cancel, 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	return ctx, cancel, limit
+}
+
+// timeoutErr is the error of a child stopped at the limit, in whole seconds.
 func timeoutErr(limit time.Duration) error {
-	return nil
+	return fmt.Errorf("timed out after %ds (VULTURE_AGENT_MAX_AUDIT_SECONDS; raise it, or 0 for no limit)", int64(limit/time.Second))
+}
+
+// checkTypesHelp is the check --types help list: the offline types.
+func checkTypesHelp() string { return strings.Join(agentregistry.OfflineTypes(), ", ") }
+
+// helpIndent starts a continuation line of a help option.
+const helpIndent = "\n                                "
+
+// checkGateHelp is the check --exit-on help text: each offline type's
+// default gate, then how to turn every gate off, one per line.
+func checkGateHelp() string {
+	var parts []string
+	for _, t := range agentregistry.OfflineTypes() {
+		parts = append(parts, gateWords(t, agentregistry.DefaultGate(t)))
+	}
+	return strings.Join(append(parts, "--exit-on none turns every gate off"), ";"+helpIndent)
+}
+
+// gateWords names one type's default gate ("" = alert-only).
+func gateWords(agentType, gate string) string {
+	if gate == "" {
+		return agentType + " never blocks unless --exit-on is given"
+	}
+	return agentType + " blocks at " + gate
+}
+
+// scanHelpFormats are the two lists of the scan/prove --output help line:
+// the scan formats that need no cbom ("text" marked as the default), and
+// the cbom formats, each in scan-list order.
+func scanHelpFormats() (plain, docs string) {
+	var p, d []string
+	for _, f := range scanFormatList {
+		switch {
+		case cbomFormats[f]:
+			d = append(d, f)
+		case f == "text":
+			p = append(p, f+" (default)")
+		default:
+			p = append(p, f)
+		}
+	}
+	return strings.Join(p, ", "), strings.Join(d, ", ")
 }
 
 // realCheckEnv wires the process's streams, binary and runtime lookup.

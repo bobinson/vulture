@@ -304,9 +304,10 @@ the CycloneDX file says `vulture:scope=changed-files`.
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--types <list>` | Engines to run. Required; available: `cbom` | - |
-| `--exit-on <sev>` | Exit 1 if a finding is at or above `<sev>` (`info`, `low`, `medium`, `high`, `critical`) | no gate: `cbom` alone never blocks |
+| `--types <list>` | Engines to run. Required; available: `cwe`, `cbom` (`vulture check` with no `--types` lists them). An unknown type is refused (exit 2) before any engine starts | - |
+| `--exit-on <sev>` | Exit 1 if a finding is at or above `<sev>` (`info`, `low`, `medium`, `high`, `critical`) for every engine. `none` turns every gate off | each engine's own gate: `cwe` blocks at `high`; `cbom` never blocks |
 | `--output FORMAT[=PATH]` | `text`, `json`, `sarif`, `html`, `md`, `cyclonedx`, `csv`. Without `=PATH`, stdout. Repeatable; at most one may go to stdout | `text` on stdout |
+| `--color auto\|always\|never` | Accepted and checked; the engine never sees it | `auto` |
 | `--changed` | Check only the staged files | whole repository |
 | `--base <ref>` | Check only the files changed since the merge base with `<ref>` | whole repository |
 | `--root <dir>` | Repository root | the git top level, else the current directory |
@@ -317,6 +318,12 @@ no network call. `cyclonedx` and `csv` need `cbom` in `--types`. An unknown
 output path that is a symlink, a folder or another non-regular file is
 refused before the engine runs. Each file is written to a temporary file and
 then renamed into place.
+
+**Time limit.** A run stops after `VULTURE_AGENT_MAX_AUDIT_SECONDS` seconds
+(default 900, the same limit a server audit has). Then `check` prints
+`vulture check: engine failed: timed out after <N>s (...)`, writes no output
+and exits 2. A whole-repository run on a very large repository may need a
+higher value; `0` means no limit.
 
 **Output formats:**
 
@@ -345,9 +352,9 @@ a note.
 
 | Code | Meaning |
 |------|---------|
-| 0 | Pass, or no files to check. Always 0 without `--exit-on`, whatever was found |
-| 1 | Blocked: a finding is at or above `--exit-on` |
-| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed, an output could not be written, or a whole-repository run with `--exit-on` selected no file at all (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
+| 0 | Pass, or no files to check. Always 0 with `--exit-on none`, whatever was found |
+| 1 | Blocked: a finding is at or above its engine's gate (`--exit-on`, or the engine's own gate) |
+| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed or ran past the time limit, an output could not be written, or a whole-repository run with `--exit-on` selected no file at all (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
 
 A file the engine could only partly read (for example lines over 400
 characters) is reported as `partly scanned: <path> (n long lines skipped)`
