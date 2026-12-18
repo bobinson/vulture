@@ -17,7 +17,7 @@ func TestEngineSummaryCountsOneFinding_0108(t *testing.T) {
 	none := doc0108("full", "pass", eng0108{typ: "cwe", status: "complete"})
 	for _, format := range []string{"text", "html"} {
 		cases := map[string]struct {
-			doc        map[string]any
+			doc         map[string]any
 			want, never string
 		}{
 			"one":  {one, "1 finding (", "1 findings"},

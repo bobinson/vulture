@@ -32,7 +32,7 @@ var scanFormatList = []string{"text", "json", "sarif", "html", "md", "cyclonedx"
 // checkFormatList is the ordered list of the formats `check` accepts: the
 // scan list, then the check-only formats (feature 0108 §5.4), which `scan`
 // never takes.
-var checkFormatList = append(slices.Clone(scanFormatList), "github", "gitlab", "junit")
+var checkFormatList = append(slices.Clone(scanFormatList), report.CheckOnlyFormats...)
 
 // scanFormats is the lookup set of scanFormatList.
 var scanFormats = lookupSet(scanFormatList)

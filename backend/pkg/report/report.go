@@ -58,7 +58,9 @@ type Finding struct {
 	Baseline *bool `json:"baseline,omitempty"`
 	// Engines is set only on a row the render-time fold shows for several
 	// engines: one entry per folded row, the shown one first. It is never
-	// read from or written to the wire (feature 0108 §5.6).
+	// read from or written to the wire (feature 0108 §5.6). Its entries are
+	// the folded rows' hits, not Engine values; Engine() is the type of the
+	// row's own engine.
 	Engines []EngineHit `json:"-"`
 
 	// raw is the identity as given, kept by sanitize so the SARIF
@@ -227,6 +229,11 @@ type Report struct {
 	Baseline                        *Baseline
 	FilesSkipped                    int
 	Notes                           []string
+
+	// enginesKnown says that assignEngines gave each finding its engine;
+	// false for an audit report and when the engines are unknown (rule 3),
+	// which JUnit then puts in the one suite "vulture".
+	enginesKnown bool
 }
 
 // checkWire is the part of vulture-check/1 the renderers read.
@@ -321,12 +328,14 @@ func deref(s *string) string {
 func (r *Report) assignEngines() {
 	if len(r.Engines) == 1 {
 		setEngine(r.Findings, r.Engines[0].Type)
+		r.enginesKnown = true
 		return
 	}
 	if !countsAddUp(r.Engines, len(r.Findings)) {
 		r.Notes = append(r.Notes, engineNote)
 		return
 	}
+	r.enginesKnown = true
 	at := 0
 	for _, e := range r.Engines {
 		next := at + e.Summary.Findings
@@ -465,6 +474,11 @@ func errorTexts(errs []any) []string {
 	}
 	return out
 }
+
+// CheckOnlyFormats are the formats only a `vulture check` report is written
+// in (feature 0108 §5.4), in the order the CLI lists them; `vulture scan`
+// never takes them.
+var CheckOnlyFormats = []string{"github", "gitlab", "junit"}
 
 // renderers maps a format to its renderer. A renderer gets a prepared
 // report: sanitized, its findings in compareFindings order.

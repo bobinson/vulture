@@ -14,9 +14,6 @@ import (
 	"testing"
 )
 
-const engineNoteGreen0108 = "engine of each finding unknown: engines[].summary.findings is missing or does not add up to the findings; " +
-	"SARIF engine tags and JUnit engine suites are left out"
-
 func TestJUnitUnknownEnginesKeepTheEngineError_0108(t *testing.T) {
 	doc := doc0108("full", "error",
 		eng0108{typ: "cwe", status: "failed", noSummary: true, errors: []string{"cwe skill boom failed: RuntimeError"},
@@ -53,7 +50,7 @@ func TestNegativeCountAssignsNoEngine_0108(t *testing.T) {
 	engines[0].(map[string]any)["summary"].(map[string]any)["findings"] = -1
 	engines[1].(map[string]any)["summary"].(map[string]any)["findings"] = 3
 	r := report0108(t, doc)
-	if got := engines0108(r); !slices.Equal(got, []string{"", ""}) || !slices.Equal(r.Notes, []string{engineNoteGreen0108}) {
+	if got := engines0108(r); !slices.Equal(got, []string{"", ""}) || !slices.Equal(r.Notes, []string{engineNote0108}) {
 		t.Errorf("counts -1 + 3 for 2 findings: engines %q Notes %q, want none and the note", got, r.Notes)
 	}
 }

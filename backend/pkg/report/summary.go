@@ -88,7 +88,7 @@ func outsideFileSet(s EngineSummary) string {
 // "alert only" when no floor applied.
 func gateWords(e Engine) string {
 	if e.ExitOn == "" {
-		return "alert only"
+		return gateCell(e)
 	}
 	return "gate " + e.ExitOn + ": " + strconv.Itoa(e.Summary.Blocking) + " block"
 }

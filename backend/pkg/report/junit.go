@@ -73,8 +73,8 @@ func renderJUnit(w io.Writer, r Report) error {
 // suitesOf is one suite per engine, in engine order, or the one suite
 // "vulture" when the findings' engines are unknown.
 func suitesOf(r Report) []junitSuite {
-	if len(r.Findings) > 0 && r.Findings[0].Engine() == "" {
-		return []junitSuite{suiteOf("vulture", r, r.Findings, failedEngines(r.Engines), len(r.Findings))}
+	if len(r.Findings) > 0 && !r.enginesKnown {
+		return []junitSuite{suiteOf("vulture", r, r.Findings, mergedFailure(r.Engines), len(r.Findings))}
 	}
 	byEngine, reported := findingsByEngine(r.Findings), reportedBy(r.Findings)
 	suites := make([]junitSuite, 0, len(r.Engines))
@@ -92,9 +92,9 @@ func findingsByEngine(fs []Finding) map[string][]Finding {
 	return out
 }
 
-// failedEngines is one Engine for the "vulture" suite: failed, with every
+// mergedFailure is one Engine for the "vulture" suite: failed, with every
 // error, when any engine failed.
-func failedEngines(es []Engine) Engine {
+func mergedFailure(es []Engine) Engine {
 	var out Engine
 	for _, e := range es {
 		if e.Status == "failed" {

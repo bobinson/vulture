@@ -260,7 +260,9 @@ func requireTypes(o checkOpts) error {
 func requireOneStdout(o checkOpts) error { return oneStdout(o.outputs) }
 
 // requireCBOMForDocuments refuses a document format whose engine is not in
-// --types; the message names, for each such engine, its formats.
+// --types, for every engine in documentEngine (cbom only today; the name is
+// kept for the frozen messages_0108_test.go); the message names, for each
+// such engine, its formats.
 func requireCBOMForDocuments(o checkOpts) error {
 	missing := missingDocumentEngines(o)
 	if len(missing) == 0 {

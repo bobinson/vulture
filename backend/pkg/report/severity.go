@@ -30,10 +30,6 @@ var unknownSeverity = severityInfo{5, "note", "", "notice", "info", ""}
 // renderer reads from a by-severity count.
 var severityNames = []string{"critical", "high", "medium", "low", "info"}
 
-// severityRank orders the known severities, most severe first (read from
-// severityTable).
-var severityRank = rankOf(severityTable)
-
 // The SGR sequences of the coloured text.
 const (
 	sgrRed    = "\x1b[31m"
@@ -42,14 +38,6 @@ const (
 	sgrBold   = "\x1b[1m"
 	sgrReset  = "\x1b[0m"
 )
-
-func rankOf(table map[string]severityInfo) map[string]int {
-	out := make(map[string]int, len(table))
-	for name, info := range table {
-		out[name] = info.rank
-	}
-	return out
-}
 
 // severityOf is the table row of severity, case ignored.
 func severityOf(severity string) severityInfo {
