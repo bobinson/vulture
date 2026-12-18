@@ -549,11 +549,34 @@ def scan_code_files(
     extras = (extra_filenames or _EMPTY_EXTRAS) | WELL_KNOWN_FILENAMES
     # Part of the cache key: flipping VULTURE_SCAN_MINIFIED or the extension
     # whitelist must not return a stale walk from the opposite setting.
-    return list(
-        _scan_code_files_cached(
-            source_path, exts, max_files, extras, _scan_minified(),
-        )
-    )
+    minified = _scan_minified()
+    take = _code_test(exts, extras, minified)
+    # Feature 0108: inside run_scope.scan_only the selected files answer, and a
+    # listing cut by max_files is noted (design §4.3, §4.4).
+    if (kept := run_scope.restricted(source_path, (exts, extras, minified), take, max_files)) is not None:
+        return list(kept)
+    listing = _scan_code_files_cached(source_path, exts, max_files, extras, minified)
+    return list(run_scope.capped(source_path, take, max_files, listing))
+
+
+def _code_test(exts: frozenset[str], extras: frozenset[str], scan_minified: bool) -> Callable[[Path], bool]:
+    """The code-file walk's per-file test, for one call's sets."""
+    return lambda path: _include_file(path, exts, extras, scan_minified)
+
+
+def _reached_by_name(source_path: str, named: Callable[[Path, Path], bool]) -> Callable[[Path], bool]:
+    """A name walk's per-file test (``named(root, path)``) plus the walk's reach
+    test, for a file listed without a walk (feature 0108, design §4.3)."""
+    root = Path(source_path)
+    return lambda path: named(root, path) and walk_reaches(root, path)
+
+
+def _backup_entry(_root: Path, path: Path) -> bool:
+    return is_backup_name(path.name)
+
+
+def _every(_path: Path) -> bool:
+    return True
 
 
 _EMPTY_EXTRAS: frozenset[str] = frozenset()
@@ -764,7 +787,11 @@ def scan_backup_files(source_path: str, max_files: int = MAX_FILES) -> list[Path
     SKIP_DIRS and the ignore spec still apply, so vendored and ignored trees
     are excluded as usual.
     """
-    return list(_scan_backup_files_cached(source_path, max_files))
+    take = _reached_by_name(source_path, _backup_entry)
+    if (kept := run_scope.restricted(source_path, "backup", take, max_files)) is not None:
+        return list(kept)
+    listing = _scan_backup_files_cached(source_path, max_files)
+    return list(run_scope.capped(source_path, take, max_files, listing))
 
 
 def _collect_capped(
@@ -813,6 +840,9 @@ def scan_autorun_files(source_path: str) -> list[Path]:
     file type, and a `.claude/hooks/` entry routinely carries no extension at
     all. The walk itself still applies SKIP_DIRS, the ignore spec and
     """
+    take = _reached_by_name(source_path, is_autorun_entry)
+    if (kept := run_scope.restricted(source_path, "autorun", take)) is not None:
+        return list(kept)
     return list(_scan_autorun_files_cached(source_path))
 
 
@@ -851,7 +881,10 @@ def scan_all_files(source_path: str, max_files: int = MAX_FILES) -> list[Path]:
     excluded as usual. The same cached walk answers :func:`tree_files`.
     """
     _bind_scan_root(source_path)
-    return list(_scan_all_files_cached(source_path, max_files))
+    if (kept := run_scope.restricted(source_path, "all", _every, max_files)) is not None:
+        return list(kept)
+    listing = _scan_all_files_cached(source_path, max_files)
+    return list(run_scope.capped(source_path, _every, max_files, listing))
 
 
 @lru_cache(maxsize=16)
@@ -930,8 +963,17 @@ def tree_files(
             every file is.
     """
     _bind_scan_root(source_path)
-    entries = _query_entries(str(Path(source_path)), under, depth, want_dirs=False)
+    entries = _file_entries(str(Path(source_path)), under, depth)
     return _select(entries, under, depth, _basename_test(names, globs))
+
+
+def _file_entries(source_path: str, under: str, depth: int | None) -> Iterable[tuple[Path, str]]:
+    """The (path, root-relative path) pairs :func:`tree_files` filters: the
+    selected files inside ``run_scope.scan_only`` (feature 0108), else the walk's."""
+    if (kept := run_scope.restricted(source_path, "all", _every)) is not None:
+        root = Path(source_path)
+        return ((path, _rel_of(root, path)) for path in kept)
+    return _query_entries(source_path, under, depth, want_dirs=False)
 
 
 def tree_dirs(
@@ -1663,7 +1705,7 @@ def record_reads() -> Iterator[set[str]]:
 
 def recorded_reads() -> frozenset[str]:
     """A copy of the active ``record_reads()`` set; empty outside one."""
-    raise NotImplementedError
+    return frozenset(_READ_RECORDER.get() or ())
 
 
 _TEST_SUFFIXES = frozenset({

@@ -11,6 +11,9 @@ commit measures that commit's code. Each command prints one JSON object.
   walks         the walks of the whole tree one `check` run makes, by phase
                 and caller, and its findings that need the route model
   large-tree    write the generated tree of the worst-case memory gate
+  parity        the rows only `check --types cwe` has and the rows only the
+                server path (an LLM-off audit) has, by the keys of
+                shared.testing.parity: both lists empty is a pass (G4)
 """
 
 from __future__ import annotations
@@ -163,6 +166,36 @@ def walks(args: argparse.Namespace) -> dict:
             "wiring_rows": _wiring_rows(report["findings"])}
 
 
+def _server_rows(root: str) -> list[dict]:
+    """The findings of an LLM-off cwe audit of ``root``: the server path."""
+    from cwe_agent.config import ALL_CATEGORIES
+    from cwe_agent.skills import SKILL_MAP
+    from shared.audit_runner import run_combined_audit
+    from shared.tools.file_scanner import clear_caches
+
+    clear_caches()
+    events = run_combined_audit(run_id="perf-parity", source_path=root,
+                                categories=list(ALL_CATEGORIES), skill_map=SKILL_MAP,
+                                use_llm=False, validate_use_llm=False)
+    for event in events:
+        lines = event.split("\n")
+        if "event: result" in lines:
+            data = json.loads(next(ln for ln in lines if ln.startswith("data:"))[5:])
+            return [row for row in data["findings"] if not row.get("is_rollup")]
+    raise SystemExit("the server path gave no result event")
+
+
+def parity(args: argparse.Namespace) -> dict:
+    from shared.testing.parity import parity_keys
+
+    root = Path(args.root)
+    server = parity_keys(_server_rows(args.root), root)
+    args.types, args.mode = "cwe", []
+    check = parity_keys(_check_report(args)["findings"], root)
+    return {"check_only": sorted(map(list, check - server), key=str),
+            "server_only": sorted(map(list, server - check), key=str)}
+
+
 def large_tree(args: argparse.Namespace) -> dict:
     """Many files just under the read cap: every file is read and split, there
     are more of them than the read caches keep, and comments are cheap to scan."""
@@ -191,6 +224,7 @@ def _parser() -> argparse.ArgumentParser:
         add(name, run, "--types", "--root").add_argument(
             "--changed", dest="mode", action="store_const", const=["--changed"], default=[])
     add("large-tree", large_tree, "--dir")
+    add("parity", parity, "--root")
     return parser
 
 

@@ -177,11 +177,29 @@ def _diff_names(top: Path, mode: str, base_ref: str | None) -> list[str]:
     return _staged(top) if mode == "changed" else _since_base(top, base_ref or "")
 
 
-def _candidates(root: Path, mode: str, base_ref: str | None, names: list[str]) -> list[Path]:
-    if mode == "files":
-        return [real_path(name) for name in names]
+def _unstaged(top: Path, root: Path, mode: str, kept: list[Path]) -> tuple[str, ...]:
+    """The kept staged files that also have unstaged changes, root-relative and
+    sorted (design §4.11): one more git call, only for ``changed`` with a file kept."""
+    if mode != "changed" or not kept:
+        return ()
+    return _dirty(top, root, kept)
+
+
+def _dirty(top: Path, root: Path, kept: list[Path]) -> tuple[str, ...]:
+    """The ``kept`` files the work tree differs from the index in (index against
+    working tree, as the staged diff compares HEAD against the index)."""
+    raw = _git_or(top, "git diff of the unstaged files failed", *_DIFF)
+    dirty = {real_path(top / rel) for rel in _names(raw)}
+    return tuple(sorted(root_relative(path, root) for path in kept if path in dirty))
+
+
+def _change_set_since(root: Path, mode: str, base_ref: str | None, document: bool) -> Selection:
+    """The ``changed`` or ``base`` selection: the files git names, then the walk's test."""
     top = _work_tree(root)
-    return [real_path(top / rel) for rel in _diff_names(top, mode, base_ref)]
+    candidates = [real_path(top / rel) for rel in _diff_names(top, mode, base_ref)]
+    kept, dropped = _change_set(root, candidates)
+    unstaged = _unstaged(top, root, mode, kept)
+    return Selection(root, mode, tuple(kept), base_ref, document, tuple(dropped), unstaged)
 
 
 def _check_ref(base_ref: str | None) -> None:
@@ -203,5 +221,12 @@ def select(
     if mode == "full":
         files = tuple(tree_files(root))
         return Selection(root, mode, files, document=document, not_scanned=_unreadable(root))
-    kept, dropped = _change_set(root, _candidates(root, mode, base_ref, names or []))
-    return Selection(root, mode, tuple(kept), base_ref, document, tuple(dropped))
+    if mode == "files":
+        return _named(root, names or [], base_ref, document)
+    return _change_set_since(root, mode, base_ref, document)
+
+
+def _named(root: Path, names: list[str], base_ref: str | None, document: bool) -> Selection:
+    """The ``files`` selection: exactly the named files the walk reaches."""
+    kept, dropped = _change_set(root, [real_path(name) for name in names])
+    return Selection(root, "files", tuple(kept), base_ref, document, tuple(dropped))

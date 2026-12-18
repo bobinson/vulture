@@ -12,8 +12,11 @@ agents/shared/shared/offline/*                # the offline engine behind `vultu
 agents/shared/shared/sbom/*                   # dependency manifests, read for the SBOM part
 agents/shared/shared/crypto/*                 # cryptography policy and catalogs
 agents/shared/shared/tools/codeowners.py      # owner of a finding's file
-agents/shared/shared/tools/run_scope.py       # per-run scope of the walk: the cache clear hooks
+agents/shared/shared/tools/run_scope.py       # per-run scope of the walk: cache clear hooks, scan_only, the truncation record
 agents/shared/shared/lazy_exports.py          # SDK tools and package re-exports built on first use
+agents/shared/shared/testing/offline_engines.py  # requires_engine: the skip of a test after a fast rollback
+agents/shared/shared/testing/parity.py        # parity_keys: the server-parity key of the tests and the G4 gate
+agents/cwe/cwe_agent/offline_engine.py        # the cwe engine of `vulture check`
 agents/shared/shared/text_safety.py           # makes file names and text safe to print
 agents/shared/shared/transport/__init__.py    # the lazy transport; the other transport files are older code
 

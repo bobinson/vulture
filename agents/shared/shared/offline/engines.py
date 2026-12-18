@@ -19,7 +19,10 @@ from typing import Any, NamedTuple
 from shared.offline.selection import Selection
 from shared.tools.file_scanner import record_reads
 
-ENGINES: dict[str, str] = {"cbom": "cbom_agent.offline_engine:ENGINE"}
+ENGINES: dict[str, str] = {
+    "cwe": "cwe_agent.offline_engine:ENGINE",
+    "cbom": "cbom_agent.offline_engine:ENGINE",
+}
 
 
 class EngineResult(NamedTuple):
@@ -46,10 +49,15 @@ class EngineRun(NamedTuple):
     read: frozenset[str] = frozenset()
 
 
+def resolve(spec: str) -> Any:
+    """The object ``spec`` (``"module:attribute"``) names, imported now."""
+    module, _, attr = spec.partition(":")
+    return getattr(importlib.import_module(module), attr)
+
+
 def load(name: str) -> Any:
     """The engine object registered for ``name``, imported now."""
-    module, _, attr = ENGINES[name].partition(":")
-    return getattr(importlib.import_module(module), attr)
+    return resolve(ENGINES[name])
 
 
 def run_engine(name: str, selection: Selection) -> EngineRun:

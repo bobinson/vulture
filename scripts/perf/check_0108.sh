@@ -95,14 +95,24 @@ median() { sort -n "$1" | awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }
 
 # --- running things ---------------------------------------------------------
 
-# timed OUT COMMAND... — append "seconds peak-KB" to OUT. `check` exits 1 when
-# it blocks, which is a finished run; any other failure is returned, and so is
-# a run that printed nothing: it measured nothing.
-timed() {
-    local out=$1 code=0
-    shift
+# timed OUT COMMAND... — append "seconds peak-KB" to OUT. Any non-zero exit is
+# returned, and so is a run that printed nothing: it measured nothing.
+timed() { run_timed 0 "$@"; }
+
+# timed_check OUT COMMAND... — the same for a `check` run, which exits 1 when it
+# blocks: a finished run. Only a check may exit 1 (a baseline whose skill
+# crashed exits 1 too, and measured nothing).
+timed_check() { run_timed 1 "$@"; }
+
+# run_timed MAX_OK OUT COMMAND...
+run_timed() {
+    local ok=$1 out=$2 code=0
+    shift 2
     /usr/bin/time -o "$WORK/time" -f '%e %M' "$@" >"$WORK/stdout" 2>"$WORK/stderr" || code=$?
-    [ "$code" -le 1 ] || return "$code"
+    if [ "$code" -gt "$ok" ]; then
+        echo "exit $code from: $*" >>"$WORK/stderr"
+        return "$code"
+    fi
     [ -s "$WORK/stdout" ] || { echo "no output from: $*" >>"$WORK/stderr"; return 1; }
     tail -n 1 "$WORK/time" >>"$out"
 }
@@ -125,7 +135,7 @@ peak_mb() { awk '$2 > max { max = $2 } END { printf "%.0f", max / 1024 }' "$1"; 
 # cbom_check OUT CHECKOUT — the Python entry alone, with that checkout's agents.
 cbom_check() {
     local agents=$2/agents
-    timed "$1" "$PY" -I -c "$CHECK_MAIN" "$agents/shared" "$agents/cwe" "$agents/cbom" \
+    timed_check "$1" "$PY" -I -c "$CHECK_MAIN" "$agents/shared" "$agents/cwe" "$agents/cbom" \
         --types cbom --root "$REPO"
 }
 
@@ -179,7 +189,7 @@ cleanup() {
 # falls on both.
 g1_round() {
     timed "$WORK/g1.base" "$PY" -I "$WORK/s0/scripts/perf/check_0108_helper.py" baseline --root "$REPO" &&
-        timed "$WORK/g1.check" "$VULTURE" check --types cwe --root "$REPO"
+        timed_check "$WORK/g1.check" "$VULTURE" check --types cwe --root "$REPO"
 }
 
 gate_G1() {
@@ -197,7 +207,7 @@ gate_G1b() {
     local peak
     helper large-tree --dir "$WORK/large-tree" >/dev/null || { cannot_run G1b "$(why)"; return; }
     # The tree takes longer than the default time limit of an offline check.
-    if VULTURE_AGENT_MAX_AUDIT_SECONDS=0 timed "$WORK/g1b" "$VULTURE" check --types cwe --root "$WORK/large-tree"; then
+    if VULTURE_AGENT_MAX_AUDIT_SECONDS=0 timed_check "$WORK/g1b" "$VULTURE" check --types cwe --root "$WORK/large-tree"; then
         peak=$(peak_mb "$WORK/g1b")
         report G1b "${peak}MB" "${G1B_RSS_MB}MB" "$(verdict "$peak <= $G1B_RSS_MB")" "$(median "$WORK/g1b")s"
     else
@@ -237,7 +247,7 @@ hook_gate() {
     mkdir -p "$clone/perf_g3"
     cp "$REPO"/scripts/perf/fixtures/g3/* "$clone/perf_g3/"
     git -C "$clone" add perf_g3
-    repeat 5 timed "$WORK/g3.$1" "$VULTURE" check --types cwe --changed --root "$clone" ||
+    repeat 5 timed_check "$WORK/g3.$1" "$VULTURE" check --types cwe --changed --root "$clone" ||
         { cannot_run G3 "$1: $(why)"; return; }
     walks=$(helper walks --types cwe --changed --root "$clone") || { cannot_run G3 "$1: $(why)"; return; }
     took=$(median "$WORK/g3.$1")
@@ -250,7 +260,7 @@ gate_G3b() {
     local took
     clone_at vulture "$REPO" "$S0" || { cannot_run G3b "$(why)"; return; }
     git -C "$WORK/vulture" reset -q
-    repeat 5 timed "$WORK/g3b" "$VULTURE" check --types cbom --changed --root "$WORK/vulture" ||
+    repeat 5 timed_check "$WORK/g3b" "$VULTURE" check --types cbom --changed --root "$WORK/vulture" ||
         { cannot_run G3b "$(why)"; return; }
     took=$(median "$WORK/g3b")
     report G3b "$took" "$G3B_S" "$(verdict "$took <= $G3B_S")" "nothing staged"
@@ -275,9 +285,12 @@ gate_G5() {
         "cbom ${check}s, baseline ${base}s, peak $(peak_mb "$WORK/g5.check")MB"
 }
 
-# cbom_seconds TYPES OUT
+# cbom_seconds TYPES OUT — fails when the answer holds no cbom time (a missing
+# time is not 0 seconds).
 cbom_seconds() {
-    helper engine-times --types "$1" --root "$REPO" >"$WORK/engines" && jq .engine_s.cbom "$WORK/engines" >>"$2"
+    helper engine-times --types "$1" --root "$REPO" >"$WORK/engines" || return
+    jq -e '.engine_s.cbom | numbers' "$WORK/engines" >>"$2" ||
+        { echo "engine-times for $1 gave no cbom time: $(jq -c . "$WORK/engines")" >>"$WORK/stderr"; return 1; }
 }
 
 g6_round() { cbom_seconds cwe,cbom "$WORK/g6.beside" && cbom_seconds cbom "$WORK/g6.alone"; }
@@ -334,10 +347,18 @@ check_gates() {
     done
 }
 
+# A run that names no gate measured nothing: a FAIL, never a silent pass.
+some_gate() {
+    [ -n "${GATES// /}" ] && return
+    report gates - - FAIL "no gate to run (of: $ALL_GATES)"
+    exit 1
+}
+
 main() {
     local tool g
     parse "$@"
     check_gates
+    some_gate
     for tool in git go jq /usr/bin/time; do
         command -v "$tool" >/dev/null || die "$tool is missing"
     done

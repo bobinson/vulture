@@ -134,10 +134,17 @@ def _coverage(selection: Selection, runs: list[EngineRun], listed: set[str]) -> 
     return scanned, skipped
 
 
+def _status(run: EngineRun) -> str:
+    """``failed`` on an engine error; else ``partial`` when the engine says so
+    (a skill engine, design §4.2 step 8; cbom has no such key); else ``complete``."""
+    if run.result.errors:
+        return "failed"
+    return "partial" if run.result.inventory.get("partial") else "complete"
+
+
 def _engine_block(run: EngineRun) -> dict:
-    errors = list(run.result.errors)
-    return {"type": run.type, "status": "failed" if errors else "complete",
-            "errors": errors, "inventory": run.result.inventory}
+    return {"type": run.type, "status": _status(run),
+            "errors": list(run.result.errors), "inventory": run.result.inventory}
 
 
 def _section_policy(section: Any) -> Any:
@@ -154,6 +161,8 @@ def _selection_block(selection: Selection) -> dict:
     block: dict[str, Any] = {"mode": selection.mode}
     if selection.base_ref is not None:
         block["base_ref"] = selection.base_ref
+    if selection.unstaged:
+        block["unstaged"] = list(selection.unstaged)
     return block
 
 
@@ -205,9 +214,38 @@ def _not_scanned_note(entry: dict) -> str:
     return f"not scanned: {entry['path']} ({entry['reason']})"
 
 
+def _outside_note(engine: dict) -> str:
+    """One line for an engine that counted selected files outside its file set."""
+    n = engine["inventory"].get("outside_file_set")
+    return f"{engine['type']}: {n} selected files are outside its file set" if n else ""
+
+
+_NAMED = 10  # staged files named in the unstaged note; the rest are counted
+
+
+def _unstaged_notes(selection: dict) -> list[str]:
+    """The one note for staged files that also have unstaged changes (design §4.11)."""
+    names = selection.get("unstaged") or []
+    return [_unstaged_note(names)] if names else []
+
+
+def _unstaged_note(names: list[str]) -> str:
+    files = "file also has" if len(names) == 1 else "files also have"
+    return (f"note: {len(names)} staged {files} unstaged changes; their working-tree copies "
+            f"were checked, not the staged ones: {_named(names)}")
+
+
+def _named(names: list[str]) -> str:
+    """At most ``_NAMED`` names, then how many more."""
+    more = f" and {len(names) - _NAMED} more" if len(names) > _NAMED else ""
+    return ", ".join(names[:_NAMED]) + more
+
+
 def _notes(report: dict) -> Iterable[str]:
     errors = (f"ERROR: {e}" for engine in report["engines"] for e in engine["errors"])
-    return chain(errors, map(_not_scanned_note, report["not_scanned"]))
+    outside = filter(None, map(_outside_note, report["engines"]))
+    return chain(errors, outside, _unstaged_notes(report["selection"]),
+                 map(_not_scanned_note, report["not_scanned"]))
 
 
 def _emit(report: dict, code: int) -> int:

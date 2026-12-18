@@ -63,6 +63,7 @@ test-mcp:
 test-scripts:
 	sh scripts/tests/test_make_targets.sh
 	sh scripts/tests/test_check_matrix_types.sh
+	sh scripts/tests/test_check_0108_perf.sh
 
 # Race detector on the concurrency-bearing packages. Feature 0071 added a
 # per-audit event broadcaster with a fan-out goroutine per subscriber; none of
