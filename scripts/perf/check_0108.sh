@@ -16,11 +16,13 @@
 #   --large-commit   the commit of the large clone that G3 scans
 #
 # Prints one line per measurement, `G<n> <value> <limit> PASS|FAIL <detail>`,
-# and exits 1 when any line is a FAIL. A gate that cannot run (no commit
+# and exits 1 when any line is a FAIL. A `G<n> <value> - INFO <detail>` line is
+# a record only: it never passes or fails. A gate that cannot run (no commit
 # given, no large repository, an engine that does not exist yet) is a FAIL
 # with its reason, never a PASS.
 #
-#   G1   check --types cwe against the same skills at --s0: time ratio, memory
+#   G1   check --types cwe against the same skills at --s0: time ratio, memory;
+#        INFO: the same check against the skills at HEAD (the wrapper's cost)
 #   G1b  the same check on 1,500 files of 500 KB: memory (about 15 minutes)
 #   G2   the import time of the cwe and xss skill packages
 #   G3   check --types cwe --changed with 3 staged files, in both clones
@@ -84,6 +86,9 @@ report() {
 }
 
 cannot_run() { report "$1" - - FAIL "$2"; }
+
+# record GATE VALUE DETAIL — a line for the record: never a PASS or a FAIL.
+record() { printf '%s %s - INFO %s\n' "$@"; }
 
 calc() { awk "BEGIN { printf \"%.3f\", $1 }"; }
 
@@ -189,11 +194,12 @@ cleanup() {
 # falls on both.
 g1_round() {
     timed "$WORK/g1.base" "$PY" -I "$WORK/s0/scripts/perf/check_0108_helper.py" baseline --root "$REPO" &&
-        timed_check "$WORK/g1.check" "$VULTURE" check --types cwe --root "$REPO"
+        timed_check "$WORK/g1.check" "$VULTURE" check --types cwe --root "$REPO" &&
+        timed "$WORK/g1.head" "$PY" -I "$REPO/scripts/perf/check_0108_helper.py" baseline --root "$REPO"
 }
 
 gate_G1() {
-    local base check ratio peak
+    local base check ratio peak head
     { s0_worktree && repeat 3 g1_round; } || { cannot_run G1 "$(why)"; return; }
     base=$(median "$WORK/g1.base")
     check=$(median "$WORK/g1.check")
@@ -201,6 +207,8 @@ gate_G1() {
     peak=$(peak_mb "$WORK/g1.check")
     report G1 "$ratio" "$G1_RATIO" "$(verdict "$ratio <= $G1_RATIO")" "check ${check}s, baseline ${base}s"
     report G1 "${peak}MB" "${G1_RSS_MB}MB" "$(verdict "$peak <= $G1_RSS_MB")" "peak memory"
+    head=$(median "$WORK/g1.head")
+    record G1 "$(calc "$check / $head")" "check over the skills at HEAD (${head}s): the wrapper's cost"
 }
 
 gate_G1b() {
@@ -247,6 +255,9 @@ hook_gate() {
     mkdir -p "$clone/perf_g3"
     cp "$REPO"/scripts/perf/fixtures/g3/* "$clone/perf_g3/"
     git -C "$clone" add perf_g3
+    # `git commit` refreshes the index before it runs a pre-commit hook; so does
+    # this, so the time does not depend on which gate touched the clone first.
+    git -C "$clone" update-index -q --refresh
     repeat 5 timed_check "$WORK/g3.$1" "$VULTURE" check --types cwe --changed --root "$clone" ||
         { cannot_run G3 "$1: $(why)"; return; }
     walks=$(helper walks --types cwe --changed --root "$clone") || { cannot_run G3 "$1: $(why)"; return; }

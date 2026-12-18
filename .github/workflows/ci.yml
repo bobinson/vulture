@@ -126,6 +126,8 @@ jobs:
         run: sudo apt-get install -y time
       - name: the 0108 perf gate script never passes a gate that measured nothing
         run: sh scripts/tests/test_check_0108_perf.sh
+      - name: the 0108 perf gate script times G3 on a fresh index and records the wrapper cost
+        run: sh scripts/tests/test_check_0108_perf_method.sh
 
   build-backend:
     runs-on: ubuntu-latest
