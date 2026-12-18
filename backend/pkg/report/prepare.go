@@ -43,7 +43,8 @@ func RenderPreparedText(w io.Writer, p Prepared, o TextOptions) error {
 	return writeText(w, p.r, o)
 }
 
-// RenderText writes r as text to w with o (feature 0108 §5.3).
+// RenderText writes r as text to w with o (feature 0108 §5.3). The CLI calls
+// RenderPreparedText; RenderText is the one-call form the tests use.
 func RenderText(w io.Writer, r Report, o TextOptions) error {
 	return RenderPreparedText(w, Prepare(r), o)
 }

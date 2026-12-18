@@ -36,13 +36,15 @@ import (
 // Feature 0091 moved the body to pathutil.RelToRoot without changing a byte of
 // its behaviour: target identity has to strip the same kind of prefix from the
 // same kind of path, and two copies of "what does it mean to be under this
-// root" is how the two answers start disagreeing.
+// root" is how the two answers start disagreeing. Only path_canon_test.go
+// calls it now: since feature 0108 findingkey.Site makes the path relative.
 func canonicalFindingPath(filePath, root string) string {
 	return pathutil.RelToRoot(filePath, root)
 }
 
 // isFineGrainedCategory reports whether a category names a single weakness
-// (findingkey.FineGrained).
+// (findingkey.FineGrained). Only path_canon_test.go calls it; the key itself
+// calls findingkey.FineGrained.
 func isFineGrainedCategory(category string) bool {
 	return findingkey.FineGrained(category)
 }

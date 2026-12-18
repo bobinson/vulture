@@ -1400,7 +1400,8 @@ func deduplicateStrings(ss []string) []string {
 // "Hardcoded API key detected" — emitted by separate detectors at the
 // same site — collapse into one finding. Related CWE ids are folded to
 // their taxonomy family (feature 0058 R5b). Feature 0108 moved the key to
-// findingkey.Site; root "" is this form.
+// findingkey.Site; root "" is this form. Only the tests call it now: the
+// dedup calls crossAgentKeyWithRoot.
 func crossAgentKey(f model.Finding) string {
 	return findingkey.Site(siteFields(f), "")
 }

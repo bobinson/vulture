@@ -172,13 +172,15 @@ func writeOutputs(env checkEnv, specs []outputSpec, src renderSource) bool {
 }
 
 // writeOutput writes one output of rep without colour; it prepares rep
-// itself.
+// itself. Test entry point (check_cov_test.go and the frozen
+// check_outputs_0108_test.go); the CLI itself calls writePrepared.
 func writeOutput(stdout io.Writer, s outputSpec, raw []byte, rep report.Report) error {
 	return writePrepared(stdout, s, sourceOf(raw, rep, report.TextOptions{}))
 }
 
 // renderOutput writes one format of rep without colour; it prepares rep
-// itself.
+// itself. Test entry point (check_cov_test.go and the frozen
+// check_outputs_0108_test.go); the CLI itself calls renderPrepared.
 func renderOutput(w io.Writer, format string, raw []byte, rep report.Report) error {
 	return renderPrepared(w, format, sourceOf(raw, rep, report.TextOptions{}))
 }
