@@ -242,7 +242,7 @@ def _chunks(names: list[str]) -> list[list[str]]:
     return [[name for _end, name in run] for _key, run in runs]
 
 
-def _change_set_since(root: Path, mode: str, base_ref: str | None, document: bool) -> Selection:
+def _git_change_set(root: Path, mode: str, base_ref: str | None, document: bool) -> Selection:
     """The ``changed`` or ``base`` selection: the files git names, then the walk's test."""
     top = _work_tree(root)
     spelled = {real_path(top / rel): rel for rel in _diff_names(top, mode, base_ref)}
@@ -271,11 +271,11 @@ def select(
         files = tuple(tree_files(root))
         return Selection(root, mode, files, document=document, not_scanned=_unreadable(root))
     if mode == "files":
-        return _named(root, names or [], base_ref, document)
-    return _change_set_since(root, mode, base_ref, document)
+        return _named(root, names or [], document)
+    return _git_change_set(root, mode, base_ref, document)
 
 
-def _named(root: Path, names: list[str], base_ref: str | None, document: bool) -> Selection:
+def _named(root: Path, names: list[str], document: bool) -> Selection:
     """The ``files`` selection: exactly the named files the walk reaches."""
     kept, dropped = _change_set(root, [real_path(name) for name in names])
-    return Selection(root, "files", tuple(kept), base_ref, document, tuple(dropped))
+    return Selection(root, "files", tuple(kept), document=document, not_scanned=tuple(dropped))

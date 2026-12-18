@@ -127,14 +127,14 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         raise CheckError(_NETWORK)
     args.types = _types(args.types)
     args.mode = _mode(args)
+    _write_rules(args)
     args.known = _known(args)
     return args
 
 
 def _known(args: argparse.Namespace) -> dict[str, list[int]] | None:
-    """The line lists of the ``--baseline`` file (``None`` without it), after
-    the rules of the two baseline flags. A bad file is a usage error."""
-    _write_rules(args)
+    """The line lists of the ``--baseline`` file (``None`` without it). A bad
+    file is a usage error."""
     return None if args.baseline is None else baseline.load(args.baseline)
 
 
@@ -256,22 +256,22 @@ def _floor(gate: str | None, exit_on: str | None) -> str | None:
     return None if exit_on == NO_GATE else exit_on
 
 
-def _judge(runs: list[EngineRun], exit_on: str | None, selected: int) -> list[_Judged]:
+def _judge(runs: list[EngineRun], exit_on: str | None, selected_count: int) -> list[_Judged]:
     """Each engine's rows, floor and blocking positions. The verdict, every
     ``summary.blocking`` and ``blocking_rows`` all come from here, so they agree."""
     judged: list[_Judged] = []
     start = 0
     for run in runs:
         rows, floor = _rows(run), _floor(run.gate, exit_on)
-        judged.append(_Judged(run, rows, floor, _positions(rows, floor, start, selected)))
+        judged.append(_Judged(run, rows, floor, _positions(rows, floor, start, selected_count)))
         start += len(rows)
     return judged
 
 
-def _positions(rows: list[dict], floor: str | None, start: int, selected: int) -> list[int]:
+def _positions(rows: list[dict], floor: str | None, start: int, selected_count: int) -> list[int]:
     """The positions of ``rows`` (the first at ``start``) that block. Nothing blocks
     without a floor, nor in a run that selected no file (F13: verdict ``no_files``)."""
-    if not (floor and selected):
+    if not (floor and selected_count):
         return []
     return [start + i for i in _new_blocking(rows, floor)]
 
@@ -282,9 +282,9 @@ def _new_blocking(rows: list[dict], floor: str) -> list[int]:
     return [i for i in blocking_positions(rows, floor) if not rows[i].get("baseline")]
 
 
-def _gated_but_empty(mode: str, selected: int, floors: Iterable[str | None]) -> bool:
+def _gated_but_empty(mode: str, selected_count: int, floors: Iterable[str | None]) -> bool:
     """A full run that selected no file while a floor applies (design §7, F22)."""
-    return mode == "full" and not selected and any(floors)
+    return mode == "full" and not selected_count and any(floors)
 
 
 def _error(selection: Selection, judged: list[_Judged]) -> bool:
@@ -526,10 +526,10 @@ def _unstaged_notes(selection: dict) -> list[str]:
 def _unstaged_note(names: list[str]) -> str:
     files = "file also has" if len(names) == 1 else "files also have"
     return (f"note: {len(names)} staged {files} unstaged changes; their working-tree copies "
-            f"were checked, not the staged ones: {_named(names)}")
+            f"were checked, not the staged ones: {_name_list(names)}")
 
 
-def _named(names: list[str]) -> str:
+def _name_list(names: list[str]) -> str:
     """At most ``_NAMED`` names, then how many more."""
     more = f" and {len(names) - _NAMED} more" if len(names) > _NAMED else ""
     return ", ".join(names[:_NAMED]) + more
