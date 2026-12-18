@@ -55,6 +55,10 @@ type Finding struct {
 	// Baseline is findings[].baseline: true for a row the --baseline file
 	// matched, false for a new one, nil without --baseline (feature 0108 §5.2).
 	Baseline *bool `json:"baseline,omitempty"`
+	// Engines is set only on a row the render-time fold shows for several
+	// engines: one entry per folded row, the shown one first. It is never
+	// read from or written to the wire (feature 0108 §5.6).
+	Engines []EngineHit `json:"-"`
 
 	// raw is the identity as given, kept by sanitize so the SARIF
 	// fingerprint and URI match the stored finding.
