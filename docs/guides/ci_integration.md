@@ -425,7 +425,7 @@ jobs:
 
       - name: Install Vulture (native, with the Python runtime)
         env:
-          VULTURE_USE_SYSTEM_PYTHON: "1"   # fail if no Python 3.14+ is found
+          VULTURE_USE_SYSTEM_PYTHON: "1"   # fail if no Python 3.14 is found
         run: |
           curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -497,7 +497,8 @@ Notes on the example:
 - To pin a release, set `VULTURE_VERSION: vX.Y.Z` next to
   `VULTURE_USE_SYSTEM_PYTHON` in the install step.
 - `.github/workflow-examples/vulture-audit.yml` has a shorter, commented-out
-  version to add to the server audit job.
+  version (the `cwe` step with the SARIF upload, and the `cbom` step) to add
+  to the server audit job.
 
 **Moving from the older CBOM recipe.** It uploaded its SARIF with
 `category: vulture-cbom`. From this release on, Vulture's SARIF names its own
@@ -516,9 +517,11 @@ so its alerts do not stay open.
 
       - name: CWE check of the changed files
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           vulture check --types cwe --exit-on high \
-            --base "origin/${{ github.base_ref }}" \
+            --base "origin/$BASE_REF" \
             --output github --output md=vulture.md
 
       - name: Job summary
@@ -596,30 +599,40 @@ A project with old findings can turn the gate on today with a baseline:
 1. Once, on the default branch, write it and commit it:
    `vulture check --types cwe --exit-on high --write-baseline .vulture-baseline.json`.
    It refuses a run where an engine failed or is partial (a file too large,
-   minified, cut by `VULTURE_MAX_FILES` or in a folder it cannot read; long
-   lines skipped, see `VULTURE_CWE778_MAX_LINE_CHARS`), and names each cause
-   with its fix.
+   minified, cut by `VULTURE_MAX_FILES`, unreadable or in a folder it cannot
+   read, or gone during the run; long lines skipped, see
+   `VULTURE_CWE778_MAX_LINE_CHARS`), and a run that selected no file, and
+   names each cause with its fix. An existing baseline file then stays as it
+   was. `cbom` stays `complete` when it could not read a file, so its
+   `not scanned` lines do not stop the write: check them first.
 2. Pull-request jobs read the baseline **from the base branch**, into a path
    outside the checkout, so a pull request cannot widen its own baseline:
 
    ```yaml
       - name: Baseline from the base branch
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if git show "origin/${{ github.base_ref }}:.vulture-baseline.json" \
+          if git show "origin/$BASE_REF:.vulture-baseline.json" \
                > "$RUNNER_TEMP/vulture-baseline.json" 2>/dev/null; then
-            echo "VULTURE_BASELINE_ARGS=--baseline $RUNNER_TEMP/vulture-baseline.json" >> "$GITHUB_ENV"
+            echo "BASELINE_ARGS=--baseline $RUNNER_TEMP/vulture-baseline.json" >> "$GITHUB_ENV"
           fi
 
       - name: CWE check of the changed files
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          vulture check --types cwe --exit-on high $VULTURE_BASELINE_ARGS \
-            --base "origin/${{ github.base_ref }}" \
+          vulture check --types cwe --exit-on high $BASELINE_ARGS \
+            --base "origin/$BASE_REF" \
             --output github --output md=vulture.md
    ```
 
    While the base branch has no baseline, the job runs without `--baseline`.
+   `BASELINE_ARGS` is a plain shell variable of this recipe; Vulture does not
+   read it. The base branch name reaches the script through `env:`, not as
+   `${{ }}` text inside `run:`, as GitHub's hardening guide advises.
 3. A new baseline entry lands in its own pull request that a code owner
    approves. `# nosec` on the line is the visible alternative.
 
@@ -627,22 +640,26 @@ With this recipe, a pull request that edits its own `.vulture-baseline.json`
 does not change its own gate.
 
 The baseline file holds fingerprints and line numbers only, so a reviewer
-cannot read what it hides. `.vultureignore` and every `.gitignore` can hide
-findings too, and each can arrive in the same pull request as the code it
-hides. Put them under code owners (a `.gitignore` with no leading slash, so
-every depth matches):
+cannot read what it hides. `.vultureignore`, every `.gitignore` and every
+`pyvenv.cfg` (the walk skips the folder that holds one) can hide findings
+too, and each can arrive in the same pull request as the code it hides. Put
+them under code owners (a name with no leading slash, so every depth
+matches):
 
 ```
 # .github/CODEOWNERS
 /.vulture-baseline.json  @your-org/security
 /.vultureignore          @your-org/security
 .gitignore               @your-org/security
+pyvenv.cfg               @your-org/security
 ```
 
-CODEOWNERS also covers a deleted root `.vultureignore`, which `check` never
-names. In a `--base`, `--changed` or file-name run, `check` names the root
-`.vultureignore`, every `.gitignore` and the `--baseline` file among the
-files checked in one stderr note (`note: this change edits files that can
+CODEOWNERS also covers a deleted root `.vultureignore`, which a `--changed`
+or `--base` run does not name (git lists no deletion there). In a `--base`,
+`--changed` or file-name run, `check` names the root `.vultureignore`, every
+`.gitignore` and `pyvenv.cfg`, and the `--baseline` file (and, when it is a
+symlink, the file it points to, if under the root) among the files checked
+in one stderr note (`note: this change edits files that can
 hide findings: ...; have them reviewed`) and in the JSON key
 `suppressors_changed`. The note does not change the exit code. With the
 recipe above, `--baseline` names the copy outside the checkout, so the note
@@ -668,7 +685,7 @@ with its own report. Gate CI with the direct whole-repository recipe above
 
 | Code | Meaning |
 |------|---------|
-| 0 | Pass, or no files to check. Always 0 with `--exit-on none` |
+| 0 | Pass, or no files to check. With `--exit-on none` no finding blocks, so a run without an error exits 0 (an error is still exit 2) |
 | 1 | A finding is at or above its engine's gate: `--exit-on`, else the engine's own (`cwe`: `high`; `cbom`: never) |
 | 2 | The check failed: usage error, git error, engine error, the time limit, an output or the baseline could not be written, or a gated whole-repository run selected no file |
 
