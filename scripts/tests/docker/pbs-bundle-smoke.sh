@@ -45,9 +45,9 @@ esac
 
 FIXDIR=$(cd "$(dirname "$TARBALL")" && pwd)
 TARNAME=$(basename "$TARBALL")
-# Derive the version install.sh expects from the tarball name:
-# vulture-<version>-<os>-<arch>.tar.gz
-VER=$(printf '%s' "$TARNAME" | sed -E 's/^vulture-(.*)-(linux|darwin)-(amd64|arm64)\.tar\.gz$/\1/')
+# shellcheck source=scripts/tests/docker/offline-install.sh
+. "$REPO/scripts/tests/docker/offline-install.sh"
+VER=$(tarball_version "$TARNAME")
 
 echo "==> [pbs/$DISTRO] OFFLINE install bundled tarball ($TARNAME, ver=$VER); prove agents run on bundled python3.14"
 docker run --rm --network none \
@@ -62,20 +62,10 @@ docker run --rm --network none \
         exit 1
     fi
 
-    # Writable copy + offline companion fixtures (empty .sig OK w/ ALLOW_UNSIGNED).
-    mkdir -p /work && cp "/fix/$TARNAME" /work/
-    ( cd /work && sha256sum "$TARNAME" > SHA256SUMS && : > "${TARNAME%.tar.gz}.sig" )
-
-    export VULTURE_HOME=/root/.vulture
-    export VULTURE_OFFLINE_TARBALL="/work/$TARNAME"
-    export VULTURE_VERSION="$VER"          # skip the GitHub releases API
-    export VULTURE_ALLOW_UNSIGNED=true
-    export VULTURE_NO_UPDATE_CHECK=true
-    # NOTE: VULTURE_USE_SYSTEM_PYTHON is left UNSET. A bundled interpreter must
-    # be detected on its own; we never opt into system python (there is none).
-
-    sh /repo/install.sh >/tmp/install.log 2>&1 \
-        || { echo "FAIL [pbs] install.sh failed:"; cat /tmp/install.log; exit 1; }
+    # Offline install. VULTURE_USE_SYSTEM_PYTHON is left UNSET (""): a bundled
+    # interpreter must be detected on its own; there is no system python.
+    . /repo/scripts/tests/docker/offline-install.sh
+    offline_install "$TARNAME" "$VER" "" || { echo "FAIL [pbs] install.sh failed (log above)"; exit 1; }
 
     PYBIN="$VULTURE_HOME/runtime/python/bin/python3.14"
 

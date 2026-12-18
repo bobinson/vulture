@@ -27,6 +27,8 @@ set -uf
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 CASES="$HERE/check-matrix"
+# shellcheck source=scripts/tests/docker/offline-install.sh
+. "$HERE/offline-install.sh"
 
 fail() { echo "FAIL $*" >&2; }
 
@@ -81,11 +83,9 @@ INNER='
 set -eu
 fail() { echo "FAIL $*" >&2; exit 1; }
 if command -v python3 >/dev/null 2>&1; then echo "note: host python3 $(command -v python3)"; else echo "note: no host python3"; fi
-mkdir -p /work && cp "/fix/$TARNAME" /work/
-( cd /work && sha256sum "$TARNAME" > SHA256SUMS && : > "${TARNAME%.tar.gz}.sig" )
-export HOME=/root VULTURE_HOME=/root/.vulture VULTURE_OFFLINE_TARBALL="/work/$TARNAME" \
-    VULTURE_VERSION="$VER" VULTURE_ALLOW_UNSIGNED=true VULTURE_NO_UPDATE_CHECK=true
-sh /repo/install.sh >/tmp/install.log 2>&1 || { cat /tmp/install.log; fail "install.sh"; }
+export HOME=/root
+. /repo/scripts/tests/docker/offline-install.sh
+offline_install "$TARNAME" "$VER" "" || fail "install.sh"
 VUL="$HOME/.local/bin/vulture"
 [ -L "$VUL" ] || fail "no ~/.local/bin/vulture symlink"
 sh /repo/scripts/tests/docker/check-matrix.sh --run-cases "$VUL"
@@ -102,7 +102,7 @@ run_matrix() {
     repo=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
     fixdir=$(CDPATH='' cd -- "$(dirname -- "$tarball")" && pwd)
     tarname=$(basename -- "$tarball")
-    version=$(printf '%s' "$tarname" | sed -E 's/^vulture-(.*)-(linux|darwin)-(amd64|arm64)\.tar\.gz$/\1/')
+    version=$(tarball_version "$tarname")
     passed=0
     for image; do
         echo "==> $image"

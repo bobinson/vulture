@@ -54,7 +54,7 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
-        run: shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/perf/*.sh scripts/tests/*.sh scripts/tests/docker/check-matrix.sh scripts/tests/docker/check-matrix/*.sh
+        run: shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/perf/*.sh scripts/tests/*.sh scripts/tests/docker/check-matrix.sh scripts/tests/docker/check-matrix/*.sh scripts/tests/docker/offline-install.sh
       - name: install.sh branch tests
         run: sh scripts/tests/test_install_sh.sh
       - name: install.sh upgrade keeps user state
@@ -115,6 +115,8 @@ jobs:
         run: sh scripts/tests/test_make_targets.sh
       - name: the install matrix takes its engine types from the binary
         run: sh scripts/tests/test_check_matrix_types.sh
+      - name: the docker scripts share one offline install
+        run: sh scripts/tests/test_offline_install_helper.sh
       - name: CI runs every shell test of make test-scripts
         run: sh scripts/tests/test_ci_runs_script_tests.sh
       # The perf gate test builds a small Go client and times it with GNU time.
