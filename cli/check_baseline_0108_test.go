@@ -164,12 +164,19 @@ func TestCheckUnknownFlagListsTheBaselineFlags_0108(t *testing.T) {
 
 // --- through the real main() ---
 
+// baselineCheckout0108 is a checkout whose engine stand-in records its
+// arguments in argsFile, prints a passing report of typ and exits 0.
+func baselineCheckout0108(t *testing.T, typ string) (bin, argsFile, dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	argsFile = filepath.Join(dir, "args.txt")
+	reportFile := writeFile0108(t, dir, "report.json", report0108(t, typ, "pass", nil))
+	return e2e0108Checkout(t, replyScript0108(argsFile, reportFile, "0")), argsFile, dir
+}
+
 func TestE2E_0108BaselineFlagsThroughMain(t *testing.T) {
 	typ := firstOffline0108(t)
-	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args.txt")
-	reportFile := writeFile0108(t, dir, "report.json", report0108(t, typ, "pass", nil))
-	bin := e2e0108Checkout(t, replyScript0108(argsFile, reportFile, "0"))
+	bin, argsFile, dir := baselineCheckout0108(t, typ)
 	read := filepath.Join(dir, "base branch", "baseline.json")
 	write := filepath.Join(dir, "new baseline.json")
 	for _, flag := range []struct{ name, value string }{{"--baseline", read}, {"--write-baseline", write}} {
@@ -193,10 +200,7 @@ func TestE2E_0108BaselineFlagsThroughMain(t *testing.T) {
 
 func TestE2E_0108WriteBaselineTargetRefusedThroughMain(t *testing.T) {
 	typ := firstOffline0108(t)
-	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args.txt")
-	reportFile := writeFile0108(t, dir, "report.json", report0108(t, typ, "pass", nil))
-	bin := e2e0108Checkout(t, replyScript0108(argsFile, reportFile, "0"))
+	bin, argsFile, _ := baselineCheckout0108(t, typ)
 	for name, target := range writeTargets0108(t) {
 		t.Run(name, func(t *testing.T) {
 			r := e2e0108Run(t, bin, 60*time.Second, nil, "check", "--types", typ, "--write-baseline", target)

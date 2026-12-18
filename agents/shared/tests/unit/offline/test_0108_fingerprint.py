@@ -27,9 +27,8 @@ from pathlib import Path
 import pytest
 
 from shared.offline import baseline, fingerprint
-from tests.unit.offline._support import AGENTS_DIR
+from tests.support.baseline_runs import VECTORS
 
-VECTORS = AGENTS_DIR.parent / "backend" / "pkg" / "findingid" / "testdata" / "v2_vectors.json"
 SURROGATE_ROW = "lone low surrogate in file_path"
 
 

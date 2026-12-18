@@ -36,8 +36,7 @@ The write goes through ``os.lstat``, ``tempfile.mkstemp`` in the target's
 folder, mode 0644, fsync and ``os.replace`` (P24): the tests patch
 ``os.replace`` and ``os.lstat`` by those names.
 
-Green at RED (guard): ``test_without_baseline_flags_no_row_is_marked``,
-``test_a_full_run_never_names_the_baseline_file``.
+Green at RED (guard): ``test_without_baseline_flags_no_row_is_marked``.
 """
 
 from __future__ import annotations
@@ -56,6 +55,7 @@ from tests.support.baseline_runs import (
     AST_NOTE,
     BAD_FILES,
     CHECK_ID,
+    CODE,
     KEY,
     LONG_NOTE,
     REMEDIES,
@@ -64,15 +64,18 @@ from tests.support.baseline_runs import (
     baseline_file,
     baseline_flags,
     both_flags_line,
+    change_set_args,
     document,
     engine,
     entries,
     fp,
     lines_naming,
+    lstat_as_regular,
     new_at,
     new_lines,
     one_usage_line,
     raw_file,
+    refuse_rename,
     row,
     rows_at,
     run,
@@ -80,8 +83,6 @@ from tests.support.baseline_runs import (
 from tests.support.fake_skills import engine_block
 from tests.support.gate_engines import CHANGE_NOTE, FILES_NOTE, hide_lines, the_note
 from tests.unit.offline._support import commit_all, git, init_repo, write
-
-CODE = "def a():\n    return 1\n"
 
 
 @pytest.fixture
@@ -155,7 +156,7 @@ def test_an_empty_baseline_loads(out: Path) -> None:
     assert baseline.load(raw_file(out / "base.json", document({}))) == {}
 
 
-def test_load_raises_check_error_on_abad_file(out: Path) -> None:
+def test_load_raises_check_error_on_a_bad_file(out: Path) -> None:
     from shared.offline.selection import CheckError
 
     with pytest.raises(CheckError):
@@ -221,13 +222,8 @@ def test_write_baseline_needs_a_full_run(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, repo: Path, out: Path, mode: str
 ) -> None:
     target = out / "new.json"
-    picks = {
-        "changed": ["--changed"],
-        "base": ["--base", "main"],
-        "files": [str(repo / "app/b.py")],
-    }
     engine(monkeypatch, "gate", [row(1)])
-    done = run(capsys, repo, "gate", "--write-baseline", str(target), *picks[mode])
+    done = run(capsys, repo, "gate", "--write-baseline", str(target), *change_set_args(repo, mode))
     assert (done.code, done.report) == (2, None), done.text
     assert "unrecognized arguments" not in done.err, done.err
     named = lines_naming(done.err, "--write-baseline")
@@ -350,12 +346,13 @@ def test_the_baseline_block_in_a_full_run(
 def test_rows_are_marked_in_place_on_the_engine_s_own_dicts(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path, out: Path
 ) -> None:
+    """Each non-rollup row gains ``baseline``; a rollup row gains nothing."""
     given = baseline_file(out / "base.json", [(row(0), [10])])
-    own = [row(10), row(40)]
+    own = [row(10), row(40), row(10, is_rollup=True)]
     engine(monkeypatch, "gate", own, shared=True)
     done = run(capsys, root, "gate", "--baseline", str(given))
     assert done.report is not None, done.text
-    assert baseline_flags(own) == [True, False]
+    assert baseline_flags(own) == [True, False, None]
 
 
 def test_matched_and_new_add_up_over_every_engine(
@@ -507,11 +504,7 @@ def test_an_existing_regular_target_is_replaced(
 
 
 def _refused(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture,
-    root: Path,
-    target: Path,
-    types: str = "partly",
+    capsys: pytest.CaptureFixture, root: Path, target: Path, types: str = "partly"
 ) -> tuple[object, str]:
     """The run without and with ``--write-baseline target``; the second run and
     the stderr lines the flag added. The flag must give exit 2, verdict error."""
@@ -541,7 +534,7 @@ def test_a_failed_or_partial_engine_refuses_the_write(
     target = out / "base.json"
     if existed:
         target.write_bytes(b"old baseline bytes\n")
-    _, added = _refused(monkeypatch, capsys, root, target)
+    _, added = _refused(capsys, root, target)
     assert "partly" in added, added
     if existed:
         assert target.read_bytes() == b"old baseline bytes\n"
@@ -554,7 +547,7 @@ def test_the_refusal_names_the_engine_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, root: Path, out: Path
 ) -> None:
     engine(monkeypatch, "partly", [row(1)], errors=["partly skill x failed: boom"])
-    _, added = _refused(monkeypatch, capsys, root, out / "base.json")
+    _, added = _refused(capsys, root, out / "base.json")
     assert "partly" in added and "boom" in added, added
 
 
@@ -563,7 +556,7 @@ def test_every_refused_engine_is_named(
 ) -> None:
     engine(monkeypatch, "partly", [row(1)], errors=["partly skill x failed: boom"])
     engine(monkeypatch, "halfway", [], inventory={"partial": True})
-    _, added = _refused(monkeypatch, capsys, root, out / "base.json", "partly,halfway")
+    _, added = _refused(capsys, root, out / "base.json", "partly,halfway")
     assert "partly" in added and "halfway" in added, added
 
 
@@ -573,7 +566,7 @@ def test_a_partial_engine_with_no_entry_names_both_causes(
 ) -> None:
     engine(monkeypatch, "partly", [row(1)], inventory={"partial": True}, say=say)
     target = out / "base.json"
-    done, added = _refused(monkeypatch, capsys, root, target)
+    done, added = _refused(capsys, root, target)
     assert say in done.err
     assert done.report["not_scanned"] == []
     assert "partly" in added, added
@@ -599,7 +592,7 @@ def test_each_not_scanned_entry_is_named_with_its_remedy(
         not_scanned=[{"path": "big/odd_name.py", "reason": reason}],
     )
     target = out / "base.json"
-    _, added = _refused(monkeypatch, capsys, root, target)
+    _, added = _refused(capsys, root, target)
     assert "partly" in added and "big/odd_name.py" in added and remedy in added, added
     assert not target.exists()
 
@@ -612,14 +605,7 @@ def test_a_failed_rename_leaves_the_old_file_and_no_temp_file(
 ) -> None:
     target = out / "base.json"
     target.write_bytes(b"old baseline bytes\n")
-    real = os.replace
-
-    def refuse(src, dst, *args, **kwargs):
-        if os.fspath(dst) == str(target):
-            raise OSError(28, "rename refused by the test")
-        return real(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(os, "replace", refuse)
+    refuse_rename(monkeypatch, target, "rename refused by the test")
     engine(monkeypatch, "gate", [row(10)])
     done = run(capsys, root, "gate", "--write-baseline", str(target))
     assert done.report is not None, done.text
@@ -698,17 +684,9 @@ def test_a_symlink_made_after_the_check_is_replaced_not_written_through(
     regular.write_text("x\n", encoding="utf-8")
     target = out / "base.json"
     target.symlink_to(pointed)
-    real = os.lstat
-
-    def as_if_regular(path, *args, **kwargs):
-        if os.fspath(path) == str(target):
-            return real(regular)
-        return real(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "lstat", as_if_regular)
     engine(monkeypatch, "gate", [])
-    done = run(capsys, root, "gate", "--write-baseline", str(target))
-    monkeypatch.setattr(os, "lstat", real)
+    with lstat_as_regular(target, regular):
+        done = run(capsys, root, "gate", "--write-baseline", str(target))
     assert done.report is not None, done.text
     assert (done.code, done.report["verdict"]) == (0, "pass"), done.text
     assert not target.is_symlink()
@@ -728,14 +706,7 @@ def test_write_raises_os_error_and_removes_its_temp_file(
     monkeypatch: pytest.MonkeyPatch, out: Path
 ) -> None:
     target = out / "base.json"
-    real = os.replace
-
-    def refuse(src, dst, *args, **kwargs):
-        if os.fspath(dst) == str(target):
-            raise OSError(5, "rename refused by the test")
-        return real(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(os, "replace", refuse)
+    refuse_rename(monkeypatch, target, "rename refused by the test")
     with pytest.raises(OSError, match="rename refused by the test"):
         baseline.write(target, [row(10)], "dev")
     assert entries(out) == []
@@ -820,13 +791,33 @@ def test_an_outside_copy_of_the_baseline_is_not_named(
 def test_a_full_run_never_names_the_baseline_file(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, repo: Path
 ) -> None:
-    """Green at RED (guard): a full run names nothing (§4.10); at RED the flag
-    is unknown, which also names nothing."""
+    """A full run cannot know what changed, so it names nothing (§4.10), even
+    when the ``--baseline`` file is staged under the root."""
     given = _staged_baseline(repo)
     engine(monkeypatch, "gate", [row(10)])
     done = run(capsys, repo, "gate", "--baseline", str(given))
+    assert done.report is not None, done.text
+    assert done.report["baseline"]["path"] == ".vulture-baseline.json"
     assert hide_lines(done.err) == []
-    assert "suppressors_changed" not in (done.report or {})
+    assert "suppressors_changed" not in done.report
+    assert (done.code, done.report["verdict"]) == (1, "blocked"), done.text
+
+
+def test_a_baseline_spelled_through_a_folder_link_is_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, repo: Path, out: Path
+) -> None:
+    """The ``--baseline`` file is compared after ``real_path`` (§4.10): a path
+    through a linked folder that resolves to the staged file is named."""
+    _staged_baseline(repo)
+    link = out / "checkout"
+    link.symlink_to(repo, target_is_directory=True)
+    engine(monkeypatch, "gate", [row(10)])
+    done = run(
+        capsys, repo, "gate", "--changed", "--baseline", str(link / ".vulture-baseline.json")
+    )
+    assert done.report is not None, done.text
+    assert done.report["suppressors_changed"] == [".vulture-baseline.json"]
+    assert ".vulture-baseline.json" in the_note(done.err, CHANGE_NOTE)
 
 
 def test_check_id_constant_is_the_pairing_fingerprint() -> None:

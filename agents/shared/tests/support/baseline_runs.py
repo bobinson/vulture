@@ -14,16 +14,23 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.support.gate_engines import gated
-from tests.unit.offline._support import FakeResult, run_check
+from tests.unit.offline._support import AGENTS_DIR, PLAIN, FakeResult, run_check
 
 SCHEMA = "vulture-baseline/1"
+
+# The shared v2 vector file, read by the Go and the Python tests.
+VECTORS = AGENTS_DIR.parent / "backend" / "pkg" / "findingid" / "testdata" / "v2_vectors.json"
+# The body of every fixture source file (the fake engines never read it).
+CODE = PLAIN
 
 # The one fingerprint of the pairing cases: every row of ``rows_at`` shares it.
 CHECK_ID = "fake.baseline.check"
@@ -116,6 +123,47 @@ def run(capsys: pytest.CaptureFixture, root: Path, types: str, *extra: str):
     """``vulture check --types <types> --root <root> <extra>`` in process (a
     usage error gives no report)."""
     return run_check(["--types", types, "--root", str(root), *extra], capsys)
+
+
+def change_set_args(repo: Path, mode: str) -> list[str]:
+    """The arguments of a run that is not full: ``--changed``, ``--base main``
+    or files mode naming the staged ``app/b.py``."""
+    return {
+        "changed": ["--changed"],
+        "base": ["--base", "main"],
+        "files": [str(repo / "app/b.py")],
+    }[mode]
+
+
+def refuse_rename(monkeypatch: pytest.MonkeyPatch, target: Path, message: str) -> None:
+    """``os.replace`` onto ``target`` raises ``OSError(message)``; every other
+    rename goes through."""
+    real = os.replace
+
+    def refuse(src: Any, dst: Any, *args: Any, **kwargs: Any) -> None:
+        if os.fspath(dst) == str(target):
+            raise OSError(28, message)
+        real(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", refuse)
+
+
+@contextmanager
+def lstat_as_regular(target: Path, regular: Path) -> Iterator[None]:
+    """Within the block, ``os.lstat(target)`` reports the regular file
+    ``regular``: a symlink put at ``target`` after Python's check."""
+    real = os.lstat
+
+    def as_if_regular(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        if os.fspath(path) == str(target):
+            return real(regular)
+        return real(path, *args, **kwargs)
+
+    os.lstat = as_if_regular
+    try:
+        yield
+    finally:
+        os.lstat = real
 
 
 def new_lines(before: str, after: str) -> str:

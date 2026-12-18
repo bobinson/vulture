@@ -27,7 +27,6 @@ The wording each case asserts is the one pinned in
 from __future__ import annotations
 
 import json
-import os
 import random
 import stat
 from collections.abc import Iterator
@@ -39,30 +38,33 @@ from shared.offline import fingerprint
 from tests.support.baseline_runs import (
     AST_NOTE,
     BAD_FILES,
+    CODE,
     LONG_NOTE,
     REMEDIES,
+    VECTORS,
     all_pairs_rule,
     bad_file,
     baseline_file,
+    baseline_flags,
     both_flags_line,
+    change_set_args,
     document,
     engine,
     entries,
     fp,
     lines_naming,
+    lstat_as_regular,
     new_lines,
     one_usage_line,
     raw_file,
+    refuse_rename,
     row,
     rows_at,
     run,
 )
 from tests.support.fake_skills import commit_all, engine_block, git, init_repo, neutral_root
 from tests.support.gate_engines import CHANGE_NOTE, hide_lines, the_note
-from tests.unit.offline._support import AGENTS_DIR, write
-
-CODE = "def a():\n    return 1\n"
-VECTORS = AGENTS_DIR.parent / "backend" / "pkg" / "findingid" / "testdata" / "v2_vectors.json"
+from tests.unit.offline._support import write
 
 
 @pytest.fixture
@@ -91,10 +93,6 @@ def repo(base: Path) -> Path:
     return repo
 
 
-def _flags(report: dict) -> list[bool]:
-    return [f["baseline"] for f in report["findings"]]
-
-
 # --- a CI job adopts a baseline -----------------------------------------------------------------
 
 
@@ -116,20 +114,23 @@ def test_a_ci_job_adopts_a_baseline_and_then_only_new_findings_block(
     assert entries(out) == ["base.json"]
 
     again = run(capsys, root, "gate", "--baseline", str(target))
+    assert again.report is not None, again.text
     assert (again.code, again.report["verdict"]) == (0, "pass"), again.text
-    assert _flags(again.report) == [True, True, True, True]
+    assert baseline_flags(again.report["findings"]) == [True, True, True, True]
     assert again.report["baseline"] == {"path": str(target), "matched": 4, "new": 0, "stale": 0}
     assert again.report["blocking_rows"] == []
 
     engine(monkeypatch, "gate", [row(10), row(30), row(50), other, noline])
     added = run(capsys, root, "gate", "--baseline", str(target))
+    assert added.report is not None, added.text
     assert (added.code, added.report["verdict"]) == (1, "blocked"), added.text
-    assert _flags(added.report) == [True, False, True, True, True]
+    assert baseline_flags(added.report["findings"]) == [True, False, True, True, True]
     assert added.report["blocking_rows"] == [1]
     assert engine_block(added.report, "gate")["summary"]["blocking"] == 1
 
     engine(monkeypatch, "gate", [row(10), noline])
     fixed = run(capsys, root, "gate", "--baseline", str(target))
+    assert fixed.report is not None, fixed.text
     assert (fixed.code, fixed.report["verdict"]) == (0, "pass"), fixed.text
     assert fixed.report["baseline"] == {"path": str(target), "matched": 2, "new": 0, "stale": 2}
 
@@ -291,13 +292,9 @@ def test_a_baseline_is_written_only_by_a_full_run(
 ) -> None:
     write(repo, "app/b.py", CODE)
     git(repo, "add", "app/b.py")
-    picks = {
-        "changed": ["--changed"],
-        "base": ["--base", "main"],
-        "files": [str(repo / "app/b.py")],
-    }
     engine(monkeypatch, "gate", [row(1)])
-    done = run(capsys, repo, "gate", "--write-baseline", str(out / "n.json"), *picks[mode])
+    target = str(out / "n.json")
+    done = run(capsys, repo, "gate", "--write-baseline", target, *change_set_args(repo, mode))
     assert (done.code, done.report) == (2, None), done.text
     assert "unrecognized arguments" not in done.err, done.err
     named = lines_naming(done.err, "--write-baseline")
@@ -358,14 +355,7 @@ def test_a_write_that_fails_keeps_the_old_baseline(
 ) -> None:
     target = out / "base.json"
     target.write_bytes(b"old baseline bytes\n")
-    real = os.replace
-
-    def refuse(src, dst, *args, **kwargs):
-        if os.fspath(dst) == str(target):
-            raise OSError(28, "no space left (test)")
-        return real(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(os, "replace", refuse)
+    refuse_rename(monkeypatch, target, "no space left (test)")
     engine(monkeypatch, "gate", [row(10)])
     done = run(capsys, root, "gate", "--write-baseline", str(target))
     assert done.report is not None, done.text
@@ -419,17 +409,9 @@ def test_a_symlink_swapped_in_after_the_check_is_replaced(
     regular.write_text("x\n", encoding="utf-8")
     target = out / "base.json"
     target.symlink_to(victim)
-    real = os.lstat
-
-    def as_if_regular(path, *args, **kwargs):
-        if os.fspath(path) == str(target):
-            return real(regular)
-        return real(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "lstat", as_if_regular)
     engine(monkeypatch, "gate", [row(10)])
-    done = run(capsys, root, "gate", "--write-baseline", str(target))
-    monkeypatch.setattr(os, "lstat", real)
+    with lstat_as_regular(target, regular):
+        done = run(capsys, root, "gate", "--write-baseline", str(target))
     assert done.report is not None, done.text
     assert done.code == 1, done.text
     assert not target.is_symlink()
