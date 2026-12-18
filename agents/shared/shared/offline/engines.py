@@ -42,11 +42,13 @@ class EngineResult(NamedTuple):
 
 class EngineRun(NamedTuple):
     """One engine's outcome in a check run; ``read`` holds the path (as the
-    engine passed it) of every file whose content it read."""
+    engine passed it) of every file whose content it read; ``gate`` is the
+    engine's own floor when no ``--exit-on`` is given (``None``: alert-only)."""
 
     type: str
     result: EngineResult
     read: frozenset[str] = frozenset()
+    gate: str | None = None
 
 
 def resolve(spec: str) -> Any:
