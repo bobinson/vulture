@@ -29,6 +29,7 @@ import pytest
 from _agent_events import RSA_SOURCE
 
 from shared.offline import engines
+from shared.offline.check import main
 from shared.offline.engines import EngineResult, run_engine
 from shared.offline.selection import Selection, select
 from shared.tools.file_scanner import clear_caches
@@ -85,8 +86,6 @@ def test_a_clearing_engine_before_cbom_keeps_it_partial(
     clearing_engine: _ClearingEngine,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from shared.offline.check import main
-
     root = _tree(neutral_dir)
     locked = root / LOCKED
     locked.mkdir(parents=True)

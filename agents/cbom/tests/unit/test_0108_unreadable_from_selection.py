@@ -3,42 +3,54 @@
 ``selection.not_scanned`` entries with reason ``unreadable`` are the folders the
 selection's walk could not list. The engine lists each as an ``unreadable``
 folder (detail ``folder``) and turns ``partial``, whatever the scanner's global
-record holds at that time (any ``clear_caches()`` empties it). An entry with any
-other reason names a file and adds no folder. The agent (server path) walks the
-tree itself and keeps reading the walk's record (guard, green at RED).
+record holds at that time (any ``clear_caches()`` empties it). It never reads
+that global record: a folder the record holds but the selection does not name
+adds nothing. An entry with any other reason names a file and adds no folder.
+The agent (server path) walks the tree itself and keeps reading the walk's
+record (guard, green at RED).
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from _agent_events import RSA_SOURCE
 
 from cbom_agent.core.analyze import has_unreadable_folder
 from cbom_agent.offline_engine import ENGINE
 from shared.offline.selection import Selection, select
 from shared.tools.file_scanner import clear_caches
 
-RSA = (
-    "from cryptography.hazmat.primitives.asymmetric import rsa\n"
-    "\n"
-    "\n"
-    "def make_key():\n"
-    "    return rsa.generate_private_key(public_exponent=65537, key_size=2048)\n"
-)
+LOCKED = "backup/pgbackrest"
+needs_non_root = pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
 
 
 @pytest.fixture
 def root(tmp_path: Path) -> Iterator[Path]:
     base = tmp_path / "repo"
     (base / "app").mkdir(parents=True)
-    (base / "app" / "keys.py").write_text(RSA)
+    (base / "app" / "keys.py").write_text(RSA_SOURCE)
     clear_caches()
     yield base
     clear_caches()
+
+
+@contextmanager
+def _locked(root: Path) -> Iterator[None]:
+    """``LOCKED`` under ``root`` holds a key file and cannot be listed while inside."""
+    folder = root / LOCKED
+    folder.mkdir(parents=True)
+    (folder / "old.pem").write_text("x")
+    folder.chmod(0)
+    try:
+        yield
+    finally:
+        folder.chmod(0o755)
 
 
 def _with(root: Path, *entries: dict) -> Selection:
@@ -90,20 +102,23 @@ def test_entries_of_files_leave_the_inventory_complete(root: Path) -> None:
     assert _folders(out.not_scanned) == set()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+@needs_non_root
+def test_a_folder_only_the_global_record_holds_adds_nothing(root: Path) -> None:
+    with _locked(root):
+        selection = select(root, "full")  # its walk puts LOCKED in the global record
+        assert {"path": LOCKED, "reason": "unreadable"} in selection.not_scanned
+        out = ENGINE.run(replace(selection, not_scanned=()))
+    assert out.errors == []
+    assert out.inventory["pqc_readiness"]["status"] == "complete"
+    assert _folders(out.not_scanned) == set()
+
+
+@needs_non_root
 def test_the_agent_still_lists_a_folder_its_walk_could_not_read(root: Path) -> None:
     """Guard, green at RED: the server path reads its own walk's record."""
     from cbom_agent.skills.crypto_inventory import crypto_inventory
 
-    locked = root / "backup" / "pgbackrest"
-    locked.mkdir(parents=True)
-    (locked / "old.pem").write_text("x")
-    locked.chmod(0)
-    try:
+    with _locked(root):
         result = crypto_inventory(str(root))
-    finally:
-        locked.chmod(0o755)
     assert has_unreadable_folder(result["inventory"])
-    assert [n.path for n in result["inventory"].not_scanned if n.reason == "unreadable"] == [
-        "backup/pgbackrest"
-    ]
+    assert [n.path for n in result["inventory"].not_scanned if n.reason == "unreadable"] == [LOCKED]
