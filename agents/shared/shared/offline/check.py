@@ -31,7 +31,12 @@ from shared.offline import baseline
 from shared.offline.engines import ENGINES, EngineRun, run_engine
 from shared.offline.output import note as _note
 from shared.offline.selection import (
+    DELETED,
+    MINIFIED,
     OUTSIDE_ROOT,
+    TOO_LARGE,
+    TRUNCATED,
+    UNREADABLE,
     CheckError,
     Selection,
     find_root,
@@ -391,10 +396,11 @@ def _optional(args: argparse.Namespace, selection: Selection, runs: list[EngineR
 
 # A not_scanned reason that leaves a file out of a baseline, and its fix (§11).
 _REMEDIES = {
-    "too_large": "raise VULTURE_MAX_FILE_SIZE, or exclude it in .vultureignore",
-    "minified": "set VULTURE_SCAN_MINIFIED=true, or exclude it in .vultureignore",
-    "truncated": "raise VULTURE_MAX_FILES, or exclude files in .vultureignore",
-    "unreadable": "make the folder readable, or exclude it in .vultureignore",
+    TOO_LARGE: "raise VULTURE_MAX_FILE_SIZE, or exclude it in .vultureignore",
+    MINIFIED: "set VULTURE_SCAN_MINIFIED=true, or exclude it in .vultureignore",
+    TRUNCATED: "raise VULTURE_MAX_FILES, or exclude files in .vultureignore",
+    UNREADABLE: "make it readable, or exclude it in .vultureignore",
+    DELETED: "it went away during the run: run again",
 }
 # The two causes of a partial engine that have no not_scanned entry (F18, F12).
 _UNLISTED = ("lines it skipped or an AST fallback, as its note above says: raise "

@@ -40,6 +40,11 @@ class EngineResult(NamedTuple):
     not_scanned: list
 
 
+def failed(message: str) -> EngineResult:
+    """An engine error with no rows: ``message`` is its one error line."""
+    return EngineResult([], {}, {}, [message], [])
+
+
 class EngineRun(NamedTuple):
     """One engine's outcome in a check run; ``read`` holds the path (as the
     engine passed it) of every file whose content it read; ``gate`` is the
@@ -71,6 +76,5 @@ def run_engine(name: str, selection: Selection) -> EngineRun:
             engine = load(name)
             result = EngineResult._make(getattr(engine, "run", engine)(selection))
         except Exception as exc:  # a broken engine is an error result, not a crash
-            failed = EngineResult([], {}, {}, [f"{name} engine failed: {type(exc).__name__}: {exc}"], [])
-            return EngineRun(name, failed)
+            return EngineRun(name, failed(f"{name} engine failed: {type(exc).__name__}: {exc}"))
     return EngineRun(name, result, frozenset(reads), getattr(engine, "default_gate", None))

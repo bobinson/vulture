@@ -8,10 +8,11 @@ their paths root-relative, and measures which selected files no skill read.
   cannot be entered, a skill raises (after ``retry_skill``), finalize raises.
   Each is one line ``"<type> ... failed: " + exception_detail(exc)`` (redacted,
   at most 200 characters). After a failed finalize the engine reports no rows.
-- ``partial`` (the verdict's exit code): the selection lists an unreadable
-  folder, a selected file was not read for a reason of its own (``too_large``,
-  ``minified``, ``truncated``), a skill skipped long lines, or the AST tier fell
-  back to regex for a fault of its worker pool.
+- ``partial`` (a status; the exit code does not change): the selection lists
+  an unreadable folder, a selected file was not read for a reason of its own
+  (``too_large``, ``minified``, ``truncated``, ``unreadable``, or ``deleted``
+  during the run), a skill skipped long lines, or the AST tier fell back to
+  regex for a fault of its worker pool.
 
 Heavy modules (the audit runner, the AST context) are imported only once there
 is a file to check, so a hook with nothing staged pays for none of them.
@@ -19,6 +20,7 @@ is a file to check, so a hook with nothing staged pays for none of them.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, nullcontext
@@ -27,15 +29,20 @@ from functools import cache
 from pathlib import Path
 from typing import Any, get_args
 
-from shared.offline.engines import EngineResult, resolve
+from shared.offline.engines import EngineResult, failed, resolve
 from shared.offline.output import note
-from shared.offline.selection import Selection, root_relative
+from shared.offline.selection import (
+    DELETED,
+    MINIFIED,
+    TOO_LARGE,
+    TRUNCATED,
+    UNREADABLE,
+    Selection,
+    root_relative,
+)
 from shared.tools import file_scanner, run_scope
 
 _MAX_DETAIL = 200
-# What ``file_scanner.scan_set_exclusion`` answers for a name outside the
-# default scan set (``file_scanner._exclusion``): such a file is only counted.
-_OUTSIDE_SET = "extension outside the scan set"
 
 
 def extract(result: object) -> list[dict]:
@@ -67,7 +74,7 @@ class SkillEngine:
         try:
             skill_map = resolve(self.skills)
         except Exception as exc:  # a map that cannot be loaded is an engine error
-            return _failed(f"{self.type} skills failed to load: {_detail(exc)}")
+            return failed(f"{self.type} skills failed to load: {_detail(exc)}")
         return _run(_Tally(self.type), selection, skill_map)
 
 
@@ -88,10 +95,6 @@ def _detail(exc: BaseException) -> str:
     return exception_detail(exc, max_len=_MAX_DETAIL)
 
 
-def _failed(message: str) -> EngineResult:
-    return EngineResult([], {}, {}, [message], [])
-
-
 def _scope(selection: Selection) -> AbstractContextManager[None]:
     """A changed-files run lists from its selected files (design §4.3); a full
     run walks as the server does."""
@@ -110,7 +113,7 @@ def _run(
         try:
             token = context.enter(root)
         except Exception as exc:  # no audit context: no skill may run
-            return _failed(f"{tally.kind} AST context failed: {_detail(exc)}")
+            return failed(f"{tally.kind} AST context failed: {_detail(exc)}")
         mark = _skills_in_audit(tally, skill_map, root, token)
     findings = _finalize(tally, root)
     _relative_paths(findings, selection.root)
@@ -118,7 +121,7 @@ def _run(
     inventory = {
         "skills": len(skill_map),
         "outside_file_set": outside,
-        "partial": tally.partial or bool(entries) or _unreadable_folder(selection),
+        "partial": tally.partial or bool(entries) or bool(selection.unreadable_folders),
         "per_skill": tally.per_skill,
     }
     return EngineResult(findings, inventory, {}, tally.errors, entries)
@@ -208,13 +211,19 @@ def _relative_paths(findings: list[dict], root: Path) -> None:
     place; any other value (``""``, ``None``, ``"."``, a missing key) kept."""
     for row in findings:
         path = row.get("file_path")
-        if isinstance(path, str) and _absolute_under(path, root):
-            row["file_path"] = root_relative(path, root)
+        if isinstance(path, str) and (rel := _under(path, root)):
+            row["file_path"] = rel
 
 
-def _absolute_under(path: str, root: Path) -> bool:
+def _under(path: str, root: Path) -> str:
+    """``path`` root-relative when it is absolute and under ``root``, else ``""``."""
     candidate = Path(path)
-    return candidate.is_absolute() and candidate.is_relative_to(root)
+    if not candidate.is_absolute():
+        return ""
+    try:
+        return candidate.relative_to(root).as_posix()
+    except ValueError:
+        return ""
 
 
 def _unread(selection: Selection, mark: int) -> tuple[int, list[dict]]:
@@ -235,18 +244,33 @@ def _entries(unread: list[Path], root: Path, cut: Callable[[Path], bool]) -> Ite
 
 def _reason(path: Path, cut: Callable[[Path], bool]) -> str:
     """Why an unread selected file is listed, or ``""`` when it is only counted
-    (design §4.2 step 7, in that order)."""
+    (design §4.2 step 7, in that order). A file that went away during the run
+    is ``deleted``, and one this user cannot read is ``unreadable``: neither
+    fails the engine, and neither is only counted."""
     exclusion = file_scanner.scan_set_exclusion(path)
-    if exclusion == _OUTSIDE_SET:
+    if exclusion == file_scanner.OUTSIDE_SCAN_SET:
         return ""
-    if path.stat().st_size > file_scanner.MAX_FILE_SIZE:
-        return "too_large"
-    return "minified" if exclusion else _truncated(path, cut)
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return DELETED if isinstance(exc, FileNotFoundError) else UNREADABLE
+    return _sized_reason(path, size, exclusion, cut)
+
+
+def _sized_reason(path: Path, size: int, exclusion: str, cut: Callable[[Path], bool]) -> str:
+    if size > file_scanner.MAX_FILE_SIZE:
+        return TOO_LARGE
+    if exclusion:
+        return MINIFIED
+    return _truncated(path, cut) or _unreadable(path)
 
 
 def _truncated(path: Path, cut: Callable[[Path], bool]) -> str:
-    return "truncated" if cut(path) else ""
+    return TRUNCATED if cut(path) else ""
 
 
-def _unreadable_folder(selection: Selection) -> bool:
-    return any(entry.get("reason") == "unreadable" for entry in selection.not_scanned)
+def _unreadable(path: Path) -> str:
+    """``unreadable`` for a file in the scan set this user may not read: a
+    reader's ``OSError`` gave ``None``, so no skill saw it. One check, made
+    only for a file no skill read."""
+    return "" if os.access(path, os.R_OK) else UNREADABLE

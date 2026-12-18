@@ -642,13 +642,18 @@ def _include_file(
     return not _exclusion(path, exts, extras, scan_minified)
 
 
+# What ``_exclusion`` answers for a name outside the scan set: a caller that
+# only counts such a file compares with this constant, never with a copy.
+OUTSIDE_SCAN_SET = "extension outside the scan set"
+
+
 def _exclusion(
     path: Path, exts: frozenset[str], extras: frozenset[str], scan_minified: bool,
 ) -> str:
     """Why ``path`` is outside the scan set, or ``""`` when it is in it."""
     eff_name = effective_name(path.name)
     if not _wanted_by_name(path.name, effective_suffix(path.name), eff_name, exts, extras):
-        return "extension outside the scan set"
+        return OUTSIDE_SCAN_SET
     return _minified_exclusion(path, eff_name, scan_minified)
 
 

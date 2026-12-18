@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from cbom_agent.core.analyze import UNREADABLE, CbomConfig, analyze, with_folders
+from cbom_agent.core.analyze import CbomConfig, analyze, with_folders
 from cbom_agent.core.assemble import (
     Assembled,
     assemble,
@@ -58,16 +58,9 @@ def _failed(exc: Exception, policy: Policy | None, selection: Selection) -> Engi
                         [f"{FAILED_TEXT}: {type(exc).__name__}"], [])
 
 
-def _unreadable_folders(selection: Selection) -> list[str]:
-    """The folders the selection's walk could not list (its `unreadable` entries). Never the
-    scanner's global record: any `clear_caches()` empties it, so an engine that ran before
-    this one could turn the run `complete` (design §4.5)."""
-    return [e["path"] for e in selection.not_scanned if e.get("reason") == UNREADABLE]
-
-
 def _build(selection: Selection, policy: Policy) -> Assembled:
     inv = with_folders(analyze(selection.files, selection.root, CbomConfig()),
-                       _unreadable_folders(selection))
+                       selection.unreadable_folders)
     return assemble(inv, policy, scope=selection.scope, status=start_status(inv))
 
 
