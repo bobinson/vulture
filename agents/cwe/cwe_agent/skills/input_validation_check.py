@@ -1015,10 +1015,11 @@ def _check_filename_reliance(
 
 
 def _abs_traversal_hit(ctx: _FileCtx, line: str, line_num: int) -> bool:
-    """True for a '..'-stripping sanitiser feeding a filesystem sink."""
-    if len(line) > _LINE_CAP or _canonicaliser_near(ctx.lines, line_num):
+    """True for a '..'-stripping sanitiser feeding a filesystem sink. The line test runs
+    before the 25-line window search: the same answer, without a window search per line."""
+    if len(line) > _LINE_CAP or not _matches(_ABS_SANITISERS, line):
         return False
-    return _matches(_ABS_SANITISERS, line) and _sink_near(ctx.lines, line_num)
+    return not _canonicaliser_near(ctx.lines, line_num) and _sink_near(ctx.lines, line_num)
 
 
 def _canonicaliser_near(lines: tuple[str, ...], line_num: int) -> bool:
