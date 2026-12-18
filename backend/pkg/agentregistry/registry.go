@@ -43,6 +43,14 @@ type AgentRegistryEntry struct {
 	// environment flag. ExplicitOnly implies Optional, so /api/agents keeps
 	// its "optional" badge.
 	ExplicitOnly bool
+
+	// Offline marks a type that `vulture check` runs offline: its engine is
+	// listed in agents/shared/shared/offline/engines.py (feature 0108 §5.1).
+	Offline bool
+
+	// OfflineGate is the offline engine's default gate, the engine file's
+	// default_gate ("" = alert-only).
+	OfflineGate string
 }
 
 // MaxAgentFrameBytes is the largest single SSE frame the backend reads from

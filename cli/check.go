@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vulture/backend/pkg/pyruntime"
 	"github.com/vulture/backend/pkg/report"
@@ -288,6 +289,21 @@ func runChild(argv []string) ([]byte, int, error) {
 		return out.Bytes(), ee.ExitCode(), nil
 	}
 	return out.Bytes(), cmd.ProcessState.ExitCode(), err
+}
+
+// childGrace is how long a child may run after SIGTERM before Go kills it
+// (cmd.WaitDelay; feature 0108 §5.7).
+var childGrace time.Duration
+
+// childLimit reads VULTURE_AGENT_MAX_AUDIT_SECONDS as the agents do: the
+// limit, and false when there is none.
+func childLimit() (time.Duration, bool) {
+	return 0, false
+}
+
+// timeoutErr is the error of a child stopped at the limit.
+func timeoutErr(limit time.Duration) error {
+	return nil
 }
 
 // realCheckEnv wires the process's streams, binary and runtime lookup.

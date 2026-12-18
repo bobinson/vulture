@@ -28,6 +28,21 @@ var checkFormats = map[string]bool{
 	"text": true, "json": true, "sarif": true, "html": true, "md": true, "cyclonedx": true, "csv": true,
 }
 
+// scanFormatList is the ordered list of the formats `scan` accepts (feature
+// 0108 §5.1); scanFormats is its lookup set.
+var scanFormatList []string
+
+// checkFormatList is the ordered list of the formats `check` accepts: the
+// scan list, then the check-only formats.
+var checkFormatList []string
+
+// scanFormats is the lookup set of scanFormatList.
+var scanFormats map[string]bool
+
+// documentEngine maps each format built from an engine's own document to
+// that engine.
+var documentEngine map[string]string
+
 // cbomFormats are built from the CycloneDX document, so they need cbom.
 var cbomFormats = map[string]bool{"cyclonedx": true, "csv": true}
 

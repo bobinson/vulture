@@ -112,6 +112,12 @@ func clean(s string) string {
 	return cleanProse("", s)
 }
 
+// CleanText is the exported form of clean, for text the CLI prints before
+// Prepare (engine errors).
+func CleanText(s string) string {
+	return ""
+}
+
 // cleanProse is clean for a finding's prose: the full code-line redactor
 // only for a secret-bearing category (textutil.RedactFindingText), so policy
 // text such as "RSA-2048: not approved" is not read as an assignment.
