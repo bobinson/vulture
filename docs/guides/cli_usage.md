@@ -311,6 +311,8 @@ the CycloneDX file says `vulture:scope=changed-files`.
 | `--changed` | Check only the staged files | whole repository |
 | `--base <ref>` | Check only the files changed since the merge base with `<ref>` | whole repository |
 | `--root <dir>` | Repository root | the git top level, else the current directory |
+| `--baseline FILE` | Findings that `FILE` already knows do not block; only new ones do (see **Baseline** below) | - |
+| `--write-baseline FILE` | Write the findings of this run to `FILE` as a baseline. Whole-repository runs only; not with `--baseline` | - |
 
 `check` refuses `--server`, `--api-key` and `--publish` (exit 2): it makes
 no network call. `cyclonedx` and `csv` need `cbom` in `--types`. An unknown
@@ -318,6 +320,32 @@ no network call. `cyclonedx` and `csv` need `cbom` in `--types`. An unknown
 output path that is a symlink, a folder or another non-regular file is
 refused before the engine runs. Each file is written to a temporary file and
 then renamed into place.
+
+**Baseline.** A baseline lets a project with old findings turn the gate on
+today: `--write-baseline .vulture-baseline.json` records the findings of one
+whole-repository run, and `--baseline .vulture-baseline.json` then lets only
+new findings block. The file holds, for each finding fingerprint (the
+`vultureFingerprint/v2` of the SARIF output), the line numbers of its
+findings: no path and no code. A finding is matched to the nearest line
+of its fingerprint, so an edit that moves the code keeps it matched, and a
+fingerprint matches at most as many findings as it has lines. Two limits:
+fixing one finding and adding another of the same check in the same file
+still looks unchanged; and when a change moves an old finding farther from
+its line than the new one, the old one is the one reported new (the count,
+and so the gate, is still right). In the JSON each finding gets
+`baseline: true` (known) or `false` (new), and the report gets
+`baseline: {path, matched, new, stale}`; `stale` counts the known lines no
+finding matched (fixed findings: write the file again to drop them), and is
+`null` unless the run is a whole-repository run. A missing or invalid
+baseline file is an error (exit 2), never "no baseline".
+
+`--write-baseline` writes nothing, and exits 2, when an engine failed or is
+partial (a file too large, minified, cut by `VULTURE_MAX_FILES` or in a
+folder it cannot read; long lines skipped; an AST fallback): a baseline must
+record one complete run. The error names each cause and its fix. The file is
+written to a temporary file and then renamed into place; an existing target
+that is a symlink or a folder is refused. This is the one file `check`
+writes besides its `--output` files.
 
 **Time limit.** A run stops after `VULTURE_AGENT_MAX_AUDIT_SECONDS` seconds
 (default 900, the same limit a server audit has). Then `check` prints
@@ -330,7 +358,7 @@ higher value; `0` means no limit.
 | Format | What you get |
 |--------|--------------|
 | `text` | A short report: verdict, readiness, findings with their fix |
-| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`, `summary` and `exit_on`, the gate that applied to it), `findings`, `blocking_rows` (the positions in `findings` of the rows that block), and `suppressors_changed` when a change-set run holds an ignore file |
+| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`, `summary` and `exit_on`, the gate that applied to it), `findings`, `blocking_rows` (the positions in `findings` of the rows that block), `baseline` with `--baseline`, and `suppressors_changed` when a change-set run holds an ignore file or the `--baseline` file |
 | `sarif` | SARIF 2.1.0. One rule per `check_id`; `critical`/`high` are `error`, `medium` is `warning`, `low`/`info` are `note`. No code snippet is uploaded |
 | `html` | One self-contained page |
 | `md` | Markdown for `$GITHUB_STEP_SUMMARY` or a PR comment |
@@ -338,8 +366,8 @@ higher value; `0` means no limit.
 | `csv` | The CBOM as CSV, one row per use |
 
 In a `--changed` or `--base` run, or when you name files, the root
-`.vultureignore` and every `.gitignore` among the files checked can hide
-findings. `check` names them in one note on stderr and in the JSON key
+`.vultureignore`, every `.gitignore` and the `--baseline` file among the
+files checked can hide findings. `check` names them in one note on stderr and in the JSON key
 `suppressors_changed`, so a reviewer can look at them. The exit code does
 not change. A deleted ignore file is not named.
 
@@ -354,7 +382,7 @@ a note.
 |------|---------|
 | 0 | Pass, or no files to check. Always 0 with `--exit-on none`, whatever was found |
 | 1 | Blocked: a finding is at or above its engine's gate (`--exit-on`, or the engine's own gate) |
-| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed or ran past the time limit, an output could not be written, or a whole-repository run with `--exit-on` selected no file at all (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
+| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed or ran past the time limit, an output or the `--write-baseline` file could not be written, or a whole-repository run with `--exit-on` selected no file at all (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
 
 A file the engine could only partly read (for example lines over 400
 characters) is reported as `partly scanned: <path> (n long lines skipped)`

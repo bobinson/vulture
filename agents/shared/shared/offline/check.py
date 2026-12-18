@@ -3,7 +3,9 @@
 Selects the files (whole repository by default, D29), runs each type named in
 ``--types`` through the engine registry, concatenates their findings and
 prints ONE ``vulture-check/1`` JSON document on stdout; notes go to stderr.
-No network call is made (D19) and nothing is written under the root.
+No network call is made (D19) and nothing is written under the root, with
+one exception (P24): ``--write-baseline FILE`` writes exactly that file,
+atomically, after a full run with no failed or partial engine (design §4.9).
 
 Exit codes: 0 pass / no files, 1 blocked, 2 usage, git or engine error. The
 gate (design §7): ``--exit-on <severity>`` is the floor of every engine,
@@ -22,8 +24,10 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from itertools import chain
+from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
+from shared.offline import baseline
 from shared.offline.engines import ENGINES, EngineRun, run_engine
 from shared.offline.output import note as _note
 from shared.offline.selection import (
@@ -31,6 +35,7 @@ from shared.offline.selection import (
     CheckError,
     Selection,
     find_root,
+    real_path,
     root_relative,
     select,
 )
@@ -64,6 +69,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--base", metavar="REF", help="Check the files changed since the merge base with REF.")
     p.add_argument("--root", help="Repository root (default: the git top level, else the cwd).")
     p.add_argument("--document", action="store_true", help="Include each engine's documents.")
+    p.add_argument("--baseline", metavar="FILE",
+                   help="Mark the findings FILE knows; only new findings block.")
+    p.add_argument("--write-baseline", metavar="FILE",
+                   help="Write the findings of this full run to FILE as a baseline.")
     p.add_argument("--tool-version", default="dev", help=argparse.SUPPRESS)
     for flag in ("--server", "--api-key"):
         p.add_argument(flag, help=argparse.SUPPRESS)
@@ -98,7 +107,26 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         raise CheckError(_NETWORK)
     args.types = _types(args.types)
     args.mode = _mode(args)
+    args.known = _known(args)
     return args
+
+
+def _known(args: argparse.Namespace) -> dict[str, list[int]] | None:
+    """The line lists of the ``--baseline`` file (``None`` without it), after
+    the rules of the two baseline flags. A bad file is a usage error."""
+    _write_rules(args)
+    return None if args.baseline is None else baseline.load(args.baseline)
+
+
+def _write_rules(args: argparse.Namespace) -> None:
+    """``--write-baseline`` goes with neither ``--baseline`` nor a run that is
+    not full: a baseline of a change set would cover only its files (§4.9)."""
+    if args.write_baseline is None:
+        return
+    if args.baseline is not None:
+        raise CheckError("--baseline and --write-baseline cannot be used together")
+    if args.mode != "full":
+        raise CheckError("--write-baseline needs a full run (no file names, --changed or --base)")
 
 
 # --- the report ----------------------------------------------------------------
@@ -225,7 +253,13 @@ def _positions(rows: list[dict], floor: str | None, start: int, selected: int) -
     without a floor, nor in a run that selected no file (F13: verdict ``no_files``)."""
     if not (floor and selected):
         return []
-    return [start + i for i in blocking_positions(rows, floor)]
+    return [start + i for i in _new_blocking(rows, floor)]
+
+
+def _new_blocking(rows: list[dict], floor: str) -> list[int]:
+    """The positions in ``rows`` that block at ``floor``, a row the baseline
+    knows (``baseline: true``) left out: only new findings block (§4.8)."""
+    return [i for i in blocking_positions(rows, floor) if not rows[i].get("baseline")]
 
 
 def _gated_but_empty(mode: str, selected: int, floors: Iterable[str | None]) -> bool:
@@ -261,13 +295,14 @@ _HIDE_WORDS = {
 }
 
 
-def _suppressors(selection: Selection) -> list[str]:
-    """The root ``.vultureignore`` and every ``.gitignore`` among a change set's
-    candidates under the root, sorted; ``[]`` in a full run, which cannot know
-    what changed. A git deletion is never a candidate (``--diff-filter=d``)."""
+def _suppressors(selection: Selection, given: str | None) -> list[str]:
+    """The root ``.vultureignore``, every ``.gitignore`` and the ``--baseline``
+    file (``given``, root-relative) among a change set's candidates under the
+    root, sorted; ``[]`` in a full run, which cannot know what changed. A git
+    deletion is never a candidate (``--diff-filter=d``)."""
     if selection.mode not in _HIDE_WORDS:
         return []
-    return sorted(filter(_hides, _candidates(selection)))
+    return sorted(rel for rel in _candidates(selection) if _hides(rel, given))
 
 
 def _candidates(selection: Selection) -> Iterator[str]:
@@ -277,9 +312,29 @@ def _candidates(selection: Selection) -> Iterator[str]:
     yield from (e["path"] for e in selection.not_scanned if e["reason"] != OUTSIDE_ROOT)
 
 
-def _hides(rel: str) -> bool:
-    """The root ``.vultureignore`` (the scanner reads no other) or a ``.gitignore``."""
-    return rel == ".vultureignore" or rel.rpartition("/")[2] == ".gitignore"
+def _hides(rel: str, given: str | None) -> bool:
+    """The root ``.vultureignore`` (the scanner reads no other), a ``.gitignore``
+    or the ``--baseline`` file."""
+    return rel in (".vultureignore", given) or rel.rpartition("/")[2] == ".gitignore"
+
+
+def _baseline_rel(args: argparse.Namespace, root: Path) -> str | None:
+    """The ``--baseline`` file root-relative, compared after ``real_path``;
+    ``None`` without the flag or when the file is outside the root."""
+    if args.baseline is None:
+        return None
+    real = real_path(args.baseline)
+    return real.relative_to(root).as_posix() if real.is_relative_to(root) else None
+
+
+def _marked(args: argparse.Namespace, runs: list[EngineRun], mode: str, given: str | None) -> dict:
+    """With ``--baseline``: mark every report row in place, before the gate reads
+    them, and return the ``baseline`` key (§6): its path root-relative when the
+    file is under the root (``given``), else as given; ``{}`` without it."""
+    if args.known is None:
+        return {}
+    counts = baseline.mark(_findings(runs), args.known, mode == "full")
+    return {"baseline": {"path": given or args.baseline, **counts}}
 
 
 def _documents(runs: list[EngineRun]) -> dict:
@@ -288,6 +343,8 @@ def _documents(runs: list[EngineRun]) -> dict:
 
 def build_report(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> tuple[dict, int]:
     """The ``vulture-check/1`` document and the exit code."""
+    given = _baseline_rel(args, selection.root)
+    marked = _marked(args, runs, selection.mode, given)
     judged = _judge(runs, args.exit_on, len(selection.files))
     blocking_rows = list(chain.from_iterable(j.blocking for j in judged))
     not_scanned = _not_scanned(selection, runs)
@@ -301,18 +358,79 @@ def build_report(args: argparse.Namespace, selection: Selection, runs: list[Engi
         "engines": [_engine_block(j, selected) for j in judged], "files_skipped": skipped,
         "findings": _findings(runs), "blocking_rows": blocking_rows,
     }
-    return report | _optional(args, selection, runs), code
+    return report | marked | _optional(args, selection, runs, given), code
 
 
-def _optional(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> dict:
+def _optional(args: argparse.Namespace, selection: Selection, runs: list[EngineRun],
+              given: str | None) -> dict:
     """The keys a report holds only sometimes: ``documents`` with ``--document``,
-    ``suppressors_changed`` when a change set holds such a file (§6)."""
+    ``suppressors_changed`` when a change set holds such a file (§6); ``given``
+    is the ``--baseline`` file, root-relative, or ``None``."""
     extra: dict[str, Any] = {}
     if args.document:
         extra["documents"] = _documents(runs)
-    if names := _suppressors(selection):
+    if names := _suppressors(selection, given):
         extra["suppressors_changed"] = names
     return extra
+
+
+# --- --write-baseline (design §4.9, P24) ------------------------------------------
+
+# A not_scanned reason that leaves a file out of a baseline, and its fix (§11).
+_REMEDIES = {
+    "too_large": "raise VULTURE_MAX_FILE_SIZE, or exclude it in .vultureignore",
+    "minified": "set VULTURE_SCAN_MINIFIED=true, or exclude it in .vultureignore",
+    "truncated": "raise VULTURE_MAX_FILES, or exclude files in .vultureignore",
+    "unreadable": "make the folder readable, or exclude it in .vultureignore",
+}
+# The two causes of a partial engine that have no not_scanned entry (F18, F12).
+_UNLISTED = ("lines it skipped or an AST fallback, as its note above says: raise "
+             "VULTURE_CWE778_MAX_LINE_CHARS (or 0 to turn the guard off), or run again")
+
+
+def _refusal(selection: Selection, runs: list[EngineRun]) -> list[str]:
+    """Why no baseline may be written: one line per cause of each engine that is
+    not complete, with its remedy. Empty: the run is complete."""
+    return [line for run in runs for line in _engine_causes(run, selection)]
+
+
+def _engine_causes(run: EngineRun, selection: Selection) -> list[str]:
+    status = _status(run)
+    if status == "complete":
+        return []
+    errors = (f"{error} (fix it and run again)" for error in run.result.errors)
+    causes = chain(errors, _entry_causes(run, selection), _unlisted(run))
+    return [f"{run.type} is {status}: {cause}" for cause in causes]
+
+
+def _entry_causes(run: EngineRun, selection: Selection) -> Iterator[str]:
+    """Each ``not_scanned`` entry (the engine's, and an unreadable folder of the
+    selection) that left a file out, with its remedy."""
+    for entry in chain(selection.not_scanned, run.result.not_scanned):
+        if fix := _REMEDIES.get(entry.get("reason")):
+            yield f"{root_relative(entry['path'], selection.root)} ({entry['reason']}): {fix}"
+
+
+def _unlisted(run: EngineRun) -> list[str]:
+    return [_UNLISTED] if run.result.inventory.get("partial") else []
+
+
+def _write_baseline(args: argparse.Namespace, selection: Selection, runs: list[EngineRun],
+                    report: dict) -> bool:
+    """Write the ``--write-baseline`` file from the report's rows; False (each
+    cause on stderr) when a failed or partial engine refuses it or it fails."""
+    head = f"{PROG}: error: --write-baseline {args.write_baseline}: not written"
+    if causes := _refusal(selection, runs):
+        _note(f"{head}: a baseline records one complete run")
+        for cause in causes:
+            _note(f"  {cause}")
+        return False
+    try:
+        baseline.write(Path(args.write_baseline), report["findings"], args.tool_version)
+    except OSError as exc:
+        _note(f"{head}: {exc}")
+        return False
+    return True
 
 
 # --- output ----------------------------------------------------------------------
@@ -396,7 +514,10 @@ def _check(argv: list[str] | None) -> int:
     selection = select(find_root(args.root), args.mode, base_ref=args.base,
                        names=args.files, document=args.document)
     runs = [run_engine(name, selection) for name in args.types]
-    return _emit(*build_report(args, selection, runs))
+    report, code = build_report(args, selection, runs)
+    if args.write_baseline is not None and not _write_baseline(args, selection, runs, report):
+        report["verdict"], code = "error", EXIT_ERROR
+    return _emit(report, code)
 
 
 def main(argv: list[str] | None = None) -> int:

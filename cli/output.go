@@ -121,12 +121,16 @@ func checkTargets(specs []outputSpec) error {
 	return nil
 }
 
-func checkTarget(path string) error {
+func checkTarget(path string) error { return regularTarget("--output", path) }
+
+// regularTarget refuses the file target of flag when it exists and is not a
+// regular file (a folder, a live or dangling symlink); "" is no file.
+func regularTarget(flag, path string) error {
 	if path == "" {
 		return nil
 	}
 	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return fmt.Errorf("%w: --output target %s exists and is not a regular file", errUsage, path)
+		return fmt.Errorf("%w: %s target %s exists and is not a regular file", errUsage, flag, path)
 	}
 	return nil
 }

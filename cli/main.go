@@ -671,6 +671,8 @@ Check Options (offline; no --server, --api-key or --publish until 0111):
   --changed                     Only the staged files (default: the whole repository)
   --base <ref>                  Only files changed since the merge base with <ref>
   --root <dir>                  Repository root (default: the git top level, else cwd)
+  --baseline <file>             Only findings the baseline file does not know block
+  --write-baseline <file>       Write this whole-repository run's findings as a baseline
 
 API Key Management:
   vulture api-key create <name>     Create a new API key

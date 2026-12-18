@@ -4,7 +4,9 @@ package main
 // D29). The Go side parses flags, checks the output targets, finds the
 // Python runtime, runs `shared.offline.check.main` with `python -I -c`, maps
 // the child's answer to an exit code and renders the outputs. It makes no
-// network call and writes no file except its --output targets.
+// network call and writes no file except its --output targets, with one
+// exception (P24): Python writes the --write-baseline file, atomically, after
+// a full run with no failed or partial engine (design §4.9).
 
 import (
 	"bytes"
@@ -124,14 +126,16 @@ func parseCheckArgs(args []string) (checkOpts, error) {
 type argHandler func(o *checkOpts, args []string, i int) (int, error)
 
 var checkFlags = map[string]argHandler{
-	"--types":   takeTypes,
-	"--output":  takeOutput,
-	"--exit-on": takePass,
-	"--base":    takePass,
-	"--root":    takePass,
-	"--changed": takeBool,
-	"--color":   takeColor,
-	"--":        takeRest,
+	"--types":          takeTypes,
+	"--output":         takeOutput,
+	"--exit-on":        takePass,
+	"--base":           takePass,
+	"--root":           takePass,
+	"--changed":        takeBool,
+	"--color":          takeColor,
+	"--baseline":       takePass,
+	"--write-baseline": takeWriteBaseline,
+	"--":               takeRest,
 }
 
 // take consumes the argument at i: a refused network flag, a known flag, an
@@ -178,6 +182,17 @@ func takePass(o *checkOpts, args []string, i int) (int, error) {
 	v, err := flagValue(args, i)
 	o.pass = append(o.pass, args[i], v)
 	return 1, err
+}
+
+// takeWriteBaseline forwards --write-baseline FILE after the Lstat check of
+// an --output target, so a folder or a symlink stops the run before it starts;
+// Python checks the target again just before the write (design §4.9).
+func takeWriteBaseline(o *checkOpts, args []string, i int) (int, error) {
+	n, err := takePass(o, args, i)
+	if err != nil {
+		return n, err
+	}
+	return n, regularTarget(args[i], args[i+1])
 }
 
 // checkFlagList is the checkFlags keys except "--", sorted, joined with ", ".
