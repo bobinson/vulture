@@ -56,17 +56,11 @@ type htmlView struct {
 	Tool, Verdict                  string
 	HasReadiness                   bool
 	ReadinessLabel, ReadinessValue string
-	Engines                        []htmlEngine
+	Engines                        []engineRow
 	Total                          int
 	BaselineNote, Skipped          string
 	Owners                         []htmlOwner
 	Partly, NotScanned             []htmlListed
-}
-
-// htmlEngine is one engine's line (engineLines) and its errors.
-type htmlEngine struct {
-	Line   string
-	Errors []string
 }
 
 // htmlListed is one partly scanned or not scanned file and what is shown
@@ -96,7 +90,7 @@ type htmlFinding struct {
 func renderHTML(w io.Writer, r Report) error {
 	shown, inBaseline := shownFindings(r)
 	v := htmlView{
-		Tool: r.Tool, Verdict: r.Verdict, HasReadiness: r.Readiness != nil, Engines: htmlEngines(r),
+		Tool: r.Tool, Verdict: r.Verdict, HasReadiness: r.Readiness != nil, Engines: engineRows(r),
 		Total: len(shown), BaselineNote: baselineNote(r, inBaseline), Skipped: skippedLine(r),
 		Owners: groupByOwner(shown),
 	}
@@ -106,15 +100,6 @@ func renderHTML(w io.Writer, r Report) error {
 		v.ReadinessLabel, v.ReadinessValue = readinessLabel(r), readinessValue(r)
 	}
 	return htmlPage.Execute(w, v)
-}
-
-func htmlEngines(r Report) []htmlEngine {
-	lines := engineLines(r)
-	out := make([]htmlEngine, len(lines))
-	for i, line := range lines {
-		out[i] = htmlEngine{Line: line, Errors: r.Engines[i].Errors}
-	}
-	return out
 }
 
 func htmlListedOf(ns []NotScanned) []htmlListed {

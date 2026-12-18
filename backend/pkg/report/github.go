@@ -57,8 +57,8 @@ func githubLines(f Finding) string {
 		return ""
 	}
 	s := ",line=" + strconv.Itoa(f.LineStart)
-	if f.LineEnd >= f.LineStart {
-		s += ",endLine=" + strconv.Itoa(f.LineEnd)
+	if end := f.endLine(); end > 0 {
+		s += ",endLine=" + strconv.Itoa(end)
 	}
 	return s
 }

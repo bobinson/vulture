@@ -83,6 +83,15 @@ func (f Finding) Blocks() bool {
 	return f.blocks
 }
 
+// endLine is f's end line, or 0 when f has no line or its end comes before
+// its start (sarif endLine, github endLine).
+func (f Finding) endLine() int {
+	if f.LineStart <= 0 || f.LineEnd < f.LineStart {
+		return 0
+	}
+	return f.LineEnd
+}
+
 // findingIdentity is the part of a finding its v2 fingerprint is built from.
 type findingIdentity struct {
 	checkID, title, path, category, agentType string
@@ -308,10 +317,11 @@ func (r *Report) assignEngines() {
 func countsAddUp(es []Engine, n int) bool {
 	left := n
 	for _, e := range es {
-		if c := e.Summary.Findings; c < 0 || c > left {
+		c := e.Summary.Findings
+		if c < 0 || c > left {
 			return false
 		}
-		left -= e.Summary.Findings
+		left -= c
 	}
 	return left == 0
 }

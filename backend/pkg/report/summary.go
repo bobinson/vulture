@@ -98,28 +98,35 @@ func gateCell(e Engine) string {
 	return e.ExitOn
 }
 
-// engineLines are one line per engine, in order: for a check, its type
-// padded to the widest type, then its summary; for an audit, today's
+// engineRow is one engine's summary line and its errors, as text and html
+// print them.
+type engineRow struct {
+	Line   string
+	Errors []string
+}
+
+// engineRows are one row per engine, in order: for a check, its type padded
+// to the widest type, then its summary; for an audit, today's
 // "Engine <type>: <status>".
-func engineLines(r Report) []string {
+func engineRows(r Report) []engineRow {
 	if !r.isCheck() {
-		return auditEngineLines(r.Engines)
+		return auditEngineRows(r.Engines)
 	}
 	width := 0
 	for _, e := range r.Engines {
 		width = max(width, len(e.Type))
 	}
-	out := make([]string, 0, len(r.Engines))
+	out := make([]engineRow, 0, len(r.Engines))
 	for _, e := range r.Engines {
-		out = append(out, e.Type+strings.Repeat(" ", width-len(e.Type)+1)+engineSummary(e))
+		out = append(out, engineRow{e.Type + strings.Repeat(" ", width-len(e.Type)+1) + engineSummary(e), e.Errors})
 	}
 	return out
 }
 
-func auditEngineLines(es []Engine) []string {
-	out := make([]string, 0, len(es))
+func auditEngineRows(es []Engine) []engineRow {
+	out := make([]engineRow, 0, len(es))
 	for _, e := range es {
-		out = append(out, "Engine "+e.Type+": "+e.Status)
+		out = append(out, engineRow{"Engine " + e.Type + ": " + e.Status, e.Errors})
 	}
 	return out
 }

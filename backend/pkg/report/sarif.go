@@ -181,8 +181,8 @@ func sarifResults(r Report, kept []Finding) []sarifResult {
 // checkResult adds a check result's endLine and, with a baseline block,
 // its baselineState.
 func checkResult(res *sarifResult, r Report, f Finding) {
-	if reg := res.Locations[0].PhysicalLocation.Region; reg != nil && f.LineEnd >= f.LineStart {
-		reg.EndLine = f.LineEnd
+	if reg := res.Locations[0].PhysicalLocation.Region; reg != nil {
+		reg.EndLine = f.endLine()
 	}
 	res.BaselineState = baselineState(r, f)
 }

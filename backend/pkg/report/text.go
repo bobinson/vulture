@@ -70,9 +70,9 @@ func (t textWriter) paint(sgr, s string) string {
 }
 
 func (t textWriter) engines(r Report) {
-	for i, line := range engineLines(r) {
-		t.line(line)
-		for _, msg := range r.Engines[i].Errors {
+	for _, row := range engineRows(r) {
+		t.line(row.Line)
+		for _, msg := range row.Errors {
 			t.line("  error: " + msg)
 		}
 	}
