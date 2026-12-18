@@ -12,21 +12,17 @@ from xss_agent.skills.reflected_xss_check import check_reflected_xss
 from xss_agent.skills.stored_xss_check import check_stored_xss
 from xss_agent.skills.template_injection_check import check_template_injection
 
-# Tool name -> the skill module that builds it, in SKILL_TOOLS order.
-_HOMES: dict[str, str] = {
-    "check_reflected_xss_tool": "reflected_xss_check",
-    "check_stored_xss_tool": "stored_xss_check",
-    "check_dom_xss_tool": "dom_xss_check",
-    "check_template_injection_tool": "template_injection_check",
-    "check_header_injection_tool": "header_injection_check",
-}
-
 SKILL_MAP = {
     "reflected_xss": check_reflected_xss,
     "stored_xss": check_stored_xss,
     "dom_xss": check_dom_xss,
     "template_injection": check_template_injection,
     "header_injection": check_header_injection,
+}
+
+# Tool name -> the skill module that builds it. SKILL_TOOLS keeps SKILL_MAP's order.
+_HOMES: dict[str, str] = {
+    f"{fn.__name__}_tool": fn.__module__.rpartition(".")[2] for fn in SKILL_MAP.values()
 }
 
 __all__ = [

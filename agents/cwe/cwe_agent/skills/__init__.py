@@ -32,35 +32,6 @@ from cwe_agent.skills.web_security_check import check_web_security
 from cwe_agent.skills.workspace_autorun_check import check_workspace_autorun
 from shared.lazy_exports import lazy_exports
 
-# Tool name -> the skill module that builds it, in SKILL_TOOLS order.
-_HOMES: dict[str, str] = {
-    "check_injection_tool": "injection_check",
-    "check_buffer_handling_tool": "buffer_check",
-    "check_authentication_tool": "auth_check",
-    "check_cryptography_tool": "crypto_check",
-    "check_input_validation_tool": "input_validation_check",
-    "check_resource_management_tool": "resource_check",
-    "check_information_exposure_tool": "info_exposure_check",
-    "check_access_control_tool": "access_control_check",
-    "check_error_handling_tool": "error_handling_check",
-    "check_concurrency_tool": "concurrency_check",
-    "check_web_security_tool": "web_security_check",
-    "check_configuration_tool": "configuration_check",
-    "check_dependency_security_tool": "dependency_check",
-    "check_data_handling_tool": "data_handling_check",
-    "check_memory_safety_tool": "memory_safety_check",
-    "check_path_equivalence_tool": "path_equivalence_check",
-    "check_divide_by_zero_tool": "divide_by_zero_check",
-    "check_dangerous_function_tool": "dangerous_function_check",
-    "check_insufficient_logging_tool": "insufficient_logging_check",
-    "check_uncaught_exception_tool": "uncaught_exception_check",
-    "check_weak_entropy_tool": "weak_entropy_check",
-    "check_plaintext_transmission_tool": "plaintext_transmission_check",
-    "check_catalog_generic_tool": "catalog_detector",
-    "check_secrets_tool": "secret_scan",
-    "check_workspace_autorun_tool": "workspace_autorun_check",
-}
-
 SKILL_MAP = {
     "injection": check_injection,
     "buffer_handling": check_buffer_handling,
@@ -87,6 +58,11 @@ SKILL_MAP = {
     "catalog_generic": check_catalog_generic,
     "secrets": check_secrets,
     "workspace_autorun": check_workspace_autorun,
+}
+
+# Tool name -> the skill module that builds it. SKILL_TOOLS keeps SKILL_MAP's order.
+_HOMES: dict[str, str] = {
+    f"{fn.__name__}_tool": fn.__module__.rpartition(".")[2] for fn in SKILL_MAP.values()
 }
 
 __all__ = [
