@@ -170,19 +170,9 @@ def _server_rows(root: str) -> list[dict]:
     """The findings of an LLM-off cwe audit of ``root``: the server path."""
     from cwe_agent.config import ALL_CATEGORIES
     from cwe_agent.skills import SKILL_MAP
-    from shared.audit_runner import run_combined_audit
-    from shared.tools.file_scanner import clear_caches
+    from shared.testing.server_path import server_rows
 
-    clear_caches()
-    events = run_combined_audit(run_id="perf-parity", source_path=root,
-                                categories=list(ALL_CATEGORIES), skill_map=SKILL_MAP,
-                                use_llm=False, validate_use_llm=False)
-    for event in events:
-        lines = event.split("\n")
-        if "event: result" in lines:
-            data = json.loads(next(ln for ln in lines if ln.startswith("data:"))[5:])
-            return [row for row in data["findings"] if not row.get("is_rollup")]
-    raise SystemExit("the server path gave no result event")
+    return server_rows(root, SKILL_MAP, ALL_CATEGORIES, "perf-parity")
 
 
 def parity(args: argparse.Namespace) -> dict:

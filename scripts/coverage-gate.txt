@@ -16,6 +16,7 @@ agents/shared/shared/tools/run_scope.py       # per-run scope of the walk: cache
 agents/shared/shared/lazy_exports.py          # SDK tools and package re-exports built on first use
 agents/shared/shared/testing/offline_engines.py  # requires_engine: the skip of a test after a fast rollback
 agents/shared/shared/testing/parity.py        # parity_keys: the server-parity key of the tests and the G4 gate
+agents/shared/shared/testing/server_path.py   # server_rows: the server path of the G4 gate
 agents/cwe/cwe_agent/offline_engine.py        # the cwe engine of `vulture check`
 agents/shared/shared/text_safety.py           # makes file names and text safe to print
 agents/shared/shared/transport/__init__.py    # the lazy transport; the other transport files are older code
