@@ -48,10 +48,31 @@ type Finding struct {
 	CodeSnippet    string   `json:"code_snippet"`
 	Recommendation string   `json:"recommendation"`
 	References     []string `json:"references"`
+	// Baseline is findings[].baseline: true for a row the --baseline file
+	// matched, false for a new one, nil without --baseline (feature 0108 §5.2).
+	Baseline *bool `json:"baseline,omitempty"`
 
 	// raw is the identity as given, kept by sanitize so the SARIF
 	// fingerprint and URI match the stored finding.
 	raw findingIdentity
+	// engine is the type of the engine that reported the finding, set by
+	// FromCheckJSON at parse time; "" when unknown (feature 0108 §5.2).
+	engine string
+	// blocks says whether the row is in blocking_rows, set by FromCheckJSON
+	// at parse time (feature 0108 §5.2).
+	blocks bool
+}
+
+// Engine is the type of the engine that reported f; "" for an audit report
+// and when it is unknown (feature 0108 §5.2).
+func (f Finding) Engine() string {
+	return f.engine
+}
+
+// Blocks reports whether f is one of the rows that block (blocking_rows,
+// feature 0108 §5.2).
+func (f Finding) Blocks() bool {
+	return f.blocks
 }
 
 // findingIdentity is the part of a finding its v2 fingerprint is built from.
@@ -64,6 +85,29 @@ type Engine struct {
 	Type   string
 	Status string
 	Errors []string
+	// Summary is engines[].summary; HasSummary is false when the engine's
+	// block has none. ExitOn is engines[].exit_on, "" for null (feature 0108
+	// §5.2, §6).
+	Summary    EngineSummary
+	HasSummary bool
+	ExitOn     string
+}
+
+// EngineSummary is one engine's engines[].summary (feature 0108 §6).
+type EngineSummary struct {
+	Findings       int
+	BySeverity     map[string]int
+	Blocking       int
+	Scanned        int
+	OutsideFileSet int
+}
+
+// Baseline is the top-level baseline block of a run with --baseline; Stale
+// is nil unless the mode is full (feature 0108 §4.9, §6).
+type Baseline struct {
+	Path         string
+	Matched, New int
+	Stale        *int
 }
 
 // NotScanned is a file the engine could not read, with the reason. A file
@@ -122,6 +166,16 @@ type Report struct {
 	// CycloneDX is the CycloneDX document of a check run with --document
 	// (documents.cbom.cyclonedx), decoded once with the rest; nil without one.
 	CycloneDX json.RawMessage
+	// Kind is "check" (FromCheckJSON) or "audit" (FromAuditJSON). Mode is
+	// selection.mode (full, changed, base or files) and ToolVersion the bare
+	// tool_version; both are "" for an audit. ExitOn is the top-level
+	// exit_on, Baseline the baseline block (nil without one) and FilesSkipped
+	// files_skipped. Notes are fixed lines the CLI prints on stderr; no
+	// renderer prints them (feature 0108 §5.2).
+	Kind, Mode, ToolVersion, ExitOn string
+	Baseline                        *Baseline
+	FilesSkipped                    int
+	Notes                           []string
 }
 
 // checkWire is the part of vulture-check/1 the renderers read.

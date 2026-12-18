@@ -55,6 +55,7 @@ type checkOpts struct {
 	pass    []string // flags handed to the engine as given
 	files   []string
 	outputs []outputSpec
+	color   string // --color: auto, always or never; read by Go, never forwarded (feature 0108 §5.3)
 }
 
 // errUsage marks a usage error (exit 2, the engine never runs).

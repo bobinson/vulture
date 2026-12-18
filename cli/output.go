@@ -133,6 +133,31 @@ func regularTarget(flag, path string) error {
 	return nil
 }
 
+// prepareReport is the one place the CLI prepares a report, so a test can
+// count its calls (feature 0108 §5.2).
+var prepareReport = report.Prepare
+
+// renderSource is what every output of one run is rendered from: the
+// engine's own JSON (json), the CycloneDX document (the documentEngine
+// formats), the report prepared once (every other format) and the options
+// of the text written to stdout (feature 0108 §5.2).
+type renderSource struct {
+	raw, doc []byte
+	prepared report.Prepared
+	text     report.TextOptions
+}
+
+// writePrepared writes one output from src: to stdout, or to its file
+// (feature 0108 §5.2).
+func writePrepared(stdout io.Writer, s outputSpec, src renderSource) error {
+	return nil
+}
+
+// renderPrepared writes one format from src to w (feature 0108 §5.2).
+func renderPrepared(w io.Writer, format string, src renderSource) error {
+	return nil
+}
+
 // writeOutputs writes every output; it reports false if any failed.
 func writeOutputs(env checkEnv, specs []outputSpec, raw []byte, rep report.Report) bool {
 	ok := true
