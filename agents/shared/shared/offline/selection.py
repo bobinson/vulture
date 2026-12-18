@@ -43,6 +43,8 @@ class Selection:
     ``files`` are absolute paths under ``root`` that the walk reaches and that
     exist; ``not_scanned`` holds the candidates dropped on the way, each
     ``{"path": <root-relative POSIX or absolute>, "reason": ...}``.
+    ``unstaged`` (mode ``changed`` only) holds the selected staged files that
+    also have unstaged changes, root-relative and sorted.
     """
 
     root: Path
@@ -51,6 +53,7 @@ class Selection:
     base_ref: str | None = None
     document: bool = False
     not_scanned: tuple[dict, ...] = ()
+    unstaged: tuple[str, ...] = ()
 
     @property
     def scope(self) -> str:

@@ -1661,6 +1661,11 @@ def record_reads() -> Iterator[set[str]]:
         _READ_RECORDER.reset(token)
 
 
+def recorded_reads() -> frozenset[str]:
+    """A copy of the active ``record_reads()`` set; empty outside one."""
+    raise NotImplementedError
+
+
 _TEST_SUFFIXES = frozenset({
     ".test.ts", ".test.tsx", ".test.js", ".test.jsx",
     ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx",
