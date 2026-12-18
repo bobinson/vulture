@@ -26,28 +26,45 @@ def on_clear(fn: Callable[[], None]) -> None:
 
 
 def run_clear_hooks() -> None:
-    """Run each registered fn once, in the order it was registered."""
+    """Run each registered fn once, in the order it was registered. Every fn
+    runs even when one raises; the first error is raised after the last fn,
+    so one bad hook cannot leave the other caches stale."""
+    errors: list[Exception] = []
     for fn in tuple(_HOOKS):
-        fn()
+        try:
+            fn()
+        except Exception as exc:  # the others still run; raised below
+            errors.append(exc)
+    if errors:
+        raise errors[0]
 
 
 class _Only:
     """One ``scan_only`` block: its root, its files in walk order, and the
-    answers computed in it (by the key a wrapper passes)."""
+    answers computed in it (by the key a wrapper passes, and the cap)."""
 
-    __slots__ = ("keep", "memo", "root")
+    __slots__ = ("cuts", "keep", "memo", "root")
 
     def __init__(self, root: Path, files: Iterable[str | Path]) -> None:
         self.root = root
         unique = dict.fromkeys(map(Path, files))
         self.keep = tuple(sorted(unique, key=partial(_walk_key, root)))
         self.memo: dict[Hashable, tuple[Path, ...]] = {}
+        self.cuts: dict[tuple[Hashable, int], tuple[Path, ...]] = {}
 
     def taken(self, key: Hashable, take: Callable[[Path], bool]) -> tuple[Path, ...]:
         """The files of the block that ``take`` accepts, computed once per key."""
         found = self.memo.get(key)
         if found is None:
             found = self.memo[key] = tuple(filter(take, self.keep))
+        return found
+
+    def cut(self, key: Hashable, take: Callable[[Path], bool], max_files: int) -> tuple[Path, ...]:
+        """``taken`` cut to ``max_files``: the same tuple for a repeated call,
+        so the record holds one listing, and one path set, for all of them."""
+        found = self.cuts.get((key, max_files))
+        if found is None:
+            found = self.cuts[(key, max_files)] = self.taken(key, take)[:max_files]
         return found
 
 
@@ -85,16 +102,19 @@ def restricted(
     only = _ONLY.get()
     if only is None or only.root != Path(root):
         return None
-    return _cut(root, take, only.taken(key, take), max_files)
+    return _cut(root, take, only, key, max_files)
 
 
 def _cut(
-    root: str | Path, take: Callable[[Path], bool], listing: tuple[Path, ...], max_files: int | None
+    root: str | Path, take: Callable[[Path], bool], only: _Only, key: Hashable,
+    max_files: int | None,
 ) -> tuple[Path, ...]:
-    """``listing`` cut to ``max_files`` (``None``: no cap); a cut is noted."""
+    """The block's files ``take`` accepts, cut to ``max_files`` (``None``: no
+    cap); a cut is noted."""
+    listing = only.taken(key, take)
     if max_files is None or len(listing) <= max_files:
         return listing
-    kept = listing[:max_files]
+    kept = only.cut(key, take, max_files)
     note_truncated(root, take, kept)
     return kept
 
@@ -113,16 +133,18 @@ def capped(
 
 
 # The truncation record: (root, the listing's per-file test, the paths it kept),
-# one entry per note. _KEPT holds the path set of each listing noted, by
-# identity, so a cached listing noted on every call builds its set once (the
-# listing is held too, so its id cannot be reused while it is here).
-_RECORD: list[tuple[Path, Callable[[Path], bool], frozenset[Path]]] = []
+# one entry per note. The listing is kept as is: a server audit never reads the
+# record, so it builds no path set. _KEPT holds the path set of each listing an
+# offline engine asked about, by identity, so a cached listing noted on every
+# call builds its set once (the listing is held too, so its id cannot be reused
+# while it is here).
+_RECORD: list[tuple[Path, Callable[[Path], bool], tuple[Path, ...]]] = []
 _KEPT: dict[int, tuple[tuple[Path, ...], frozenset[Path]]] = {}
 
 
 def note_truncated(root: str | Path, take: Callable[[Path], bool], kept: Iterable[Path]) -> None:
     """Record one cut listing of ``root``: its per-file test and the paths it kept."""
-    _RECORD.append((Path(root), take, _path_set(tuple(kept))))
+    _RECORD.append((Path(root), take, tuple(kept)))
 
 
 def _path_set(listing: tuple[Path, ...]) -> frozenset[Path]:
@@ -138,10 +160,11 @@ def truncation_mark() -> int:
 
 
 def truncated_since(root: str | Path, mark: int) -> Callable[[Path], bool]:
-    """True for a path that a cut of ``root`` noted after ``mark`` takes and did not keep."""
+    """True for a path that a cut of ``root`` noted after ``mark`` takes and did
+    not keep. A listing noted many times is tested once."""
     base = Path(root)
-    cuts = tuple((take, kept) for noted, take, kept in _RECORD[mark:] if noted == base)
-    return partial(_cut_off, cuts)
+    cuts = {(take, id(kept)): (take, kept) for noted, take, kept in _RECORD[mark:] if noted == base}
+    return partial(_cut_off, tuple((take, _path_set(kept)) for take, kept in cuts.values()))
 
 
 def _cut_off(cuts: tuple[tuple[Callable[[Path], bool], frozenset[Path]], ...], path: Path) -> bool:
