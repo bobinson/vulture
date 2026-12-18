@@ -327,13 +327,14 @@ def _baseline_rel(args: argparse.Namespace, root: Path) -> str | None:
     return real.relative_to(root).as_posix() if real.is_relative_to(root) else None
 
 
-def _marked(args: argparse.Namespace, runs: list[EngineRun], mode: str, given: str | None) -> dict:
-    """With ``--baseline``: mark every report row in place, before the gate reads
-    them, and return the ``baseline`` key (§6): its path root-relative when the
-    file is under the root (``given``), else as given; ``{}`` without it."""
+def _marked(args: argparse.Namespace, rows: list[dict], mode: str, given: str | None) -> dict:
+    """With ``--baseline``: mark every report row (``rows``) in place, before
+    the gate reads them, and return the ``baseline`` key (§6): its path
+    root-relative when the file is under the root (``given``), else as given;
+    ``{}`` without it."""
     if args.known is None:
         return {}
-    counts = baseline.mark(_findings(runs), args.known, mode == "full")
+    counts = baseline.mark(rows, args.known, mode == "full")
     return {"baseline": {"path": given or args.baseline, **counts}}
 
 
@@ -344,7 +345,8 @@ def _documents(runs: list[EngineRun]) -> dict:
 def build_report(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> tuple[dict, int]:
     """The ``vulture-check/1`` document and the exit code."""
     given = _baseline_rel(args, selection.root)
-    marked = _marked(args, runs, selection.mode, given)
+    rows = _findings(runs)
+    marked = _marked(args, rows, selection.mode, given)
     judged = _judge(runs, args.exit_on, len(selection.files))
     blocking_rows = list(chain.from_iterable(j.blocking for j in judged))
     not_scanned = _not_scanned(selection, runs)
@@ -356,7 +358,7 @@ def build_report(args: argparse.Namespace, selection: Selection, runs: list[Engi
         "verdict": verdict, "exit_on": args.exit_on, "selection": _selection_block(selection),
         "files_selected": len(selection.files), "scanned": scanned, "not_scanned": not_scanned,
         "engines": [_engine_block(j, selected) for j in judged], "files_skipped": skipped,
-        "findings": _findings(runs), "blocking_rows": blocking_rows,
+        "findings": rows, "blocking_rows": blocking_rows,
     }
     return report | marked | _optional(args, selection, runs, given), code
 

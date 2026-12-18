@@ -114,14 +114,12 @@ func needsDocument(specs []outputSpec) bool {
 // symlink (live or dangling), a directory, a FIFO or a device.
 func checkTargets(specs []outputSpec) error {
 	for _, s := range specs {
-		if err := checkTarget(s.path); err != nil {
+		if err := regularTarget("--output", s.path); err != nil {
 			return err
 		}
 	}
 	return nil
 }
-
-func checkTarget(path string) error { return regularTarget("--output", path) }
 
 // regularTarget refuses the file target of flag when it exists and is not a
 // regular file (a folder, a live or dangling symlink); "" is no file.
