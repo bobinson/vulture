@@ -21,6 +21,7 @@ package report_test
 import (
 	"encoding/json"
 	"encoding/xml"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -93,21 +94,12 @@ func TestFoldMD_0108(t *testing.T) {
 	}
 }
 
-// htmlTag0108 matches one HTML tag.
-var htmlTag0108 = regexp.MustCompile(`<[^>]+>`)
-
-// htmlText0108 is out with its tags removed and white space runs made one
-// space.
-func htmlText0108(out string) string {
-	return strings.Join(strings.Fields(htmlTag0108.ReplaceAllString(out, " ")), " ")
-}
-
 func TestFoldHTML_0108(t *testing.T) {
 	out := render(t, "html", report0108(t, foldedDoc0108()))
 	if n := strings.Count(out, `<div class="f">`); n != 2 {
 		t.Errorf("html has %d finding blocks, want 2 (the shown row and the other row):\n%s", n, out)
 	}
-	text := htmlText0108(out)
+	text := visibleText(out)
 	if strings.Count(text, foundBy0108) != 1 {
 		t.Errorf("html text does not hold %q once:\n%s", foundBy0108, text)
 	}
@@ -120,10 +112,8 @@ func TestFoldHTML_0108(t *testing.T) {
 
 // sarifFold0108 is a SARIF result with the properties the fold adds.
 type sarifFold0108 struct {
-	RuleID              string            `json:"ruleId"`
-	Level               string            `json:"level"`
-	PartialFingerprints map[string]string `json:"partialFingerprints"`
-	Properties          struct {
+	sarifResult0108
+	Properties struct {
 		Engines []string            `json:"vultureEngines"`
 		Folded  []map[string]string `json:"vultureFoldedResults"`
 	} `json:"properties"`
@@ -173,21 +163,12 @@ func TestFoldSARIF_0108(t *testing.T) {
 		{"ruleId": foldCWEID0108, "level": "error", "vultureFingerprint/v2": v2Of0108(cwe)},
 		{"ruleId": foldCBOMID0108, "level": "error", "vultureFingerprint/v2": v2Of0108(cbom)},
 	}
-	if !slices.EqualFunc(site.Properties.Folded, want, func(a, b map[string]string) bool { return len(a) == len(b) && mapsEqual0108(a, b) }) {
+	if !slices.EqualFunc(site.Properties.Folded, want, maps.Equal) {
 		t.Errorf("vultureFoldedResults = %v, want %v", site.Properties.Folded, want)
 	}
 	if got := site.PartialFingerprints["vultureFingerprint/v2"]; got != v2Of0108(cwe) {
 		t.Errorf("partialFingerprints v2 = %q, want the shown cwe row's %q", got, v2Of0108(cwe))
 	}
-}
-
-func mapsEqual0108(a, b map[string]string) bool {
-	for k, v := range a {
-		if w, ok := b[k]; !ok || w != v {
-			return false
-		}
-	}
-	return true
 }
 
 func TestFoldGitHub_0108(t *testing.T) {
@@ -308,6 +289,23 @@ func TestFoldedIdentityIsSanitized_0108(t *testing.T) {
 		}
 		if strings.Contains(out, "\nevil") {
 			t.Errorf("%s output holds the check_id's raw line break:\n%q", format, out)
+		}
+	}
+}
+
+// green at RED (guard): a fold never hides a new row. Both gates apply
+// (--exit-on high), cwe's row is in the baseline and cbom's row is new and
+// blocks. Registry order would show the cwe row, which the human and
+// annotation formats leave out as a baseline row: the new cbom row must
+// still be seen there, as its own row or named on the shown row.
+func TestFoldNeverHidesANewRow_0108(t *testing.T) {
+	doc := withBaseline(doc0108("full", "blocked",
+		eng0108{typ: "cwe", status: "complete", exitOn: "high", rows: []map[string]any{foldCWE0108("high")}},
+		eng0108{typ: "cbom", status: "complete", exitOn: "high", rows: []map[string]any{blocking0108(foldCBOM0108("high"))}}), 0)
+	r := report0108(t, doc)
+	for _, format := range []string{"text", "md", "html", "github", "gitlab"} {
+		if out := render(t, format, r); !strings.Contains(out, foldCBOMID0108) {
+			t.Errorf("%s output does not show the new cbom row %s:\n%s", format, foldCBOMID0108, out)
 		}
 	}
 }
