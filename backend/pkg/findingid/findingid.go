@@ -19,12 +19,19 @@ import (
 // parent uses the literal "rollup-parent" instead of its agent type. The line
 // is deliberately not hashed (see handler/fingerprint_v2.go).
 func V2(checkID, title, filePath, sourceRoot, category, agentType string, isRollup bool) string {
+	sum := V2Sum(checkID, title, filePath, sourceRoot, category, agentType, isRollup)
+	return hex.EncodeToString(sum[:])
+}
+
+// V2Sum is the 16-byte digest V2 writes in hex, for a caller that keeps it
+// and writes it later (the CI client's report keeps one per row).
+func V2Sum(checkID, title, filePath, sourceRoot, category, agentType string, isRollup bool) [16]byte {
 	norm := "v2|" + identity(checkID, title) + "|" +
 		pathutil.RelToRoot(strings.TrimSpace(filePath), sourceRoot) + "|" +
 		strings.ToLower(strings.TrimSpace(category)) + "|" +
 		agentKey(agentType, isRollup)
 	h := sha256.Sum256([]byte(norm))
-	return hex.EncodeToString(h[:16])
+	return [16]byte(h[:16])
 }
 
 func identity(checkID, title string) string {

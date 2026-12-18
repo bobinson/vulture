@@ -15,6 +15,7 @@ package report
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,6 +74,10 @@ type Finding struct {
 	// fingerprint, by line then wire order, set by FromCheckJSON at parse
 	// time; only gitlab reads it (feature 0108 §5.4).
 	group int
+	// v2 is the digest of the v2 fingerprint of the identity as given,
+	// computed once by markGroups at parse time; zero for an audit report
+	// (fingerprintV2).
+	v2 [16]byte
 }
 
 // Engine is the type of the engine that reported f; "" for an audit report
@@ -106,9 +111,23 @@ func identityOf(f Finding) findingIdentity {
 	return findingIdentity{checkID: f.CheckID, title: f.Title, path: f.FilePath, category: f.Category, agentType: f.AgentType}
 }
 
+// fingerprintV2 is f's v2 fingerprint as given: the one markGroups kept, else
+// the one of rawOf(f) (an audit report, which markGroups never sees).
+func (f Finding) fingerprintV2() string {
+	if f.v2 != ([16]byte{}) {
+		return hex.EncodeToString(f.v2[:])
+	}
+	return rawOf(f).v2()
+}
+
 // v2 is the identity's v2 fingerprint, as the server stores it.
 func (id findingIdentity) v2() string {
 	return findingid.V2(id.checkID, id.title, id.path, "", id.category, id.agentType, false)
+}
+
+// v2Sum is the digest v2 writes in hex.
+func (id findingIdentity) v2Sum() [16]byte {
+	return findingid.V2Sum(id.checkID, id.title, id.path, "", id.category, id.agentType, false)
 }
 
 // Engine is one engine's (or, for an audit, one agent's) outcome.
@@ -361,10 +380,10 @@ func setBlocks(fs []Finding) {
 // v2, by line_start, ties in wire order. It runs before any row is left
 // out, so a baseline never renumbers (feature 0108 §5.4 gitlab row).
 func markGroups(fs []Finding) {
-	groups := map[string][]int{}
-	for i, f := range fs {
-		v2 := identityOf(f).v2()
-		groups[v2] = append(groups[v2], i)
+	groups := map[[16]byte][]int{}
+	for i := range fs {
+		fs[i].v2 = identityOf(fs[i]).v2Sum()
+		groups[fs[i].v2] = append(groups[fs[i].v2], i)
 	}
 	for _, rows := range groups {
 		slices.SortStableFunc(rows, func(a, b int) int { return fs[a].LineStart - fs[b].LineStart })

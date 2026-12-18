@@ -297,7 +297,7 @@ func ruleID(f Finding) string {
 }
 
 func sarifFinding(f Finding) sarifResult {
-	v2 := f.raw.v2()
+	v2 := f.fingerprintV2()
 	return sarifResult{
 		RuleID:    ruleID(f),
 		Level:     levelOf(f.Severity),

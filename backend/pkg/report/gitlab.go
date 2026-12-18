@@ -46,7 +46,7 @@ func gitlabIssueOf(f Finding) gitlabIssue {
 	return gitlabIssue{
 		Description: f.CheckID + ": " + f.Title + alsoReported(f),
 		CheckName:   f.CheckID,
-		Fingerprint: f.raw.v2() + ":" + strconv.Itoa(f.group),
+		Fingerprint: f.fingerprintV2() + ":" + strconv.Itoa(f.group),
 		Severity:    severityOf(f.Severity).gitlab,
 		Location: gitlabLocation{
 			Path:  strings.TrimPrefix(f.FilePath, "./"),

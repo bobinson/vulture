@@ -169,7 +169,7 @@ func isMatched(f Finding) bool {
 
 // hitOf is f's EngineHit.
 func hitOf(f Finding) EngineHit {
-	return EngineHit{Engine: f.Engine(), CheckID: f.CheckID, Severity: f.Severity, Title: f.Title, FingerprintV2: rawOf(f).v2()}
+	return EngineHit{Engine: f.Engine(), CheckID: f.CheckID, Severity: f.Severity, Title: f.Title, FingerprintV2: f.fingerprintV2()}
 }
 
 // keepRows is rows without the dropped ones, in place.
