@@ -32,18 +32,24 @@ import pytest
 
 from shared.offline.engines import EngineResult
 from shared.offline.skills_engine import SkillEngine, extract
-from shared.tools.file_scanner import clear_caches, read_file_safe, record_reads, scan_code_files
+from shared.tools.file_scanner import (
+    MAX_FILE_SIZE,
+    clear_caches,
+    read_file_safe,
+    record_reads,
+    scan_code_files,
+)
 from tests.support.fake_skills import (
+    TOKEN,
     engine_for,
     finalize_as_is,
     neutral_root,
     patch_everywhere,
     selection_of,
     stderr_lines,
-    write,
 )
+from tests.unit.offline._support import write
 
-TOKEN = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
 POOL_FAULTS = ("worker_crashed", "timeout", "spawn_failed", "circuit_open")
 FILE_REASONS = (
     "parse_error",
@@ -436,6 +442,7 @@ class TestFinalize:
             raise RuntimeError("validate broke")
 
         patch_everywhere(monkeypatch, "shared.audit_runner", "finalize_skill_findings", refuse)
+        write(root, "big.py", "x = 1\n" * (MAX_FILE_SIZE // 6 + 100))
         raw = "RAW-ROW-MARKER-0108"
         engine = engine_for(
             monkeypatch, "final0108", {"a": _reader([_row(root, "t.a", description=raw)])}
@@ -445,7 +452,10 @@ class TestFinalize:
         assert len(result.errors) == 1, result.errors
         assert result.errors[0].startswith("final0108 finalize failed: RuntimeError")
         assert raw not in repr(result)
+        # Steps 7 and 8 still run after a failed finalize (design §4.2 step 9).
         assert result.inventory["per_skill"]["a"]["findings"] == 1
+        assert result.not_scanned == [{"path": "big.py", "reason": "too_large"}]
+        assert result.inventory["partial"] is True
 
     def test_finalize_gets_the_rows_the_root_and_the_run_id(
         self, monkeypatch: pytest.MonkeyPatch, root: Path

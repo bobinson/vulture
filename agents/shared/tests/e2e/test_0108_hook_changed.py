@@ -23,11 +23,10 @@ from pathlib import Path
 import pytest
 
 from shared.testing.offline_engines import requires_engine
-from tests.support.fake_skills import commit_all, git, init_repo, neutral_root, write
+from tests.support.fake_skills import TLS_OFF, commit_all, git, git_env, init_repo, neutral_root
 from tests.support.isolated_child import agent_dirs
-from tests.unit.offline._support import BOOTSTRAP, child_env
+from tests.unit.offline._support import BOOTSTRAP, write
 
-TLS_OFF = "import ssl\n\n\ndef ctx():\n    return ssl._create_unverified_context()\n"
 ARGS = ["--types", "cwe", "--changed", "--exit-on", "high"]
 
 
@@ -43,11 +42,10 @@ def repo() -> Iterator[Path]:
 
 def _hook(repo: Path) -> tuple[int, dict, str]:
     dirs = agent_dirs("shared", "cwe", "cbom")
-    env = {**child_env(), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
     proc = subprocess.run(
         [sys.executable, "-I", "-c", BOOTSTRAP, str(len(dirs)), *dirs, *ARGS],
         cwd=str(repo),
-        env=env,
+        env=git_env(),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

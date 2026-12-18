@@ -39,11 +39,16 @@ from shared.tools.file_scanner import (
     scan_all_files,
     scan_code_files,
 )
-from tests.support.fake_skills import register
-from tests.unit.offline._support import SHARED_DIR, child_env, rels, run_check, write
+from tests.support.fake_skills import LOCK, PNG, engine_block, register
+from tests.unit.offline._support import (
+    SHARED_DIR,
+    child_env,
+    not_scanned_reasons,
+    rels,
+    run_check,
+    write,
+)
 
-LOCK = '{"name": "x", "lockfileVersion": 3, "packages": {}}\n'
-PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
 MANIFESTS = frozenset({"package-lock.json"})
 
 
@@ -62,16 +67,6 @@ def reads_code_and_lock(source_path: str) -> list:
         if path.name in MANIFESTS:
             read_file_safe(path)
     return []
-
-
-def _engine(report: dict, kind: str) -> dict:
-    found = [e for e in report["engines"] if e["type"] == kind]
-    assert len(found) == 1, report["engines"]
-    return found[0]
-
-
-def _reasons(report: dict) -> dict[str, str]:
-    return {e["path"]: e["reason"] for e in report["not_scanned"]}
 
 
 def _argv(kind: str, root: Path, mode: str, rel_files: list[str]) -> list[str]:
@@ -93,9 +88,9 @@ def test_a_padded_code_file_is_too_large_and_a_big_image_is_counted(
     register(monkeypatch, "unread", {"read": reads_code_and_lock})
     run = run_check(_argv("unread", root, mode, ["ok.py", "big.py", "huge.png"]), capsys)
     assert run.report is not None, run.text
-    engine = _engine(run.report, "unread")
+    engine = engine_block(run.report, "unread")
     assert engine["errors"] == [], run.text
-    assert _reasons(run.report) == {"big.py": "too_large"}
+    assert not_scanned_reasons(run.report, root) == {"big.py": "too_large"}
     assert engine["status"] == "partial"
     assert engine["inventory"]["partial"] is True
     assert engine["inventory"]["outside_file_set"] == 1
@@ -116,8 +111,11 @@ def test_minified_files_are_listed(
         _argv("unread", root, mode, ["ok.py", "app.min.js", "chunk-9f8e7d6c.js"]), capsys
     )
     assert run.report is not None, run.text
-    engine = _engine(run.report, "unread")
-    assert _reasons(run.report) == {"app.min.js": "minified", "chunk-9f8e7d6c.js": "minified"}
+    engine = engine_block(run.report, "unread")
+    assert not_scanned_reasons(run.report, root) == {
+        "app.min.js": "minified",
+        "chunk-9f8e7d6c.js": "minified",
+    }
     assert engine["status"] == "partial"
     assert engine["inventory"]["outside_file_set"] == 0
 
@@ -133,7 +131,7 @@ def test_scan_minified_reads_them_and_lists_nothing(
     register(monkeypatch, "unread", {"read": reads_code_and_lock})
     run = run_check(_argv("unread", root, mode, ["app.min.js", "chunk-9f8e7d6c.js"]), capsys)
     assert run.report is not None, run.text
-    engine = _engine(run.report, "unread")
+    engine = engine_block(run.report, "unread")
     assert engine["errors"] == [], run.text
     assert run.report["not_scanned"] == []
     assert engine["status"] == "complete"
@@ -151,7 +149,7 @@ def test_a_lock_file_read_by_name_is_neither_listed_nor_counted(
     register(monkeypatch, "unread", {"read": reads_code_and_lock})
     run = run_check(_argv("unread", root, mode, ["ok.py", "package-lock.json", "logo.png"]), capsys)
     assert run.report is not None, run.text
-    engine = _engine(run.report, "unread")
+    engine = engine_block(run.report, "unread")
     assert engine["errors"] == [], run.text
     assert run.report["not_scanned"] == []
     assert engine["inventory"]["outside_file_set"] == 1
@@ -169,7 +167,7 @@ def test_nothing_unread_is_complete(
     register(monkeypatch, "unread", {"read": reads_code_and_lock})
     run = run_check(_argv("unread", root, mode, ["a.py", "b.py"]), capsys)
     assert run.report is not None, run.text
-    engine = _engine(run.report, "unread")
+    engine = engine_block(run.report, "unread")
     assert engine["errors"] == [], run.text
     assert run.report["not_scanned"] == []
     assert engine["inventory"] == {
@@ -204,9 +202,9 @@ def test_a_cut_listing_in_process_lists_the_files_it_left_out(
     register(monkeypatch, "cut", {"two": reads_two, "again": reads_two})
     run = run_check(_argv("cut", root, mode, names), capsys)
     assert run.report is not None, run.text
-    engine = _engine(run.report, "cut")
+    engine = engine_block(run.report, "cut")
     assert engine["errors"] == [], run.text
-    assert _reasons(run.report) == {"c.py": "truncated", "d.py": "truncated"}
+    assert not_scanned_reasons(run.report, root) == {"c.py": "truncated", "d.py": "truncated"}
     assert engine["status"] == "partial"
     assert rels(run.report["scanned"], root) == {"a.py", "b.py"}
 
@@ -322,9 +320,9 @@ def test_the_cap_lists_the_files_a_skill_listing_lost(neutral_dir: Path, mode: s
         write(root, name, "x = 1\n")
     out = _child(neutral_dir, 2, _argv("first", root, mode, names), root, names)
     report = out["report"]
-    engine = _engine(report, "first")
+    engine = engine_block(report, "first")
     assert engine["errors"] == [], report
-    assert _reasons(report) == {"c.py": "truncated", "d.py": "truncated"}
+    assert not_scanned_reasons(report, root) == {"c.py": "truncated", "d.py": "truncated"}
     assert engine["status"] == "partial"
     assert out["cut"] == ["c.py", "d.py"]
     assert out["after_clear"] == []
@@ -339,9 +337,9 @@ def test_the_selections_own_listing_charges_no_engine(neutral_dir: Path) -> None
     out = _child(neutral_dir, 3, ["--types", "second", "--root", str(root)], root, [])
     report = out["report"]
     assert report["files_selected"] == 7
-    engine = _engine(report, "second")
+    engine = engine_block(report, "second")
     assert engine["errors"] == [], report
-    assert "truncated" not in _reasons(report).values()
+    assert "truncated" not in not_scanned_reasons(report, root).values()
     assert engine["inventory"]["partial"] is False
     assert engine["inventory"]["outside_file_set"] == 7
 
@@ -363,9 +361,9 @@ def test_the_selections_listing_and_a_short_code_walk_charge_nothing(neutral_dir
     )
     out = _child(neutral_dir, 3, ["--types", "first", "--root", str(root)], root, [])
     report = out["report"]
-    engine = _engine(report, "first")
+    engine = engine_block(report, "first")
     assert engine["errors"] == [], report
-    assert "truncated" not in _reasons(report).values()
+    assert "truncated" not in not_scanned_reasons(report, root).values()
     assert engine["inventory"]["partial"] is False
     assert engine["inventory"]["outside_file_set"] == 5
     assert rels(report["scanned"], root) == {"x.py", "y.py"}
@@ -382,7 +380,7 @@ def test_a_cut_is_charged_only_to_the_engine_whose_skill_received_it(neutral_dir
         neutral_dir, 3, ["--types", "first,second", "--root", str(root)], root, ["x.py", "y.py"]
     )
     report = out["report"]
-    first, second = _engine(report, "first"), _engine(report, "second")
+    first, second = engine_block(report, "first"), engine_block(report, "second")
     assert first["errors"] == [] and second["errors"] == [], report
     assert out["cut"] == ["x.py", "y.py"], (
         "the all-files listing was not cut: the case tests nothing"

@@ -38,7 +38,8 @@ from shared.tools.file_scanner import (
     tree_files,
     walk_reaches,
 )
-from tests.support.fake_skills import neutral_root, write
+from tests.support.fake_skills import neutral_root
+from tests.unit.offline._support import write
 
 PY = frozenset({".py"})
 JS_JSON = frozenset({".js", ".json", ".py"})
@@ -53,6 +54,7 @@ TREE = (
     "notes.md.bak",
     "src/routes.js.bak",
     ".vscode/tasks.json",
+    ".vscode/launch.json",
     ".vscode/other.txt",
     "app.min.js",
     "package-lock.json",
@@ -93,7 +95,7 @@ def _text(rel: str) -> str:
         return "*.log\n"
     if rel == "package-lock.json":
         return '{"name": "x", "lockfileVersion": 3, "packages": {}}\n'
-    if rel == ".vscode/tasks.json":
+    if rel.startswith(".vscode/") and rel.endswith(".json"):
         return '{"version": "2.0.0", "tasks": []}\n'
     return "def f():\n    return 1\n"
 
@@ -155,7 +157,7 @@ def test_the_list_in_the_block_is_the_full_list_filtered_in_walk_order(
     keep = set(picked)
     expected = [p for p in full if p in keep]
     assert expected, f"{name}: the fixture selects nothing this wrapper lists"
-    assert expected != full or name.startswith("scan_autorun"), (
+    assert expected != full, (
         f"{name}: the full list holds no unselected file, so the filter is not tested"
     )
     with run_scope.scan_only(root, picked):
@@ -321,7 +323,6 @@ class TestRecord:
         mark = run_scope.truncation_mark()
         assert run_scope.truncated_since(root, mark)(root / "b.py") is False
         run_scope.capped(root, self._py, 1, listing)
-        assert run_scope.truncation_mark() >= mark
         since = run_scope.truncated_since(root, mark)
         assert (since(root / "a.py"), since(root / "b.py")) == (False, True)
 

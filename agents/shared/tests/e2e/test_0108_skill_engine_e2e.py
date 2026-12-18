@@ -41,20 +41,26 @@ from shared.tools.file_scanner import (
     tree_files,
 )
 from tests.support.fake_skills import (
+    LOCK,
+    PNG,
+    TOKEN,
     commit_all,
+    engine_block,
     finalize_as_is,
     git,
     init_repo,
     neutral_root,
     patch_everywhere,
     register,
+)
+from tests.unit.offline._support import (
+    CheckRun,
+    install_engine,
+    not_scanned_reasons,
+    rels,
+    run_check,
     write,
 )
-from tests.unit.offline._support import CheckRun, rels, run_check
-
-TOKEN = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
-PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
-LOCK = '{"name": "x", "lockfileVersion": 3, "packages": {}}\n'
 
 
 @pytest.fixture(autouse=True)
@@ -99,16 +105,6 @@ def _check(capsys: pytest.CaptureFixture, *argv: str) -> CheckRun:
     return run
 
 
-def _engine(run: CheckRun, kind: str) -> dict:
-    found = [e for e in run.report["engines"] if e["type"] == kind]
-    assert len(found) == 1, run.text
-    return found[0]
-
-
-def _reasons(run: CheckRun) -> dict[str, str]:
-    return {e["path"]: e["reason"] for e in run.report["not_scanned"]}
-
-
 # --- engine errors: exit 2 ------------------------------------------------------------
 
 
@@ -128,7 +124,7 @@ def test_a_crashed_skill_is_exit_2_and_the_rest_is_reported(
     register(monkeypatch, "e2ecrash", {"finds": finds, "boom": boom})
     run = _check(capsys, "--types", "e2ecrash", "--root", str(root))
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
-    engine = _engine(run, "e2ecrash")
+    engine = engine_block(run.report, "e2ecrash")
     assert engine["status"] == "failed"
     assert [line for line in run.err.splitlines() if line.startswith("ERROR:")] == [
         f"ERROR: {engine['errors'][0]}"
@@ -158,7 +154,7 @@ def test_a_transient_skill_error_is_retried_and_passes(
 
     register(monkeypatch, "e2eretry", {"flaky": flaky})
     run = _check(capsys, "--types", "e2eretry", "--root", str(root))
-    assert (run.code, _engine(run, "e2eretry")["status"]) == (0, "complete"), run.text
+    assert (run.code, engine_block(run.report, "e2eretry")["status"]) == (0, "complete"), run.text
 
 
 def test_a_skill_may_return_a_list_or_nothing(
@@ -176,7 +172,7 @@ def test_a_skill_may_return_a_list_or_nothing(
     run = _check(capsys, "--types", "e2eshape", "--root", str(root))
     assert run.code == 0, run.text
     assert [f["check_id"] for f in run.report["findings"]] == ["e2e.bare"]
-    per_skill = _engine(run, "e2eshape")["inventory"]["per_skill"]
+    per_skill = engine_block(run.report, "e2eshape")["inventory"]["per_skill"]
     assert (per_skill["bare"]["findings"], per_skill["nothing"]["findings"]) == (1, 0)
     assert per_skill["nothing"]["status"] == "ok"
 
@@ -184,18 +180,14 @@ def test_a_skill_may_return_a_list_or_nothing(
 def test_a_map_that_cannot_be_imported_is_exit_2(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, base: Path
 ) -> None:
-    from shared.offline import engines
     from shared.offline.skills_engine import SkillEngine
 
     root = base / "repo"
     write(root, "a.py", "x = 1\n")
-    holder = type(sys)("_vulture_0108_e2e_missing")
-    holder.ENGINE = SkillEngine("e2emissing_agent.skills:SKILL_MAP")
-    monkeypatch.setitem(sys.modules, holder.__name__, holder)
-    monkeypatch.setitem(engines.ENGINES, "e2emissing", f"{holder.__name__}:ENGINE")
+    install_engine(monkeypatch, "e2emissing", SkillEngine("e2emissing_agent.skills:SKILL_MAP"))
     run = _check(capsys, "--types", "e2emissing", "--root", str(root))
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
-    engine = _engine(run, "e2emissing")
+    engine = engine_block(run.report, "e2emissing")
     assert len(engine["errors"]) == 1 and "e2emissing" in engine["errors"][0], run.text
     assert not engine["errors"][0].startswith("e2emissing engine failed"), (
         "the skill engine must report the import itself"
@@ -216,7 +208,7 @@ def test_an_ast_context_that_cannot_be_entered_is_exit_2(
     register(monkeypatch, "e2east", {"a": lambda _r: called.append(1) or []})
     run = _check(capsys, "--types", "e2east", "--root", str(root))
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
-    assert _engine(run, "e2east")["errors"][0].startswith("e2east AST context failed:")
+    assert engine_block(run.report, "e2east")["errors"][0].startswith("e2east AST context failed:")
     assert called == []
 
 
@@ -234,7 +226,9 @@ def test_a_failed_finalize_is_exit_2_with_no_findings(
     run = _check(capsys, "--types", "e2efin", "--root", str(root))
     assert (run.code, run.report["verdict"]) == (2, "error"), run.text
     assert run.report["findings"] == []
-    assert _engine(run, "e2efin")["errors"][0].startswith("e2efin finalize failed: RuntimeError")
+    assert engine_block(run.report, "e2efin")["errors"][0].startswith(
+        "e2efin finalize failed: RuntimeError"
+    )
 
 
 # --- partial, with the verdict's exit code ----------------------------------------------
@@ -253,7 +247,7 @@ def test_skipped_long_lines_are_partial_with_the_skills_note(
     register(monkeypatch, "e2elong", {"longy": longy})
     run = _check(capsys, "--types", "e2elong", "--root", str(root))
     assert (run.code, run.report["verdict"]) == (0, "pass"), run.text
-    assert _engine(run, "e2elong")["status"] == "partial"
+    assert engine_block(run.report, "e2elong")["status"] == "partial"
     assert "e2elong skill longy: 2 line(s) skipped" in run.err.splitlines()
 
 
@@ -277,7 +271,7 @@ def test_an_ast_fault_of_the_pool_is_partial(
     register(monkeypatch, "e2epool", {"record": record})
     run = _check(capsys, "--types", "e2epool", "--root", str(root))
     assert run.code == 0, run.text
-    assert _engine(run, "e2epool")["status"] == ("partial" if partial else "complete")
+    assert engine_block(run.report, "e2epool")["status"] == ("partial" if partial else "complete")
     line = "e2epool: the AST tier fell back to regex for 1 file(s)"
     assert (line in run.err.splitlines()) is partial
 
@@ -298,7 +292,7 @@ def test_a_tripped_breaker_is_partial(
 
     register(monkeypatch, "e2etrip", {"trip": trip})
     run = _check(capsys, "--types", "e2etrip", "--root", str(root))
-    assert (run.code, _engine(run, "e2etrip")["status"]) == (0, "partial"), run.text
+    assert (run.code, engine_block(run.report, "e2etrip")["status"]) == (0, "partial"), run.text
 
 
 def test_unread_files_are_listed_or_counted(
@@ -326,8 +320,8 @@ def test_unread_files_are_listed_or_counted(
     register(monkeypatch, "e2eunread", {"read": reads_py_and_lock})
     run = _check(capsys, "--types", "e2eunread", "--root", str(root))
     assert run.code == 0, run.text
-    engine = _engine(run, "e2eunread")
-    assert _reasons(run) == {
+    engine = engine_block(run.report, "e2eunread")
+    assert not_scanned_reasons(run.report, root) == {
         "big.py": "too_large",
         "app.min.js": "minified",
         "chunk-9f8e7d6c.js": "minified",
@@ -361,7 +355,7 @@ def test_an_unreadable_folder_makes_every_skill_engine_partial(
     register(monkeypatch, "e2eunr", {"read": reads_code})
     run = _check(capsys, "--types", "e2eunr", "--root", str(root))
     assert run.code == 0, run.text
-    assert _engine(run, "e2eunr")["status"] == "partial"
+    assert engine_block(run.report, "e2eunr")["status"] == "partial"
 
 
 def test_paths_come_out_root_relative(
@@ -460,8 +454,8 @@ def test_a_files_run_lists_from_the_selection_and_cuts_at_the_cap(
         assert found[name] == filtered[name], name
     assert found["py_two"] == ["app/x.py", "app/y.py"]
     assert found["sub"] == full["sub"] == ["lib/unpicked.py", "lib/z.py"]
-    engine = _engine(run, "e2efiles")
-    assert _reasons(run) == {"lib/z.py": "truncated"}
+    engine = engine_block(run.report, "e2efiles")
+    assert not_scanned_reasons(run.report, root) == {"lib/z.py": "truncated"}
     assert engine["status"] == "partial"
     assert engine["inventory"]["outside_file_set"] == 3
     assert rels(run.report["scanned"], root) == {"app/x.py", "app/y.py"}
@@ -486,7 +480,7 @@ def test_a_cut_is_charged_only_to_the_engine_that_received_it(
     register(monkeypatch, "e2esecond", {"idle": lambda _r: []})
     run = _check(capsys, "--types", "e2efirst,e2esecond", "--root", str(root))
     assert run.report["not_scanned"] == [], run.text
-    first, second = _engine(run, "e2efirst"), _engine(run, "e2esecond")
+    first, second = engine_block(run.report, "e2efirst"), engine_block(run.report, "e2esecond")
     assert (first["status"], second["status"]) == ("complete", "complete")
     assert first["inventory"]["outside_file_set"] == 4
     assert second["inventory"]["outside_file_set"] == 6
@@ -504,16 +498,12 @@ def repo(base: Path) -> Path:
 def test_nothing_staged_returns_at_once_without_the_map(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, repo: Path
 ) -> None:
-    from shared.offline import engines
     from shared.offline.skills_engine import SkillEngine
 
-    holder = type(sys)("_vulture_0108_e2e_lazy")
-    holder.ENGINE = SkillEngine("e2elazy_agent.skills:SKILL_MAP")
-    monkeypatch.setitem(sys.modules, holder.__name__, holder)
-    monkeypatch.setitem(engines.ENGINES, "e2elazy", f"{holder.__name__}:ENGINE")
+    install_engine(monkeypatch, "e2elazy", SkillEngine("e2elazy_agent.skills:SKILL_MAP"))
     run = _check(capsys, "--types", "e2elazy", "--changed", "--root", str(repo))
     assert (run.code, run.report["verdict"]) == (0, "no_files"), run.text
-    assert _engine(run, "e2elazy")["errors"] == []
+    assert engine_block(run.report, "e2elazy")["errors"] == []
     assert "e2elazy_agent.skills" not in sys.modules
 
 
