@@ -105,10 +105,8 @@ def _split(argv: list[str] | None) -> tuple[list[str], list[str]]:
     """The flags before the first ``--`` and the file names after it. The names
     never reach the parser: some Python 3.12 releases read a name such as
     ``--exit-on=none`` after ``--`` as a flag (§4.8)."""
-    given = sys.argv[1:] if argv is None else list(argv)
-    if "--" not in given:
-        return given, []
-    cut = given.index("--")
+    given = sys.argv[1:] if argv is None else argv
+    cut = given.index("--") if "--" in given else len(given)
     return given[:cut], given[cut + 1 :]
 
 

@@ -7,8 +7,8 @@
 # repository with one high cwe finding (a TLS context that checks nothing):
 #   1. `vulture check --types cwe` with no `--exit-on` must exit 1 (cwe's own
 #      gate is high) and print the finding;
-#   2. `--exit-on none` must exit 0;
-#   3. `--output sarif=…` must write SARIF 2.1.0 with the finding.
+#   2. `--exit-on none --output sarif=…` must exit 0 and write SARIF 2.1.0
+#      with the finding (one engine run proves both).
 set -eu
 
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -28,11 +28,8 @@ rc=0; "$VUL" check --types cwe >/tmp/cwe.out 2>/tmp/cwe.err || rc=$?
 [ "$rc" = 1 ] || { cat /tmp/cwe.out /tmp/cwe.err; fail "check exit $rc, want 1 (gate high)"; }
 grep -q "app/tls.py" /tmp/cwe.out || { cat /tmp/cwe.out; fail "no finding in app/tls.py in text"; }
 
-rc=0; "$VUL" check --types cwe --exit-on none >/dev/null 2>/tmp/cwe.err || rc=$?
-[ "$rc" = 0 ] || { cat /tmp/cwe.err; fail "--exit-on none exit $rc, want 0"; }
-
 rc=0; "$VUL" check --types cwe --exit-on none --output sarif=/tmp/cwe.sarif >/dev/null 2>/tmp/cwe.err || rc=$?
-[ "$rc" = 0 ] || { cat /tmp/cwe.err; fail "check with sarif exit $rc"; }
+[ "$rc" = 0 ] || { cat /tmp/cwe.err; fail "--exit-on none exit $rc, want 0"; }
 "$PY" -I - <<'PY' || fail "sarif file"
 import json
 s = json.load(open("/tmp/cwe.sarif"))
