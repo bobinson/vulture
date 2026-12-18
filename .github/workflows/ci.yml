@@ -153,6 +153,14 @@ jobs:
             cli/go.sum
       - name: Test with coverage
         run: cd backend && go test ./... -coverprofile=coverage.out -covermode=atomic
+      # 0108: cli/check_fold_e2e_test.go runs the real cwe and cbom engines,
+      # which need the agents' dev venv (it fails, never skips, without it).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      - name: Build the agents' test venv
+        run: make build-agents-dev
       # 0110 D21: the CI client module (cli/) had no test job.
       - name: Test the CI client (cli)
         run: cd cli && go test ./...
