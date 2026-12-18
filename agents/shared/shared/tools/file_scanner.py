@@ -7,10 +7,10 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -550,13 +550,25 @@ def scan_code_files(
     # Part of the cache key: flipping VULTURE_SCAN_MINIFIED or the extension
     # whitelist must not return a stale walk from the opposite setting.
     minified = _scan_minified()
-    take = _code_test(exts, extras, minified)
-    # Feature 0108: inside run_scope.scan_only the selected files answer, and a
-    # listing cut by max_files is noted (design §4.3, §4.4).
-    if (kept := run_scope.restricted(source_path, (exts, extras, minified), take, max_files)) is not None:
+    return _scoped_listing(
+        source_path, (exts, extras, minified), _code_test(exts, extras, minified), max_files,
+        partial(_scan_code_files_cached, source_path, exts, max_files, extras, minified),
+    )
+
+
+def _scoped_listing(
+    source_path: str,
+    key: Hashable,
+    take: Callable[[Path], bool],
+    max_files: int,
+    walk: Callable[[], tuple[Path, ...]],
+) -> list[Path]:
+    """A capped wrapper's answer (feature 0108, design §4.3, §4.4): inside
+    ``run_scope.scan_only`` the selected files ``take`` accepts; else the
+    cached ``walk``, a listing cut by ``max_files`` noted."""
+    if (kept := run_scope.restricted(source_path, key, take, max_files)) is not None:
         return list(kept)
-    listing = _scan_code_files_cached(source_path, exts, max_files, extras, minified)
-    return list(run_scope.capped(source_path, take, max_files, listing))
+    return list(run_scope.capped(source_path, take, max_files, walk()))
 
 
 def _code_test(exts: frozenset[str], extras: frozenset[str], scan_minified: bool) -> Callable[[Path], bool]:
@@ -787,11 +799,10 @@ def scan_backup_files(source_path: str, max_files: int = MAX_FILES) -> list[Path
     SKIP_DIRS and the ignore spec still apply, so vendored and ignored trees
     are excluded as usual.
     """
-    take = _reached_by_name(source_path, _backup_entry)
-    if (kept := run_scope.restricted(source_path, "backup", take, max_files)) is not None:
-        return list(kept)
-    listing = _scan_backup_files_cached(source_path, max_files)
-    return list(run_scope.capped(source_path, take, max_files, listing))
+    return _scoped_listing(
+        source_path, "backup", _reached_by_name(source_path, _backup_entry), max_files,
+        partial(_scan_backup_files_cached, source_path, max_files),
+    )
 
 
 def _collect_capped(
@@ -881,10 +892,9 @@ def scan_all_files(source_path: str, max_files: int = MAX_FILES) -> list[Path]:
     excluded as usual. The same cached walk answers :func:`tree_files`.
     """
     _bind_scan_root(source_path)
-    if (kept := run_scope.restricted(source_path, "all", _every, max_files)) is not None:
-        return list(kept)
-    listing = _scan_all_files_cached(source_path, max_files)
-    return list(run_scope.capped(source_path, _every, max_files, listing))
+    return _scoped_listing(
+        source_path, "all", _every, max_files, partial(_scan_all_files_cached, source_path, max_files),
+    )
 
 
 @lru_cache(maxsize=16)
