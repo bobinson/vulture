@@ -227,13 +227,13 @@ func (o *checkOpts) validate() error {
 // requireTypes refuses a run with no type, or with a type that has no
 // offline engine, before Python starts.
 func requireTypes(o checkOpts) error {
-	known := agentregistry.OfflineTypes()
 	if len(o.types) == 0 {
-		return fmt.Errorf("%w: pass --types (available: %s)", errUsage, strings.Join(known, ", "))
+		return fmt.Errorf("%w: pass --types (available: %s)", errUsage, checkTypesHelp())
 	}
+	known := agentregistry.OfflineTypes()
 	for _, t := range o.types {
 		if !slices.Contains(known, t) {
-			return fmt.Errorf("%w: unknown --types '%s' (available: %s)", errUsage, t, strings.Join(known, ", "))
+			return fmt.Errorf("%w: unknown --types '%s' (available: %s)", errUsage, t, checkTypesHelp())
 		}
 	}
 	return nil

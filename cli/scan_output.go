@@ -30,10 +30,6 @@ const (
 // reportFormats are rendered by backend/pkg/report from the audit JSON.
 var reportFormats = map[string]bool{"sarif": true, "html": true, "md": true}
 
-// scanOutputFormats lists the --output values in the warning, built from
-// the scan list each time it is printed.
-func scanOutputFormats() string { return orJoin(scanFormatList) }
-
 // resolveScanOutput checks --output before any network call and returns the
 // format to write. An unknown value falls back to "text" with a warning on
 // stderr (the pre-0110 behaviour, now announced); a CBOM format without cbom
@@ -41,7 +37,7 @@ func scanOutputFormats() string { return orJoin(scanFormatList) }
 // cbom (prove).
 func resolveScanOutput(stderr io.Writer, output string, types []string, allowCBOM bool) (string, error) {
 	if !scanAccepts(output, allowCBOM) {
-		fmt.Fprintf(stderr, "  Warning: unknown --output %q, writing the text summary (want %s)\n", output, scanOutputFormats())
+		fmt.Fprintf(stderr, "  Warning: unknown --output %q, writing the text summary (want %s)\n", output, orJoin(scanFormatList))
 		return "text", nil
 	}
 	if cbomFormats[output] && !slices.Contains(types, "cbom") {
