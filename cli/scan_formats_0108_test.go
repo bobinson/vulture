@@ -30,9 +30,11 @@ func TestFormatListsAndLookups_0108(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(checkFormats)); !slices.Equal(got, slices.Sorted(slices.Values(checkFormatList))) {
 		t.Errorf("checkFormats keys = %q, want the check list", got)
 	}
-	for format, ok := range scanFormats {
-		if !ok {
-			t.Errorf("scanFormats[%q] is false", format)
+	for name, set := range map[string]map[string]bool{"scanFormats": scanFormats, "checkFormats": checkFormats} {
+		for format, ok := range set {
+			if !ok {
+				t.Errorf("%s[%q] is false", name, format)
+			}
 		}
 	}
 }

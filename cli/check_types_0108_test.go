@@ -14,7 +14,7 @@ import (
 
 // No --types: one usage line naming every offline type, exit 2, no child.
 func TestCheckNoTypesNamesTheOfflineTypes_0108(t *testing.T) {
-	want := "usage: pass --types (available: " + strings.Join(offline0108(t), ", ") + ")"
+	want := "usage: pass --types (" + available0108(t)
 	h := &chk0110Harness{child: passChild0108(t, firstOffline0108(t))}
 	if got := h.run(); got != exitError {
 		t.Fatalf("exit = %d, want 2", got)
@@ -30,7 +30,7 @@ func TestCheckNoTypesNamesTheOfflineTypes_0108(t *testing.T) {
 // An unknown type is refused in Go: one line naming it and the offline
 // types, exit 2, no child. A known type beside it does not hide it.
 func TestCheckUnknownTypeRefusedInGo_0108(t *testing.T) {
-	available := "(available: " + strings.Join(offline0108(t), ", ") + ")"
+	available := "(" + available0108(t)
 	for _, types := range []string{"bogus", firstOffline0108(t) + ",bogus"} {
 		t.Run(types, func(t *testing.T) {
 			h := &chk0110Harness{child: passChild0108(t, firstOffline0108(t))}

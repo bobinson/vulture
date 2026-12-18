@@ -29,15 +29,11 @@ import (
 	"github.com/vulture/backend/pkg/textutil"
 )
 
-// e2e0108Result is what one run of the CLI gave.
-type e2e0108Result struct {
-	stdout, stderr string
-	code           int
-}
-
 // e2e0108Run runs bin as the CLI with args and extra environment, and fails
-// the test when it has not ended after wait.
-func e2e0108Run(t *testing.T, bin string, wait time.Duration, env []string, args ...string) e2e0108Result {
+// the test when it has not ended after wait. It is scan0110Run (frozen
+// scan_output_0110_test.go) for a copied binary, an environment and a wait;
+// the CLI runs from an empty directory.
+func e2e0108Run(t *testing.T, bin string, wait time.Duration, env []string, args ...string) scan0110Result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
@@ -61,13 +57,7 @@ func e2e0108Run(t *testing.T, bin string, wait time.Duration, env []string, args
 	} else if err != nil {
 		t.Fatalf("the CLI did not run: %v", err)
 	}
-	return e2e0108Result{stdout: stdout.String(), stderr: stderr.String(), code: code}
-}
-
-// e2e0108Main runs the test binary itself as the CLI (no runtime around it).
-func e2e0108Main(t *testing.T, args ...string) e2e0108Result {
-	t.Helper()
-	return e2e0108Run(t, os.Args[0], 60*time.Second, nil, args...)
+	return scan0110Result{stdout: stdout.String(), stderr: stderr.String(), code: code}
 }
 
 // e2e0108Checkout builds a directory pyruntime reads as a checkout, with a
@@ -140,7 +130,7 @@ func writeFile0108(t *testing.T, dir, name string, b []byte) string {
 // --- usage errors (no engine starts) ---
 
 func TestE2E_0108CheckTypesThroughMain(t *testing.T) {
-	available := "(available: " + strings.Join(offline0108(t), ", ") + ")"
+	available := "(" + available0108(t)
 	cases := []struct {
 		name string
 		args []string
@@ -151,7 +141,7 @@ func TestE2E_0108CheckTypesThroughMain(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := e2e0108Main(t, tc.args...)
+			r := scan0110Run(t, tc.args...)
 			if r.code != exitError {
 				t.Fatalf("exit = %d, want 2 (stderr %q)", r.code, r.stderr)
 			}
@@ -164,27 +154,21 @@ func TestE2E_0108CheckTypesThroughMain(t *testing.T) {
 
 func TestE2E_0108CheckFlagMessagesThroughMain(t *testing.T) {
 	typ := firstOffline0108(t)
-	var flags []string
-	for k := range checkFlags {
-		if k != "--" {
-			flags = append(flags, k)
-		}
-	}
-	slices.Sort(flags)
+	flags := checkFlagList0108()
 	t.Run("unknown flag", func(t *testing.T) {
-		r := e2e0108Main(t, "check", "--types", typ, "--no-such-flag")
-		if r.code != exitError || !strings.Contains(r.stderr, strings.Join(flags, ", ")) || !strings.Contains(r.stderr, "--color") {
-			t.Fatalf("exit %d, stderr %q; want 2 and the check flags %q with --color", r.code, r.stderr, strings.Join(flags, ", "))
+		r := scan0110Run(t, "check", "--types", typ, "--no-such-flag")
+		if r.code != exitError || !strings.Contains(r.stderr, flags) || !strings.Contains(r.stderr, "--color") {
+			t.Fatalf("exit %d, stderr %q; want 2 and the check flags %q with --color", r.code, r.stderr, flags)
 		}
 	})
 	t.Run("unknown output", func(t *testing.T) {
-		r := e2e0108Main(t, "check", "--types", typ, "--output", "yaml")
-		if r.code != exitError || !strings.Contains(r.stderr, strings.Join(checkFormatList, ", ")) || len(checkFormatList) == 0 {
+		r := scan0110Run(t, "check", "--types", typ, "--output", "yaml")
+		if len(checkFormatList) == 0 || r.code != exitError || !strings.Contains(r.stderr, strings.Join(checkFormatList, ", ")) {
 			t.Fatalf("exit %d, stderr %q; want 2 and the check formats %q", r.code, r.stderr, checkFormatList)
 		}
 	})
 	t.Run("bad --color", func(t *testing.T) {
-		r := e2e0108Main(t, "check", "--types", typ, "--color", "purple")
+		r := scan0110Run(t, "check", "--types", typ, "--color", "purple")
 		if r.code != exitError || !strings.Contains(r.stderr, "--color") || strings.Contains(r.stderr, "unknown flag") {
 			t.Fatalf("exit %d, stderr %q; want 2 and a --color usage error", r.code, r.stderr)
 		}
@@ -204,7 +188,7 @@ func TestE2E_0108DocumentsErrorThroughMain(t *testing.T) {
 		if typ == engine {
 			continue
 		}
-		r := e2e0108Main(t, "check", "--types", typ, "--output", "csv=out.csv")
+		r := scan0110Run(t, "check", "--types", typ, "--output", "csv=out.csv")
 		if r.code != exitError || !strings.Contains(r.stderr, "need "+engine+" in --types") {
 			t.Fatalf("--types %s --output csv: exit %d, stderr %q; want 2 naming %s", typ, r.code, r.stderr, engine)
 		}
@@ -215,13 +199,13 @@ func TestE2E_0108DocumentsErrorThroughMain(t *testing.T) {
 
 func TestE2E_0108HelpThroughMain(t *testing.T) {
 	types := offline0108(t)
-	r := e2e0108Main(t, "help")
+	r := scan0110Run(t, "help")
 	if r.code != 0 {
 		t.Fatalf("exit = %d (stderr %q)", r.code, r.stderr)
 	}
 	check := words0108(between0108(t, r.stdout, "Check Options", "API Key Management"))
 	wants := []string{
-		"available: " + strings.Join(types, ", ") + ")",
+		available0108(t),
 		"--exit-on none turns every gate off",
 		strings.Join(checkFormatList, ", "),
 	}
@@ -244,7 +228,7 @@ func TestE2E_0108HelpThroughMain(t *testing.T) {
 func TestE2E_0108ScanWarningThroughMain(t *testing.T) {
 	scanType := agentregistry.ScanAgentTypes()[0]
 	srv := scan0110Server(t, []string{scanType}, nil)
-	r := e2e0108Main(t, scan0110Args(srv, scanType, "--output", "yaml")...)
+	r := scan0110Run(t, scan0110Args(srv, scanType, "--output", "yaml")...)
 	if r.code != 0 {
 		t.Fatalf("exit = %d (stderr %q)", r.code, r.stderr)
 	}
@@ -329,16 +313,11 @@ func TestE2E_0108EngineErrorCleanThroughMain(t *testing.T) {
 	if r.code != exitError {
 		t.Fatalf("exit = %d, want 2 (stderr %q)", r.code, r.stderr)
 	}
-	var line string
-	for _, l := range strings.Split(r.stderr, "\n") {
-		if strings.HasPrefix(l, "vulture check: engine failed: ") {
-			line = l
-		}
-	}
+	line := engineFailedLine0108(t, r.stderr)
 	if !strings.Contains(line, "first second line") {
-		t.Fatalf("no one-line engine error in stderr %q", r.stderr)
+		t.Fatalf("the engine error is not on one line with its words kept: %q", r.stderr)
 	}
-	if strings.ContainsAny(line, "\x1b\u202e") || strings.Contains(line, token0108()) || !strings.Contains(line, textutil.RedactionPlaceholder) {
+	if strings.ContainsAny(r.stderr, "\x1b\u202e") || strings.Contains(r.stderr, token0108()) || !strings.Contains(line, textutil.RedactionPlaceholder) {
 		t.Fatalf("engine error not cleaned: %q", line)
 	}
 }
@@ -355,9 +334,8 @@ func TestE2E_0108CheckTimeoutThroughMain(t *testing.T) {
 	if r.code != exitError {
 		t.Fatalf("exit = %d, want 2 (stderr %q)", r.code, r.stderr)
 	}
-	const want = "vulture check: engine failed: timed out after 1s (VULTURE_AGENT_MAX_AUDIT_SECONDS"
-	if !strings.Contains(r.stderr, want) {
-		t.Fatalf("stderr = %q, want %q", r.stderr, want)
+	if !strings.Contains(r.stderr, timeoutLine0108) {
+		t.Fatalf("stderr = %q, want %q", r.stderr, timeoutLine0108)
 	}
 	if took := time.Since(start); took > 6*time.Second {
 		t.Errorf("the run took %s; the limit is 1s", took)

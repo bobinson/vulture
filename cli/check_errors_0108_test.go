@@ -19,38 +19,36 @@ func TestCheckEngineErrorPrintedClean_0108(t *testing.T) {
 		t.Fatalf("exit = %d, want 2 (stderr %q)", got, h.stderr.String())
 	}
 	errText := h.stderr.String()
-	if !strings.HasPrefix(errText, "vulture check: engine failed: "+typ+": ") {
-		t.Fatalf("stderr = %q, want the engine-failed line naming %s", errText, typ)
+	line := engineFailedLine0108(t, errText)
+	if !strings.HasPrefix(line, engineFailed0108+typ+": ") {
+		t.Fatalf("engine-failed line = %q, want it to name %s", line, typ)
 	}
-	if strings.Count(strings.TrimRight(errText, "\n"), "\n") != 0 {
-		t.Errorf("the engine error spans more than one line: %q", errText)
+	if !strings.Contains(line, "first second line") {
+		t.Errorf("the engine error is not on one line with its words kept: %q", errText)
 	}
 	if strings.ContainsAny(errText, "\x1b\u202e\u2067") {
 		t.Errorf("a control or bidi rune reached stderr: %q", errText)
 	}
-	if strings.Contains(errText, token0108()) || !strings.Contains(errText, textutil.RedactionPlaceholder) {
+	if strings.Contains(errText, token0108()) || !strings.Contains(line, textutil.RedactionPlaceholder) {
 		t.Errorf("the token was not masked: %q", errText)
-	}
-	if !strings.Contains(errText, "first second line") {
-		t.Errorf("the words of the error were lost: %q", errText)
 	}
 }
 
 // Two errors, on two engines, stay one line joined by "; ", each cleaned.
 func TestCheckTwoEngineErrorsOneLine_0108(t *testing.T) {
 	types := offline0108(t)
+	last := types[len(types)-1]
 	b := report0108(t, types[0], "error", []string{"one\nbad", "two\x1b[0m"})
 	b = chk0110Patch(t, b, func(rep map[string]any) {
-		engines := rep["engines"].([]any)
-		second := map[string]any{"type": types[len(types)-1], "status": "failed", "errors": []any{"three\u202e"}, "inventory": map[string]any{}}
-		rep["engines"] = append(engines, second)
+		second := map[string]any{"type": last, "status": "failed", "errors": []any{"three\u202e"}, "inventory": map[string]any{}}
+		rep["engines"] = append(rep["engines"].([]any), second)
 	})
 	h := &chk0110Harness{child: chk0110Child{stdout: b, code: 2}}
 	if got := h.run("--types", strings.Join(types, ",")); got != exitError {
 		t.Fatalf("exit = %d, want 2", got)
 	}
-	want := "vulture check: engine failed: " + types[0] + ": one bad; " + types[0] + ": two[0m; " + types[len(types)-1] + ": three\n"
-	if got := h.stderr.String(); got != want {
-		t.Fatalf("stderr = %q, want %q", got, want)
+	want := engineFailed0108 + types[0] + ": one bad; " + types[0] + ": two[0m; " + last + ": three"
+	if got := engineFailedLine0108(t, h.stderr.String()); got != want {
+		t.Fatalf("engine-failed line = %q, want %q", got, want)
 	}
 }

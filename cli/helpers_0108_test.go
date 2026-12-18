@@ -8,9 +8,8 @@ package main
 // and stop the whole test binary.
 
 import (
-	"bytes"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -27,10 +26,30 @@ func offline0108(t *testing.T) []string {
 	return types
 }
 
+// available0108 is "available: <the offline types, joined with ", ">)", the
+// end of the --types usage error and of the check --types help line.
+func available0108(t *testing.T) string {
+	t.Helper()
+	return "available: " + strings.Join(offline0108(t), ", ") + ")"
+}
+
 // firstOffline0108 is the first offline type.
 func firstOffline0108(t *testing.T) string {
 	t.Helper()
 	return offline0108(t)[0]
+}
+
+// checkFlagList0108 is the checkFlags keys except "--", sorted, joined with
+// ", ": the list the unknown-flag error gives.
+func checkFlagList0108() string {
+	var keys []string
+	for k := range checkFlags {
+		if k != "--" {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	return strings.Join(keys, ", ")
 }
 
 // set0108 sets *p to v for the test and restores the old value after it.
@@ -99,23 +118,24 @@ func within0108(t *testing.T, d time.Duration, fn func()) time.Duration {
 	return 0
 }
 
-// lockedBuffer0108 is a bytes.Buffer safe to write from a goroutine that may
-// outlive a failed test.
-type lockedBuffer0108 struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
+// engineFailed0108 starts the stderr line of an engine error.
+const engineFailed0108 = "vulture check: engine failed: "
 
-func (b *lockedBuffer0108) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer0108) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
+// engineFailedLine0108 is the one stderr line that starts with
+// engineFailed0108; the test fails when there is none or more than one.
+// Other stderr lines are not this test's business.
+func engineFailedLine0108(t *testing.T, stderr string) string {
+	t.Helper()
+	var found []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, engineFailed0108) {
+			found = append(found, line)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("want one %q line in stderr, got %d: %q", engineFailed0108, len(found), stderr)
+	}
+	return found[0]
 }
 
 // passChild0108 is a scripted child that answers a pass report whose one

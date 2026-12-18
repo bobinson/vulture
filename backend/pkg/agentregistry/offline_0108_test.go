@@ -24,8 +24,9 @@ var engines0108Block = regexp.MustCompile(`(?s)\nENGINES\s*:[^=]*=\s*\{(.*?)\n\}
 // engines0108Entry is one `"type": "module.path:attribute"` line of it.
 var engines0108Entry = regexp.MustCompile(`"([a-z0-9_]+)"\s*:\s*"([A-Za-z0-9_.]+):[A-Za-z0-9_]+"`)
 
-// gate0108Arg is the default_gate="…" argument of an engine file.
-var gate0108Arg = regexp.MustCompile(`default_gate\s*=\s*"([a-z]+)"`)
+// gate0108Arg is the default_gate argument of an engine file: a quoted
+// severity, or None.
+var gate0108Arg = regexp.MustCompile(`default_gate\s*=\s*(?:["']([a-z]+)["']|None\b)`)
 
 // parsedEngines0108 returns the ENGINES keys in file order and each key's
 // module path.
@@ -61,14 +62,20 @@ func entry0108(t *testing.T, agentType string) AgentRegistryEntry {
 }
 
 // engineGate0108 is the default_gate the engine file of agentType sets, ""
-// when it sets none: agents/<DirName>/<package>/offline_engine.py, <package>
-// the first part of the ENGINES module path.
+// when it sets none or None: agents/<DirName>/<package>/offline_engine.py,
+// <package> the first part of the ENGINES module path. A default_gate this
+// test cannot read (a constant, an expression) fails the test, so it is never
+// read as "".
 func engineGate0108(t *testing.T, a AgentRegistryEntry, module string) string {
 	t.Helper()
 	pkg, _, _ := strings.Cut(module, ".")
 	rel := filepath.ToSlash(filepath.Join("agents", a.DirName, pkg, "offline_engine.py"))
-	if m := gate0108Arg.FindStringSubmatch(readRepoFile(t, rel)); m != nil {
+	src := readRepoFile(t, rel)
+	if m := gate0108Arg.FindStringSubmatch(src); m != nil {
 		return m[1]
+	}
+	if strings.Contains(src, "default_gate") {
+		t.Fatalf("%s sets default_gate, but not as a quoted severity or None", rel)
 	}
 	return ""
 }

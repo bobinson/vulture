@@ -23,41 +23,45 @@ func TestUnknownFlagListsTheCheckFlags_0108(t *testing.T) {
 	const fake = "--zz-fake-0108"
 	set0108(t, &checkFlags, maps.Clone(checkFlags))
 	checkFlags[fake] = takeBool
-	var keys []string
-	for k := range checkFlags {
-		if k != "--" {
-			keys = append(keys, k)
-		}
-	}
-	slices.Sort(keys)
+	want := checkFlagList0108()
 	_, err := parseCheckArgs([]string{"--no-such-flag"})
 	if !errors.Is(err, errUsage) {
 		t.Fatalf("err = %v, want a usage error", err)
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "--no-such-flag") || !strings.Contains(msg, strings.Join(keys, ", ")) {
-		t.Fatalf("unknown-flag error = %q, want it to name the flag and list %q", msg, strings.Join(keys, ", "))
+	if !strings.Contains(msg, "--no-such-flag") || !strings.Contains(msg, want) {
+		t.Fatalf("unknown-flag error = %q, want it to name the flag and list %q", msg, want)
 	}
 	if !strings.Contains(msg, "--color") {
 		t.Fatalf("unknown-flag error = %q does not list --color", msg)
 	}
 }
 
-// The help's check --types line follows the registry: a fake Offline entry
-// appears in it, in registry order.
-func TestHelpTypesLineFollowsTheRegistry_0108(t *testing.T) {
+// The type messages follow the registry each time they are printed: a fake
+// Offline entry appears, in registry order, in the help's check --types line,
+// with its gate in the --exit-on line, and in both --types usage errors.
+func TestTypeMessagesFollowTheRegistry_0108(t *testing.T) {
 	fake := agentregistry.AgentRegistryEntry{
 		Type: "zz0108", Name: "Fake", DirName: "zz0108", Optional: true,
 		Offline: true, OfflineGate: "medium",
 	}
 	set0108(t, &agentregistry.AllAgents, append(slices.Clone(agentregistry.AllAgents), fake))
-	types := offline0108(t)
-	if !slices.Contains(types, fake.Type) {
+	if types := offline0108(t); !slices.Contains(types, fake.Type) {
 		t.Fatalf("OfflineTypes() = %v does not hold the fake Offline entry", types)
 	}
-	line := between0108(t, checkHelp0108(t), "--types <list>", "--exit-on")
-	if want := "available: " + strings.Join(types, ", ") + ")"; !strings.Contains(line, want) {
-		t.Fatalf("check --types help line = %q, want %q", line, want)
+	want := available0108(t)
+	help := checkHelp0108(t)
+	if line := between0108(t, help, "--types <list>", "--exit-on"); !strings.Contains(line, want) {
+		t.Errorf("check --types help line = %q, want %q", line, want)
+	}
+	if line, gate := between0108(t, help, "--exit-on <severity>", "--output"), gateWords0108(fake.Type); !strings.Contains(line, gate) {
+		t.Errorf("check --exit-on help line = %q, want the fake's gate %q", line, gate)
+	}
+	for _, args := range [][]string{nil, {"--types", "bogus"}} {
+		_, err := parseCheckArgs(args)
+		if !errors.Is(err, errUsage) || !strings.Contains(err.Error(), "("+want) {
+			t.Errorf("parseCheckArgs(%q) = %v, want a usage error ending %q", args, err, "("+want)
+		}
 	}
 }
 
@@ -136,14 +140,22 @@ func TestScanHelpKeepsTodaysWords_0108(t *testing.T) {
 	}
 }
 
-// The documents error names, for each engine missing from --types, its
-// formats in format-list order joined with " and ".
-func TestDocumentsErrorFollowsDocumentEngine_0108(t *testing.T) {
-	const format, engine = "zzdoc0108", "zzengine0108"
+// fakeDocument0108 adds, for the test, a document format of a fake engine to
+// the check format list and to documentEngine, and returns both names.
+func fakeDocument0108(t *testing.T) (format, engine string) {
+	t.Helper()
+	format, engine = "zzdoc0108", "zzengine0108"
 	set0108(t, &checkFormatList, append(slices.Clone(checkFormatList), format))
 	engines := map[string]string{format: engine}
 	maps.Copy(engines, documentEngine)
 	set0108(t, &documentEngine, engines)
+	return format, engine
+}
+
+// The documents error names, for each engine missing from --types, its
+// formats in format-list order joined with " and ".
+func TestDocumentsErrorFollowsDocumentEngine_0108(t *testing.T) {
+	format, engine := fakeDocument0108(t)
 	err := requireCBOMForDocuments(checkOpts{outputs: []outputSpec{{format: format, path: "out.zz"}}})
 	if err == nil {
 		t.Fatalf("an output of %s without %s in --types must be a usage error", format, engine)
@@ -165,21 +177,12 @@ func TestDocumentsErrorKeepsTodaysWords_0108(t *testing.T) {
 
 // With the engine in --types there is no error.
 func TestDocumentsNoErrorWhenTheEngineRuns_0108(t *testing.T) {
-	const format, engine = "zzdoc0108", "zzengine0108"
-	set0108(t, &checkFormatList, append(slices.Clone(checkFormatList), format))
-	engines := map[string]string{format: engine}
-	maps.Copy(engines, documentEngine)
-	set0108(t, &documentEngine, engines)
+	format, engine := fakeDocument0108(t)
 	opts := checkOpts{types: []string{engine}, outputs: []outputSpec{{format: format, path: "out.zz"}}}
 	if err := requireCBOMForDocuments(opts); err != nil {
 		t.Fatalf("documents error = %v with %s in --types", err, engine)
 	}
-	if !needsCBOMOrDocument0108(opts) {
+	if !chk0110Has(opts.childArgs(), "--document") {
 		t.Fatalf("an output of %s must ask the engine for its document", format)
 	}
-}
-
-// needsCBOMOrDocument0108 reports whether the child is asked for --document.
-func needsCBOMOrDocument0108(o checkOpts) bool {
-	return chk0110Has(o.childArgs(), "--document")
 }

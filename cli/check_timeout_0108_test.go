@@ -28,6 +28,8 @@ const (
 	testGrace0108  = 200 * time.Millisecond
 	waitSlack0108  = 2 * time.Second
 	shortLimit0108 = time.Second
+	// timeoutLine0108 starts the stderr line of a check stopped at a 1 s limit.
+	timeoutLine0108 = engineFailed0108 + "timed out after 1s (" + limitVar0108
 )
 
 // shortGrace0108 sets childGrace to 200 ms for the test.
@@ -114,7 +116,7 @@ type childResult0108 struct {
 
 // runChild0108 runs runChild under the given limit value and fails the test
 // when it has not returned after limit + grace + 2 s.
-func runChild0108(t *testing.T, limit string, script string) childResult0108 {
+func runChild0108(t *testing.T, limit, script string) childResult0108 {
 	t.Helper()
 	shortGrace0108(t)
 	t.Setenv(limitVar0108, limit)
@@ -151,9 +153,11 @@ func TestRunChildNoLimit_0108(t *testing.T) {
 	}
 }
 
-// A quick child under a limit is not touched. Green at RED (guard).
+// A quick child under a limit is not touched: its own exit code, no error.
+// The limit is wide, so a busy machine cannot turn this into a timeout. Green
+// at RED (guard).
 func TestRunChildUnderTheLimit_0108(t *testing.T) {
-	r := runChild0108(t, "1", "echo hi; exit 3")
+	r := runChild0108(t, "30", "echo hi; exit 3")
 	if r.err != nil || r.code != 3 || string(r.out) != "hi\n" {
 		t.Fatalf("runChild = %q, %d, %v; want hi, 3, nil", r.out, r.code, r.err)
 	}
@@ -200,10 +204,9 @@ func TestRunCheckTimeoutExits2WithoutOutput_0108(t *testing.T) {
 	t.Setenv(limitVar0108, "1")
 	rt := sleepRuntime0108(t)
 	out := filepath.Join(t.TempDir(), "out.json")
-	var stdout bytes.Buffer
-	stderr := &lockedBuffer0108{}
+	var stdout, stderr bytes.Buffer
 	env := checkEnv{
-		Stdout: &stdout, Stderr: stderr, Exe: "/opt/vulture/bin/vulture-ci",
+		Stdout: &stdout, Stderr: &stderr, Exe: "/opt/vulture/bin/vulture-ci",
 		Resolve: func(string) (pyruntime.Runtime, error) { return rt, nil },
 		Run:     runChild,
 	}
@@ -214,9 +217,8 @@ func TestRunCheckTimeoutExits2WithoutOutput_0108(t *testing.T) {
 	if code != exitError {
 		t.Fatalf("exit = %d, want 2 (stderr %q)", code, stderr.String())
 	}
-	const want = "vulture check: engine failed: timed out after 1s (VULTURE_AGENT_MAX_AUDIT_SECONDS"
-	if !strings.Contains(stderr.String(), want) {
-		t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+	if !strings.Contains(stderr.String(), timeoutLine0108) {
+		t.Fatalf("stderr = %q, want %q", stderr.String(), timeoutLine0108)
 	}
 	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("%s exists after a timeout (err %v)", out, err)
