@@ -14,6 +14,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from shared.tools import run_scope
+
 # Shared line-classification patterns used across all skill files.
 # Defined here once to satisfy DRY — import from this module.
 SCANNER_DEF_LINE = re.compile(r"re\.compile\(|=\s*\[?\s*re\.", re.IGNORECASE)
@@ -1921,6 +1923,7 @@ def clear_caches() -> None:
 
     _clear_anchor_cache()
     _reset_ast_audit_state()
+    run_scope.run_clear_hooks()
 
 
 def _reset_ast_audit_state() -> None:

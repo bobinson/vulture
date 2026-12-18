@@ -28,6 +28,7 @@ from cwe_agent.skills._lexical import (
     stripped_code,
 )
 from cwe_agent.skills._var_reference import line_value_is_variable_ref
+from shared.tools import run_scope
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -705,6 +706,10 @@ def served_roots(source_path: str) -> frozenset[str]:
     for file_path in scan_code_files(source_path):
         roots |= _declared_mounts(read_file_safe(file_path) or "")
     return frozenset(roots)
+
+
+# A stale mount list must not follow a later audit of the same path.
+run_scope.on_clear(served_roots.cache_clear)
 
 
 def _relative_to_root(file_path: Path, source_path: str) -> Path:
