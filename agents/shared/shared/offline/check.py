@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import Counter
@@ -311,36 +312,69 @@ _HIDE_WORDS = {
 }
 
 
-def _suppressors(selection: Selection, given: str | None) -> list[str]:
-    """The root ``.vultureignore``, every ``.gitignore`` and the ``--baseline``
-    file (``given``, root-relative) among a change set's candidates under the
-    root, sorted; ``[]`` in a full run, which cannot know what changed. A git
-    deletion is never a candidate (``--diff-filter=d``)."""
+_ROOT_IGNORE = ".vultureignore"  # the scanner reads only the root one
+# Files that hide findings at any depth: a .gitignore rules its folder, and a
+# pyvenv.cfg makes the walk prune its folder (no negation brings it back).
+_HIDING_NAMES = frozenset({".gitignore", "pyvenv.cfg"})
+
+
+def _suppressors(selection: Selection, baselines: frozenset[str]) -> list[str]:
+    """The root ``.vultureignore``, every ``.gitignore`` and ``pyvenv.cfg``, and
+    the ``--baseline`` file (``baselines``: its root-relative names) among a
+    change set's candidates under the root, sorted; ``[]`` in a full run, which
+    cannot know what changed. A git deletion is never a candidate
+    (``--diff-filter=d``)."""
     if selection.mode not in _HIDE_WORDS:
         return []
-    return sorted(rel for rel in _candidates(selection) if _hides(rel, given))
+    found = _candidates(selection, _hiding_names(baselines))
+    return sorted(rel for rel in found if _hides(rel, baselines))
 
 
-def _candidates(selection: Selection) -> Iterator[str]:
-    """Every candidate under the root, root-relative: the selected files and the
-    dropped ones (a file an ignore rule hides, itself included, is ``ignored``)."""
-    yield from (root_relative(path, selection.root) for path in selection.files)
+def _hiding_names(baselines: frozenset[str]) -> frozenset[str]:
+    """The file names that can hide findings, the ``--baseline`` file's included."""
+    return _HIDING_NAMES | {_ROOT_IGNORE} | {rel.rpartition("/")[2] for rel in baselines}
+
+
+def _candidates(selection: Selection, names: frozenset[str]) -> Iterator[str]:
+    """The candidates under the root that may hide findings, root-relative: the
+    selected files with one of ``names`` (tested first, so only those few are
+    made root-relative) and the dropped ones (a file an ignore rule hides,
+    itself included, is ``ignored``)."""
+    yield from _named_files(selection, names)
     yield from (e["path"] for e in selection.not_scanned if e["reason"] != OUTSIDE_ROOT)
 
 
-def _hides(rel: str, given: str | None) -> bool:
-    """The root ``.vultureignore`` (the scanner reads no other), a ``.gitignore``
-    or the ``--baseline`` file."""
-    return rel in (".vultureignore", given) or rel.rpartition("/")[2] == ".gitignore"
+def _named_files(selection: Selection, names: frozenset[str]) -> Iterator[str]:
+    root = selection.root
+    return (root_relative(path, root) for path in selection.files if path.name in names)
+
+
+def _hides(rel: str, baselines: frozenset[str]) -> bool:
+    """The root ``.vultureignore``, a ``.gitignore`` or ``pyvenv.cfg`` at any
+    depth, or a name of the ``--baseline`` file."""
+    return rel == _ROOT_IGNORE or rel in baselines or rel.rpartition("/")[2] in _HIDING_NAMES
+
+
+def _rel_under(path: Path, root: Path) -> str | None:
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else None
 
 
 def _baseline_rel(args: argparse.Namespace, root: Path) -> str | None:
-    """The ``--baseline`` file root-relative, compared after ``real_path``;
-    ``None`` without the flag or when the file is outside the root."""
+    """The ``--baseline`` file root-relative, compared after ``real_path`` (a
+    link is named as itself); ``None`` without the flag or when the file is
+    outside the root."""
+    return None if args.baseline is None else _rel_under(real_path(args.baseline), root)
+
+
+def _baseline_names(args: argparse.Namespace, root: Path) -> frozenset[str]:
+    """The ``--baseline`` file's root-relative names: its own (``real_path``)
+    and, for a link, its target's, each only when under the root.
+    ``baseline.load`` reads through a link, so a change to either can hide
+    findings."""
     if args.baseline is None:
-        return None
-    real = real_path(args.baseline)
-    return real.relative_to(root).as_posix() if real.is_relative_to(root) else None
+        return frozenset()
+    spellings = (real_path(args.baseline), Path(os.path.realpath(args.baseline)))
+    return frozenset(filter(None, (_rel_under(path, root) for path in spellings)))
 
 
 def _marked(args: argparse.Namespace, rows: list[dict], mode: str, given: str | None) -> dict:
@@ -376,18 +410,16 @@ def build_report(args: argparse.Namespace, selection: Selection, runs: list[Engi
         "engines": [_engine_block(j, selected) for j in judged], "files_skipped": skipped,
         "findings": rows, "blocking_rows": blocking_rows,
     }
-    return report | marked | _optional(args, selection, runs, given), code
+    return report | marked | _optional(args, selection, runs), code
 
 
-def _optional(args: argparse.Namespace, selection: Selection, runs: list[EngineRun],
-              given: str | None) -> dict:
+def _optional(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> dict:
     """The keys a report holds only sometimes: ``documents`` with ``--document``,
-    ``suppressors_changed`` when a change set holds such a file (§6); ``given``
-    is the ``--baseline`` file, root-relative, or ``None``."""
+    ``suppressors_changed`` when a change set holds such a file (§6)."""
     extra: dict[str, Any] = {}
     if args.document:
         extra["documents"] = _documents(runs)
-    if names := _suppressors(selection, given):
+    if names := _suppressors(selection, _baseline_names(args, selection.root)):
         extra["suppressors_changed"] = names
     return extra
 
