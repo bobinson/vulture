@@ -21,9 +21,12 @@ import argparse
 import json
 import os
 import re
+import signal
 import sys
+import threading
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
@@ -581,9 +584,36 @@ def _check(argv: list[str] | None) -> int:
     return _emit(report, code)
 
 
+def _terminate(_signum: int, _frame: object) -> NoReturn:
+    raise SystemExit(EXIT_ERROR)
+
+
+@contextmanager
+def _stopped_cleanly() -> Iterator[None]:
+    """For the length of the block, SIGTERM (the Go client's stop at its
+    deadline) raises ``SystemExit(2)``, so ``finally`` blocks, ``atexit`` and
+    ``weakref.finalize`` (the AST workers' temp folders, a baseline's temp
+    file) run before the process ends; SIGKILL after the grace still bounds a
+    call stuck in C code. Only the main thread may set a handler."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, _terminate)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run ``vulture check``; the exit code (never raises for a usage error)."""
+    """Run ``vulture check``; the exit code (never raises for a usage error;
+    SIGTERM raises ``SystemExit(2)``)."""
     clear_caches()
+    with _stopped_cleanly():
+        return _guarded(argv)
+
+
+def _guarded(argv: list[str] | None) -> int:
     try:
         return _check(argv)
     except CheckError as exc:
