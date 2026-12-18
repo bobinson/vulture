@@ -71,8 +71,11 @@ func engineCounts(e Engine) string {
 	for _, name := range severityNames {
 		parts = append(parts, name+" "+strconv.Itoa(s.BySeverity[name]))
 	}
-	return "  " + strconv.Itoa(s.Findings) + " findings (" + strings.Join(parts, ", ") + ")" + outsideFileSet(s)
+	return "  " + strconv.Itoa(s.Findings) + findingsWord[s.Findings == 1] + " (" + strings.Join(parts, ", ") + ")" + outsideFileSet(s)
 }
+
+// findingsWord follows a count of findings: singular for one.
+var findingsWord = map[bool]string{true: " finding", false: " findings"}
 
 func outsideFileSet(s EngineSummary) string {
 	if s.OutsideFileSet <= 0 {
