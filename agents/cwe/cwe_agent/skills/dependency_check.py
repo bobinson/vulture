@@ -31,9 +31,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     MAX_FILE_SIZE,
@@ -953,4 +952,4 @@ def _check_suspicious_code(
             return
 
 
-check_dependency_security_tool = function_tool(check_dependency_security)
+__getattr__ = lazy_tools(globals(), {"check_dependency_security_tool": "check_dependency_security"})

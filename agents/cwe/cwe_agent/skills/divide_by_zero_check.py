@@ -11,10 +11,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._lexical import stripped_code
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     is_generated_file,
@@ -198,4 +197,4 @@ def check_divide_by_zero(source_path: str) -> dict[str, Any]:
     return {"findings": findings}
 
 
-check_divide_by_zero_tool = function_tool(check_divide_by_zero)
+__getattr__ = lazy_tools(globals(), {"check_divide_by_zero_tool": "check_divide_by_zero"})

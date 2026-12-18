@@ -22,9 +22,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     is_generated_file,
@@ -266,4 +265,4 @@ def check_uncaught_exception(source_path: str) -> dict[str, Any]:
     return {"findings": findings}
 
 
-check_uncaught_exception_tool = function_tool(check_uncaught_exception)
+__getattr__ = lazy_tools(globals(), {"check_uncaught_exception_tool": "check_uncaught_exception"})

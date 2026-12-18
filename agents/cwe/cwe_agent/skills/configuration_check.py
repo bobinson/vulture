@@ -4,9 +4,8 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -1327,4 +1326,4 @@ _WALKS = (
     (INSTALL_SCRIPT_EXTENSIONS, _NO_EXTRA_FILENAMES, _analyze_install_script),
 )
 
-check_configuration_tool = function_tool(check_configuration)
+__getattr__ = lazy_tools(globals(), {"check_configuration_tool": "check_configuration"})

@@ -12,8 +12,6 @@ from pathlib import Path
 from threading import Lock, get_ident, local
 from typing import NamedTuple
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._args import mask_literals
 from cwe_agent.skills._lexical import (
@@ -28,6 +26,7 @@ from cwe_agent.skills._lexical import (
     stripped_code,
 )
 from cwe_agent.skills._var_reference import line_value_is_variable_ref
+from shared.lazy_exports import lazy_tools
 from shared.tools import run_scope
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
@@ -6700,4 +6699,6 @@ def _check_token_in_query(
     findings.append(enrich_finding(finding, "598"))
 
 
-check_information_exposure_tool = function_tool(check_information_exposure)
+__getattr__ = lazy_tools(
+    globals(), {"check_information_exposure_tool": "check_information_exposure"}
+)

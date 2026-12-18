@@ -13,6 +13,7 @@ agents/shared/shared/sbom/*                   # dependency manifests, read for t
 agents/shared/shared/crypto/*                 # cryptography policy and catalogs
 agents/shared/shared/tools/codeowners.py      # owner of a finding's file
 agents/shared/shared/tools/run_scope.py       # per-run scope of the walk: the cache clear hooks
+agents/shared/shared/lazy_exports.py          # SDK tools and package re-exports built on first use
 agents/shared/shared/text_safety.py           # makes file names and text safe to print
 agents/shared/shared/transport/__init__.py    # the lazy transport; the other transport files are older code
 

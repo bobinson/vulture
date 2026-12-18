@@ -30,10 +30,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._args import arg_slot, split_call_args
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     is_generated_file,
     is_prose_file,
@@ -397,4 +396,4 @@ def check_weak_entropy(source_path: str) -> dict[str, Any]:
     return {"findings": findings}
 
 
-check_weak_entropy_tool = function_tool(check_weak_entropy)
+__getattr__ = lazy_tools(globals(), {"check_weak_entropy_tool": "check_weak_entropy"})

@@ -3,10 +3,9 @@
 import re
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._var_reference import line_value_is_variable_ref
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -612,4 +611,4 @@ def _check_jwt_verification(
     )
 
 
-check_authentication_tool = function_tool(check_authentication)
+__getattr__ = lazy_tools(globals(), {"check_authentication_tool": "check_authentication"})

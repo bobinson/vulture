@@ -20,8 +20,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from agents import function_tool
-
 from cwe_agent.catalog import (
     enrich_finding,
     get_static_detectable,
@@ -29,6 +27,7 @@ from cwe_agent.catalog import (
 )
 from cwe_agent.skills.signatures.detector import match_signatures
 from shared.env import env_truthy
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     SCANNER_DEF_LINE as _SCANNER_DEF,
 )
@@ -537,4 +536,4 @@ def _analyze_file(
     )
 
 
-check_catalog_generic_tool = function_tool(check_catalog_generic)
+__getattr__ = lazy_tools(globals(), {"check_catalog_generic_tool": "check_catalog_generic"})

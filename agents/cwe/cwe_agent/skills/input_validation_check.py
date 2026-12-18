@@ -8,8 +8,6 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._ast_head import (
     AstAnswer,
@@ -29,6 +27,7 @@ from cwe_agent.skills._lexical import (
     stripped_code,
 )
 from shared.ast.consume import FamilyRule
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     CODE_EXTENSIONS,
     is_generated_file,
@@ -1486,4 +1485,4 @@ def _check_deserialization(
             return
 
 
-check_input_validation_tool = function_tool(check_input_validation)
+__getattr__ = lazy_tools(globals(), {"check_input_validation_tool": "check_input_validation"})

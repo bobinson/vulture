@@ -10,7 +10,7 @@ file_scanner`` fall through to the submodule import.
 
 from __future__ import annotations
 
-import importlib
+from shared.lazy_exports import lazy_exports
 
 # Exported name -> the submodule of this package that defines it.
 _HOMES: dict[str, str] = {
@@ -40,20 +40,4 @@ _ALL_TOOLS = (
 __all__ = ["ALL_TOOLS", *sorted(_HOMES)]
 
 
-def _resolve(name: str) -> object:
-    """The exported ``name``, imported from its home module (``ALL_TOOLS``: built from them)."""
-    if name == "ALL_TOOLS":
-        return [__getattr__(tool) for tool in _ALL_TOOLS]
-    return getattr(importlib.import_module(f"{__name__}.{_HOMES[name]}"), name)
-
-
-def __getattr__(name: str) -> object:
-    """PEP 562: resolve an exported name on first access, then keep it as a plain attribute."""
-    if name != "ALL_TOOLS" and name not in _HOMES:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = globals()[name] = _resolve(name)
-    return value
-
-
-def __dir__() -> list[str]:
-    return sorted({*globals(), *__all__})
+__getattr__, __dir__ = lazy_exports(globals(), _HOMES, {"ALL_TOOLS": _ALL_TOOLS})

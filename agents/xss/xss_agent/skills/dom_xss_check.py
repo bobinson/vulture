@@ -7,8 +7,7 @@ DOM sources reach dangerous sinks without sanitization.
 import re
 from pathlib import Path
 
-from agents import function_tool
-
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SAFE_IMPORT_LINE,
@@ -186,4 +185,4 @@ def _check_source_near_sink(
             return
 
 
-check_dom_xss_tool = function_tool(check_dom_xss)
+__getattr__ = lazy_tools(globals(), {"check_dom_xss_tool": "check_dom_xss"})

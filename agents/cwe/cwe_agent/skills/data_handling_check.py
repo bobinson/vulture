@@ -3,9 +3,8 @@
 import re
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -483,4 +482,4 @@ def _check_prototype_pollution(
             return
 
 
-check_data_handling_tool = function_tool(check_data_handling)
+__getattr__ = lazy_tools(globals(), {"check_data_handling_tool": "check_data_handling"})

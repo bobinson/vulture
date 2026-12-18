@@ -3,8 +3,7 @@
 import re
 from pathlib import Path
 
-from agents import function_tool
-
+from shared.lazy_exports import lazy_tools
 from shared.tools.confine import admitted_files, rel_under, scan_refusal
 from shared.tools.file_scanner import read_file_safe
 
@@ -90,7 +89,7 @@ def _search_file(
                 return
 
 
-search_pattern_tool = function_tool(search_pattern)
+__getattr__ = lazy_tools(globals(), {"search_pattern_tool": "search_pattern"})
 
 
 def make_search_pattern_tool(source_root: str):
@@ -101,6 +100,8 @@ def make_search_pattern_tool(source_root: str):
     directory: the walk never follows a symlink, so no hit can resolve outside
     the root, and the root's ignore rules hold below any subdirectory.
     """
+    from agents import function_tool
+
     root = Path(source_root).resolve()
 
     def search_pattern_confined(path: str, pattern: str) -> list[dict]:

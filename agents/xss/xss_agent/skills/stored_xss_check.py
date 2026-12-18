@@ -7,8 +7,7 @@ ORM results in |safe/innerHTML, markdown as raw HTML, user uploads as text/html.
 import re
 from pathlib import Path
 
-from agents import function_tool
-
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SAFE_IMPORT_LINE,
@@ -220,4 +219,4 @@ def _check_upload_html(
             return
 
 
-check_stored_xss_tool = function_tool(check_stored_xss)
+__getattr__ = lazy_tools(globals(), {"check_stored_xss_tool": "check_stored_xss"})
