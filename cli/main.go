@@ -673,6 +673,9 @@ Check Options (offline; no --server, --api-key or --publish until 0111):
   --root <dir>                  Repository root (default: the git top level, else cwd)
   --baseline <file>             Only findings the baseline file does not know block
   --write-baseline <file>       Write this whole-repository run's findings as a baseline
+  --color auto|always|never     Colour of the text on stdout (auto: none with
+                                NO_COLOR set or when stdout is not a terminal)
+  -- <file>...                  Every name after -- is a file, also one that starts with -
 
 API Key Management:
   vulture api-key create <name>     Create a new API key
