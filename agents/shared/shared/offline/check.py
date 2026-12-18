@@ -407,10 +407,20 @@ _UNLISTED = ("lines it skipped or an AST fallback, as its note above says: raise
              "VULTURE_CWE778_MAX_LINE_CHARS (or 0 to turn the guard off), or run again")
 
 
-def _refusal(selection: Selection, runs: list[EngineRun]) -> list[str]:
+_NO_FILE = ("no file was selected, yet a gate applies: check that .vultureignore and "
+            ".gitignore do not hide every file")
+
+
+def _refusal(selection: Selection, runs: list[EngineRun], report: dict) -> list[str]:
     """Why no baseline may be written: one line per cause of each engine that is
-    not complete, with its remedy. Empty: the run is complete."""
-    return [line for run in runs for line in _engine_causes(run, selection)]
+    not complete, with its remedy, else the error of a gated full run that
+    selected no file (F22). Empty: the run is complete."""
+    causes = [line for run in runs for line in _engine_causes(run, selection)]
+    return causes or _no_file_cause(report)
+
+
+def _no_file_cause(report: dict) -> list[str]:
+    return [_NO_FILE] if _empty_notes(report) else []
 
 
 def _engine_causes(run: EngineRun, selection: Selection) -> list[str]:
@@ -437,9 +447,10 @@ def _unlisted(run: EngineRun) -> list[str]:
 def _write_baseline(args: argparse.Namespace, selection: Selection, runs: list[EngineRun],
                     report: dict) -> bool:
     """Write the ``--write-baseline`` file from the report's rows; False (each
-    cause on stderr) when a failed or partial engine refuses it or it fails."""
+    cause on stderr) when a failed or partial engine, or a gated run with no
+    file, refuses it, or the write fails. A refused write leaves the file as it was."""
     head = f"{PROG}: error: --write-baseline {args.write_baseline}: not written"
-    if causes := _refusal(selection, runs):
+    if causes := _refusal(selection, runs, report):
         _note(f"{head}: a baseline records one complete run")
         for cause in causes:
             _note(f"  {cause}")
@@ -489,8 +500,7 @@ def _named(names: list[str]) -> str:
     return ", ".join(names[:_NAMED]) + more
 
 
-_EMPTY = ("ERROR: no file was selected, yet a gate applies: check that .vultureignore and "
-          ".gitignore do not hide every file (--exit-on none allows a run with no file)")
+_EMPTY = f"ERROR: {_NO_FILE} (--exit-on none allows a run with no file)"
 
 
 def _empty_notes(report: dict) -> list[str]:
