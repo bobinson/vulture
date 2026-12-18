@@ -52,6 +52,7 @@ HOOK_ARGS = ["--types", "cwe", "--exit-on", "high", "--"]
 OLD_SHAPE = ["--types", "cwe", "--exit-on", "high", "--changed"]  # the hook before P23
 FLAG_NAMES = ["--types=cbom", "--exit-on=critical", "--changed", "-x.py"]
 STAGED = ["diff", "--staged", "--name-only", "-z", "--diff-filter=ACMRTUXB"]  # pre-commit's list
+FILTERS = {"files", "exclude", "types", "types_or", "exclude_types"}  # each drops tracked files
 
 
 def _hook() -> dict[str, Any]:
@@ -112,6 +113,11 @@ def test_the_shipped_hook_checks_the_files_it_is_given() -> None:
     assert "--changed" not in hook["entry"].split()
     assert "--changed" not in hook["args"]
     assert hook["args"][-1] == "--", "-- must stay last, so no file name is read as a flag"
+    # every tracked file under --all-files, none run with no file, notes hidden
+    # on a pass unless the user asks (§11, §4.10)
+    assert not FILTERS & hook.keys(), hook
+    assert not hook.get("always_run", False), hook
+    assert "verbose" not in hook, hook
     # system, or its newer name unsupported with the release that knows it (§11)
     assert hook["language"] in ("system", "unsupported")
     if hook["language"] == "unsupported":
@@ -158,6 +164,7 @@ def test_tracked_names_that_look_like_flags_stay_files(repo: Path) -> None:
     assert [e["type"] for e in report["engines"]] == ["cwe"], text
     assert report["exit_on"] == "high", text
     assert report["selection"]["mode"] == "files", text
+    assert report["files_selected"] == len(names), text
     assert (code, report["verdict"]) == (1, "blocked"), text
     assert "app/a.py" in report["scanned"], text
 

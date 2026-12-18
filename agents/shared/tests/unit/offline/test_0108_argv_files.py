@@ -17,8 +17,9 @@ pass at HEAD too; the RED record names the interpreter of each run.
 
 Green at RED (guard), on every interpreter: names between flags
 (``a.py --exit-on high b.py``), names before and after ``--``, nothing after
-``--`` (a full run). ``argv=None`` reading ``sys.argv[1:]`` is a guard where
-the interpreter keeps the names after ``--`` (it passes one).
+``--`` (a full run), ``TAIL_FLAGS`` naming every flag of the parser.
+``argv=None`` reading ``sys.argv[1:]`` is a guard where the interpreter keeps
+the names after ``--`` (it passes one).
 """
 
 from __future__ import annotations
@@ -31,10 +32,29 @@ from shared.offline import check
 from shared.offline.selection import CheckError
 
 FLAG_NAMES = ["--types=cwe", "--exit-on=critical", "--changed", "--root", "-x.py"]
+GIVEN = ["--types", "cbom", "--exit-on", "high"]
+# Every flag of the parser but --help (its own test), as file names after
+# ``--``: one turns the gate off, one is refused (the network flags), one reads
+# a file (``--baseline``). A guard below keeps the list in step with the parser.
+TAIL_FLAGS = [
+    ["--exit-on=none"],
+    ["--exit-on", "none"],
+    ["--types", "cwe"],
+    ["--changed"],
+    ["--base", "main"],
+    ["--root", "/"],
+    ["--document"],
+    ["--baseline", "missing.json"],
+    ["--write-baseline", "b.json"],
+    ["--tool-version", "9"],
+    ["--server", "http://x"],
+    ["--api-key", "k"],
+    ["--publish"],
+]
 
 
 def test_names_after_the_dashdash_are_files_in_order() -> None:
-    args = check._parse(["--types", "cbom", "--exit-on", "high", "--", *FLAG_NAMES])
+    args = check._parse([*GIVEN, "--", *FLAG_NAMES])
     assert args.files == FLAG_NAMES
     assert args.types == ["cbom"]
     assert args.exit_on == "high"
@@ -78,11 +98,20 @@ def test_a_help_flag_after_the_dashdash_is_a_file(name: str) -> None:
     assert args.mode == "files"
 
 
-def test_a_flag_and_its_value_after_the_dashdash_set_nothing() -> None:
-    args = check._parse(["--types", "cbom", "--", "--base", "main"])
-    assert args.files == ["--base", "main"]
-    assert args.base is None
-    assert args.mode == "files"
+@pytest.mark.parametrize("names", TAIL_FLAGS, ids=" ".join)
+def test_a_flag_after_the_dashdash_changes_nothing_but_the_files(names: list[str]) -> None:
+    plain = vars(check._parse(GIVEN))
+    args = vars(check._parse([*GIVEN, "--", *names]))
+    assert (args.pop("files"), args.pop("mode")) == (names, "files")
+    assert (plain.pop("files"), plain.pop("mode")) == ([], "full")
+    assert args == plain
+
+
+def test_the_tail_flags_name_every_flag_of_the_parser() -> None:
+    """Green at RED (guard): a flag added later must join ``TAIL_FLAGS``."""
+    flags = {o for a in check._parser()._actions for o in a.option_strings if o.startswith("--")}
+    assert flags, "the parser lists no flag"
+    assert {names[0].split("=")[0] for names in TAIL_FLAGS} == flags - {"--help"}
 
 
 def test_a_types_name_after_the_dashdash_does_not_name_the_types() -> None:
