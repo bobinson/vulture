@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/vulture/backend/pkg/cbomcsv"
 	"github.com/vulture/backend/pkg/fileutil"
@@ -29,8 +30,9 @@ type outputSpec struct {
 var scanFormatList = []string{"text", "json", "sarif", "html", "md", "cyclonedx", "csv"}
 
 // checkFormatList is the ordered list of the formats `check` accepts: the
-// scan list, then the check-only formats.
-var checkFormatList = slices.Clone(scanFormatList)
+// scan list, then the check-only formats (feature 0108 §5.4), which `scan`
+// never takes.
+var checkFormatList = append(slices.Clone(scanFormatList), "github", "gitlab", "junit")
 
 // scanFormats is the lookup set of scanFormatList.
 var scanFormats = lookupSet(scanFormatList)
@@ -143,26 +145,25 @@ var prepareReport = report.Prepare
 // of the text written to stdout (feature 0108 §5.2).
 type renderSource struct {
 	raw, doc []byte
-	prepared report.Prepared
+	// prepared prepares the report on its first call, so a run prepares
+	// once, and not at all when only json or documents are written.
+	prepared func() report.Prepared
 	text     report.TextOptions
 }
 
-// writePrepared writes one output from src: to stdout, or to its file
-// (feature 0108 §5.2).
-func writePrepared(stdout io.Writer, s outputSpec, src renderSource) error {
-	return nil
-}
-
-// renderPrepared writes one format from src to w (feature 0108 §5.2).
-func renderPrepared(w io.Writer, format string, src renderSource) error {
-	return nil
+// sourceOf is the renderSource of one parsed report.
+func sourceOf(raw []byte, rep report.Report, text report.TextOptions) renderSource {
+	return renderSource{
+		raw: raw, doc: rep.CycloneDX, text: text,
+		prepared: sync.OnceValue(func() report.Prepared { return prepareReport(rep) }),
+	}
 }
 
 // writeOutputs writes every output; it reports false if any failed.
-func writeOutputs(env checkEnv, specs []outputSpec, raw []byte, rep report.Report) bool {
+func writeOutputs(env checkEnv, specs []outputSpec, src renderSource) bool {
 	ok := true
 	for _, s := range specs {
-		if err := writeOutput(env.Stdout, s, raw, rep); err != nil {
+		if err := writePrepared(env.Stdout, s, src); err != nil {
 			fmt.Fprintf(env.Stderr, "vulture check: --output %s: %v\n", s.format, err)
 			ok = false
 		}
@@ -170,9 +171,23 @@ func writeOutputs(env checkEnv, specs []outputSpec, raw []byte, rep report.Repor
 	return ok
 }
 
+// writeOutput writes one output of rep without colour; it prepares rep
+// itself.
 func writeOutput(stdout io.Writer, s outputSpec, raw []byte, rep report.Report) error {
+	return writePrepared(stdout, s, sourceOf(raw, rep, report.TextOptions{}))
+}
+
+// renderOutput writes one format of rep without colour; it prepares rep
+// itself.
+func renderOutput(w io.Writer, format string, raw []byte, rep report.Report) error {
+	return renderPrepared(w, format, sourceOf(raw, rep, report.TextOptions{}))
+}
+
+// writePrepared writes one output from src: to stdout, or to its file
+// (feature 0108 §5.2).
+func writePrepared(stdout io.Writer, s outputSpec, src renderSource) error {
 	var buf bytes.Buffer
-	if err := renderOutput(&buf, s.format, raw, rep); err != nil {
+	if err := renderSpec(&buf, s, src); err != nil {
 		return err
 	}
 	if s.path == "" {
@@ -182,17 +197,27 @@ func writeOutput(stdout io.Writer, s outputSpec, raw []byte, rep report.Report) 
 	return fileutil.WriteFileAtomic(s.path, buf.Bytes(), 0o644)
 }
 
-// renderOutput writes one format: json is the engine's own bytes; a
-// documentEngine format comes from the document the engine built.
-func renderOutput(w io.Writer, format string, raw []byte, rep report.Report) error {
+// renderSpec renders one output: the text on stdout with src's options
+// (colour), every other output through renderPrepared.
+func renderSpec(w io.Writer, s outputSpec, src renderSource) error {
+	if s.path == "" && s.format == "text" {
+		return report.RenderPreparedText(w, src.prepared(), src.text)
+	}
+	return renderPrepared(w, s.format, src)
+}
+
+// renderPrepared writes one format from src to w: json is the engine's own
+// bytes; a documentEngine format comes from the document the engine built;
+// every other format from the prepared report (feature 0108 §5.2).
+func renderPrepared(w io.Writer, format string, src renderSource) error {
 	if format == "json" {
-		_, err := w.Write(raw)
+		_, err := w.Write(src.raw)
 		return err
 	}
 	if documentEngine[format] != "" {
-		return renderDocument(w, format, rep.CycloneDX)
+		return renderDocument(w, format, src.doc)
 	}
-	return report.Render(w, format, rep)
+	return report.RenderPrepared(w, format, src.prepared())
 }
 
 // renderDocument writes the CycloneDX document report.FromCheckJSON kept

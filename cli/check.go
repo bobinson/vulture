@@ -94,16 +94,17 @@ func launchCheck(opts checkOpts, env checkEnv) int {
 	}
 	out, code, runErr := env.Run(pyruntime.Argv(rt, opts.childArgs()))
 	rep, code := judge(env.Stderr, out, code, runErr)
-	return finishCheck(env, opts.outputs, out, rep, code)
+	return finishCheck(env, opts, out, rep, code)
 }
 
 // finishCheck writes every output of a parsed report; a failed write turns
 // any exit code into 2.
-func finishCheck(env checkEnv, outputs []outputSpec, out []byte, rep *report.Report, code int) int {
+func finishCheck(env checkEnv, opts checkOpts, out []byte, rep *report.Report, code int) int {
 	if rep == nil {
 		return code
 	}
-	if !writeOutputs(env, outputs, out, *rep) {
+	text := report.TextOptions{Color: colorText(opts.color, env.Stdout)}
+	if !writeOutputs(env, opts.outputs, sourceOf(out, *rep, text)) {
 		return exitError
 	}
 	return code
@@ -205,13 +206,14 @@ func checkFlagList() string {
 // colorModes are the values of --color, which Go reads and never forwards.
 var colorModes = []string{"auto", "always", "never"}
 
-// takeColor checks the --color value. The text renderer reads it (S8); the
-// engine never sees it.
+// takeColor checks and keeps the --color value; colorText reads it for the
+// text on stdout. The engine never sees it.
 func takeColor(o *checkOpts, args []string, i int) (int, error) {
 	v, err := flagValue(args, i)
 	if err == nil && !slices.Contains(colorModes, v) {
 		err = fmt.Errorf("%w: --color takes %s, not %q", errUsage, orJoin(colorModes), v)
 	}
+	o.color = v
 	return 1, err
 }
 
@@ -310,14 +312,6 @@ func (o checkOpts) childArgs() []string {
 	return args
 }
 
-// validVerdicts maps a verdict to the child exit code it needs and the
-// client exit it gives.
-var validVerdicts = map[string][2]int{
-	"pass":     {0, exitPass},
-	"no_files": {0, exitPass},
-	"blocked":  {1, exitBlocked},
-}
-
 // judge maps the child's answer to an exit code (§5.14 "Exit mapping"). It
 // returns the parsed report, or nil when there is nothing to render.
 func judge(stderr io.Writer, out []byte, code int, runErr error) (*report.Report, int) {
@@ -330,7 +324,16 @@ func judge(stderr io.Writer, out []byte, code int, runErr error) (*report.Report
 		fmt.Fprintf(stderr, "vulture check: engine failed (exit %d): no %s report on stdout: %v\n", code, report.CheckSchema, err)
 		return nil, exitError
 	}
+	printNotes(stderr, rep.Notes)
 	return &rep, verdictExit(stderr, rep, code)
+}
+
+// printNotes prints each line the report parser wrote, once, before any
+// output; the exit code does not change (feature 0108 §5.2).
+func printNotes(stderr io.Writer, notes []string) {
+	for _, n := range notes {
+		fmt.Fprintf(stderr, "vulture check: note: %s\n", n)
+	}
 }
 
 func verdictExit(stderr io.Writer, rep report.Report, code int) int {
@@ -338,12 +341,12 @@ func verdictExit(stderr io.Writer, rep report.Report, code int) int {
 		fmt.Fprintf(stderr, "vulture check: engine failed: %s\n", strings.Join(msgs, "; "))
 		return exitError
 	}
-	want, ok := validVerdicts[rep.Verdict]
-	if !ok || want[0] != code {
+	want, ok := report.VerdictExit(rep.Verdict) // the child exits with the code it gives
+	if !ok || want != code {
 		fmt.Fprintf(stderr, "vulture check: engine failed: verdict %q with exit code %d\n", rep.Verdict, code)
 		return exitError
 	}
-	return want[1]
+	return want
 }
 
 func engineErrors(rep report.Report) []string {

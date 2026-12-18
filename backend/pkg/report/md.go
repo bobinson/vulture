@@ -16,25 +16,52 @@ const mdReserve = 1024
 const mdLimit = "the 1 MiB step summary"
 
 // renderMD writes Markdown for a GitHub step summary or a PR comment:
-// verdict, readiness and the findings table, most severe first, then the
-// partly scanned files, all cut to fit StepSummaryMax with a note. The
-// files not scanned are left to the other formats.
+// verdict, readiness, the engine table of a check, then the findings table
+// (prepared order: most severe first), then the partly scanned files, all
+// cut to fit StepSummaryMax with a note. The files not scanned are left to
+// the other formats; baseline-matched rows are counted, not shown.
 func renderMD(w io.Writer, r Report) error {
 	var b strings.Builder
 	b.WriteString("## Vulture: verdict " + mdCode(r.Verdict, false) + "\n\n")
 	if r.Readiness != nil {
 		b.WriteString("**" + readinessLabel(r) + ":** " + mdCode(readinessValue(r), false) + "\n\n")
 	}
-	fs := sortedFindings(r.Findings)
-	b.WriteString("Findings: " + strconv.Itoa(len(fs)) + "\n\n")
+	writeMDEngines(&b, r)
+	fs, inBaseline := shownFindings(r)
+	b.WriteString("Findings: " + strconv.Itoa(len(fs)) + baselineNote(r, inBaseline) + "\n\n")
 	kept := writeMDTable(&b, fs, StepSummaryMax-mdReserve)
 	if cut := r.Truncated + len(fs) - kept; cut > 0 {
 		b.WriteString("\n_" + cutNote(cut, "findings", mdLimit) + "_\n")
+	}
+	if line := skippedLine(r); line != "" {
+		b.WriteString("\n" + line + "\n")
 	}
 	partly, _ := splitPartly(r.NotScanned)
 	writeMDPartly(&b, partly, StepSummaryMax-mdReserve)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeMDEngines writes a check's per-engine table (feature 0108 §5.4).
+func writeMDEngines(b *strings.Builder, r Report) {
+	if !r.isCheck() || len(r.Engines) == 0 {
+		return
+	}
+	b.WriteString("| Engine | Status | Findings | Blocking | Gate |\n|---|---|---|---|---|\n")
+	for _, e := range r.Engines {
+		b.WriteString("| " + mdCode(e.Type, true) + " | " + mdCode(e.Status, true) + " | " + mdCounts(e) + " | " +
+			mdCode(gateCell(e), true) + " |\n")
+	}
+	b.WriteString("\n")
+}
+
+// mdCounts are the Findings and Blocking cells: empty when the engine sent
+// no summary.
+func mdCounts(e Engine) string {
+	if !e.HasSummary {
+		return " | "
+	}
+	return strconv.Itoa(e.Summary.Findings) + " | " + strconv.Itoa(e.Summary.Blocking)
 }
 
 // writeMDTable writes the findings table while it fits in budget bytes and

@@ -26,7 +26,8 @@ backend/pkg/cbomcsv/*                         # the CBOM as CSV
 backend/pkg/fileutil/atomic.go                # atomic file writes; the other files of the package are older code
 backend/pkg/findingid/*                       # finding ids
 backend/pkg/pyruntime/*                       # finds and starts the Python runtime
-backend/pkg/report/*                          # text, json, sarif, html and md reports
+backend/pkg/report/*                          # text, sarif, html, md, github, gitlab and junit reports
 cli/check.go                                  # `vulture check` in the CI client
+cli/color.go                                  # --color and NO_COLOR for the text on stdout
 cli/output.go                                 # the --output flags
 cli/scan_output.go                            # the report files of `vulture scan`

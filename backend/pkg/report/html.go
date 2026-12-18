@@ -36,8 +36,9 @@ code{font-size:.9em}
 <section class="top">
 <p>Verdict: <strong>{{.Verdict}}</strong></p>
 {{if .HasReadiness}}<p>{{.ReadinessLabel}}: <span class="score">{{.ReadinessValue}}</span></p>{{end}}
-{{range .Engines}}<p>Engine {{.Type}}: {{.Status}}{{range .Errors}}<br>error: {{.}}{{end}}</p>{{end}}
-<p>Findings: {{.Total}}</p>
+{{range .Engines}}<p>{{.Line}}{{range .Errors}}<br>error: {{.}}{{end}}</p>{{end}}
+<p>Findings: {{.Total}}{{.BaselineNote}}</p>{{with .Skipped}}
+<p>{{.}}</p>{{end}}
 </section>
 {{range .Owners}}<h2>Owner: {{.Name}}</h2>
 {{range .Files}}<h3><code>{{.Path}}</code></h3>
@@ -55,10 +56,17 @@ type htmlView struct {
 	Tool, Verdict                  string
 	HasReadiness                   bool
 	ReadinessLabel, ReadinessValue string
-	Engines                        []Engine
+	Engines                        []htmlEngine
 	Total                          int
+	BaselineNote, Skipped          string
 	Owners                         []htmlOwner
 	Partly, NotScanned             []htmlListed
+}
+
+// htmlEngine is one engine's line (engineLines) and its errors.
+type htmlEngine struct {
+	Line   string
+	Errors []string
 }
 
 // htmlListed is one partly scanned or not scanned file and what is shown
@@ -82,12 +90,15 @@ type htmlFinding struct {
 	Description, Recommendation, Snippet         string
 }
 
-// renderHTML writes the page: score and status at the top, then the
-// findings grouped by owner, then file.
+// renderHTML writes the page: score, status and each engine's summary at
+// the top, then the findings grouped by owner, then file; baseline-matched
+// rows are counted, not shown.
 func renderHTML(w io.Writer, r Report) error {
+	shown, inBaseline := shownFindings(r)
 	v := htmlView{
-		Tool: r.Tool, Verdict: r.Verdict, HasReadiness: r.Readiness != nil, Engines: r.Engines,
-		Total: len(r.Findings), Owners: groupByOwner(r.Findings),
+		Tool: r.Tool, Verdict: r.Verdict, HasReadiness: r.Readiness != nil, Engines: htmlEngines(r),
+		Total: len(shown), BaselineNote: baselineNote(r, inBaseline), Skipped: skippedLine(r),
+		Owners: groupByOwner(shown),
 	}
 	partly, rest := splitPartly(r.NotScanned)
 	v.Partly, v.NotScanned = htmlListedOf(partly), htmlListedOf(rest)
@@ -95,6 +106,15 @@ func renderHTML(w io.Writer, r Report) error {
 		v.ReadinessLabel, v.ReadinessValue = readinessLabel(r), readinessValue(r)
 	}
 	return htmlPage.Execute(w, v)
+}
+
+func htmlEngines(r Report) []htmlEngine {
+	lines := engineLines(r)
+	out := make([]htmlEngine, len(lines))
+	for i, line := range lines {
+		out[i] = htmlEngine{Line: line, Errors: r.Engines[i].Errors}
+	}
+	return out
 }
 
 func htmlListedOf(ns []NotScanned) []htmlListed {
@@ -105,12 +125,12 @@ func htmlListedOf(ns []NotScanned) []htmlListed {
 	return out
 }
 
-// groupByOwner groups findings by owner (named owners in order, the
-// ownerless last), then by file in path order; inside a file the most
-// severe come first.
+// groupByOwner groups findings, in prepared order, by owner (named owners
+// in order, the ownerless last), then by file in path order; inside a file
+// the most severe come first.
 func groupByOwner(fs []Finding) []htmlOwner {
 	byOwner := map[string]map[string][]Finding{}
-	for _, f := range sortedFindings(fs) {
+	for _, f := range fs {
 		o := ownerKey(f)
 		if byOwner[o] == nil {
 			byOwner[o] = map[string][]Finding{}
