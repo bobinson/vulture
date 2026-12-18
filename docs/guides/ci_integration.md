@@ -372,7 +372,7 @@ What to know before you add it:
 - **It needs the native install**, which brings `vulture-ci` and the Python
   runtime the check runs on. The single `vulture-linux-amd64` binary used in
   the audit job above cannot run `check`. Install with `install.sh` and a
-  Python 3.12 or 3.13 on the runner.
+  Python 3.14 on the runner.
 - **It scans the whole repository** by default. `--base <ref>` checks only
   the files changed since the merge base with `<ref>`; that needs the history
   (`fetch-depth: 0`).
@@ -405,11 +405,11 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Install Vulture (native, with the Python runtime)
         env:
-          VULTURE_USE_SYSTEM_PYTHON: "1"   # fail if no Python 3.12+ is found
+          VULTURE_USE_SYSTEM_PYTHON: "1"   # fail if no Python 3.14+ is found
         run: |
           curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

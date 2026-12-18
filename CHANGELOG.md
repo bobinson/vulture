@@ -196,13 +196,21 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Changed
 
+- **BREAKING: Python 3.14 is the only supported Python.** The agents, the MCP
+  server, the Docker images, the Opengrep plugin and the Python bundled in the
+  native release all move from 3.12 to 3.14 (bundled: 3.14.11), and the
+  lockfiles are resolved for 3.14 with no package version changed. A native
+  release that bundles Python needs nothing from you. For a release without it,
+  the installer now looks for Python 3.14 and no longer uses 3.12 or 3.13: on
+  such a host, install Python 3.14 or use Docker, else the install is CLI-only
+  (the installer says so). Re-running `install.sh` replaces an older 3.12
+  runtime and keeps your data and settings.
 - **One set of test targets for every feature (feature 0108).** `make e2e-ui` runs all
   browser specs in the Playwright image, and CI now does the same; before, CI ran only one
   of them. `make coverage-gate` holds the files listed in `scripts/coverage-gate.txt` to
   100% coverage, and fails on a listed file that no test reaches. `make install-matrix`
   checks every engine type the installed binary lists. They replace `e2e-ui-0110`,
   `coverage-0110` and `install-matrix-0110`.
-
 - **Go 1.27.** The backend and the CLI build with Go 1.27.5 (was 1.26.12). TLS
   connections keep offering the post-quantum hybrid key exchange X25519MLKEM768
   by default, and Go 1.27 adds ML-DSA signatures to TLS 1.3, certificates and
@@ -845,6 +853,9 @@ fixes a vulnerability discloses it (OpenSSF Best Practices passing criterion).
 
 ### Fixed
 
+- **The agents' `list_files` tool on Python 3.13 and later:** a pattern ending in
+  `**` (such as `src/**`) returned no file. It now lists every file below, as
+  `Path.rglob` does since Python 3.13.
 - **0110 live CBOM scans: four defects found scanning OpenStack 2025.1 and a
   large private repository.**
   - **An audit with no source is refused unless it only names discover or

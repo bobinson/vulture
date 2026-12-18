@@ -93,7 +93,7 @@ func TestConfigDirInstall(t *testing.T) {
 func TestPythonBinInstall(t *testing.T) {
 	t.Setenv("VULTURE_HOME", "/opt/vulture")
 	got := PythonBin(ModeInstall)
-	want := "/opt/vulture/runtime/python/bin/python3.12"
+	want := "/opt/vulture/runtime/python/bin/python3.14"
 	if got != want {
 		t.Fatalf("PythonBin(install) = %q, want %q", got, want)
 	}

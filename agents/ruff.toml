@@ -6,7 +6,7 @@
 # Keeps ruff's defaults (E4/E7/E9 + F) and adds a curated set. Specific codes
 # (not whole families) so noisy checks stay off — S101/asserts, E501, PLR2004,
 # PLR09xx, RUF002/003.
-target-version = "py312"
+target-version = "py314"
 line-length = 100
 
 [lint]

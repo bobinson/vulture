@@ -1,8 +1,8 @@
-# Cross-distro installer e2e — Ubuntu 24.04 (Python 3.12). Feature 0055.
+# Cross-distro installer e2e — Ubuntu 26.04 (Python 3.14). Feature 0055.
 # WITH_PY=1 installs python3; WITH_VENV=1 also installs the split python3-venv
 # package (Debian/Ubuntu ship venv/ensurepip separately — the omitted case is a
 # real failure path the matrix exercises).
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 ARG WITH_PY=0
 ARG WITH_VENV=0
 RUN apt-get update \

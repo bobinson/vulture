@@ -3,7 +3,7 @@ name = "vulture-plugin-opengrep"
 version = "0.2.0"
 description = "Bundled Opengrep reference plugin for Vulture (features 0053, 0102)."
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",

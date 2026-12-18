@@ -7,7 +7,7 @@ name = "vulture-shared"
 version = "0.1.0"
 description = "Shared library for Vulture audit agents"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
@@ -74,7 +74,7 @@ addopts = ["-m", "not probe"]
 
 [tool.ruff]
 extend = "../ruff.toml"   # shared agents lint rule set (matches CI)
-target-version = "py312"
+target-version = "py314"
 line-length = 100
 
 [tool.coverage.run]

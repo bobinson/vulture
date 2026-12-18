@@ -7,7 +7,7 @@ name = "vulture-cwe-agent"
 version = "0.1.0"
 description = "CWE Weakness audit agent for Vulture"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "vulture-shared",
 ]
@@ -38,7 +38,7 @@ source = ["cwe_agent"]
 
 [tool.ruff]
 extend = "../ruff.toml"   # shared agents lint rule set (matches CI)
-target-version = "py312"
+target-version = "py314"
 line-length = 100
 # Corpus fixtures are intentionally-incomplete VULNERABLE code samples, scanned
 # as text by the corpus runner (never imported/executed). They legitimately

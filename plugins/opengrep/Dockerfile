@@ -11,7 +11,7 @@
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # then pin OPENGREP_VERSION and both sha256 values below. Base bump: update the
 # tag and its index digest together.
-FROM python:3.12.16-slim-bookworm@sha256:e697c81897302a4c4333bade000d98038fbb21eb064f8ee1fd42d02ebcd9d337
+FROM python:3.14.11-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7
 WORKDIR /app
 
 # HOME is supplied at run time by the supervisor (-e HOME=/tmp, see

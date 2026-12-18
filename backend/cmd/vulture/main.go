@@ -462,7 +462,7 @@ func warnIfNoAgentsReachable(cfg *config.Config) {
 	}
 	fmt.Fprintln(os.Stderr,
 		"WARNING: no audit agents are reachable at the local API — this scan will produce "+
-			"NO findings. Install Python 3.12+ and reinstall (or set VULTURE_USE_SYSTEM_PYTHON=1), "+
+			"NO findings. Install Python 3.14+ and reinstall (or set VULTURE_USE_SYSTEM_PYTHON=1), "+
 			"or use Docker (Mode A/B) for agent scanning. Continuing anyway "+
 			"(a remote/centralized server may still process this submission).")
 }

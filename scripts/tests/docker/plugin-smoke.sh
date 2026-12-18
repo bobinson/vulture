@@ -3,7 +3,7 @@
 # scripts/tests/docker/plugin-smoke.sh — plugin-activation e2e (feature 0055).
 #
 # Modeled on ui-smoke.sh. Proves the full external-plugin activation path inside
-# a fresh ubuntu:24.04 container: tarball discovery (runtime/plugins/opengrep) ->
+# a fresh ubuntu:26.04 container: tarball discovery (runtime/plugins/opengrep) ->
 # the VULTURE_PLUGINS allow-list -> /api/agents surfacing.
 #
 # It installs the REAL release tarball offline, starts the install-mode launcher
@@ -30,7 +30,7 @@ REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 TARBALL=${1:-$REPO/dist/vulture-v0.0.4-linux-amd64.tar.gz}
 [ -f "$TARBALL" ] || { echo "FAIL [plugin] tarball not found: $TARBALL" >&2; exit 1; }
 
-IMAGE=ubuntu:24.04
+IMAGE=ubuntu:26.04
 FIXDIR=$(cd "$(dirname "$TARBALL")" && pwd)
 TARNAME=$(basename "$TARBALL")
 # Derive the version install.sh expects from the tarball name:

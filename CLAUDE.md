@@ -61,7 +61,7 @@ vulture/
       fileutil/  # File tree walking
     internal/repository/migrations/  # SQL migrations + auto-runner (`//go:embed`)
     test/e2e/  # Go E2E tests
-  agents/  # Python 3.12+
+  agents/  # Python 3.14+
     shared/  # Common library
       shared/
         audit_runner.py  # Combined skill+LLM audit pipeline
@@ -241,7 +241,7 @@ These rules are mandatory for all code in this project:
 - Use `golangci-lint` for linting, `gocyclo` for complexity checks
 
 ### Python (agents/)
-- Python 3.12+, type hints on all functions
+- Python 3.14+, type hints on all functions
 - Use `@function_tool` decorator for agent tools
 - Agent definitions in `agent.py`, skills in `skills/` subdirectory
 - **Each agent MUST have a `SKILLS.md`** documenting its precise capabilities, skill definitions, and attributes. This is a core requirement — agents without a SKILLS.md are incomplete.

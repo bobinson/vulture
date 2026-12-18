@@ -27,24 +27,24 @@ require_file_or_bail "runtime_strip-lib-present" "$LIB"
 
 make_sandbox
 RT="$SANDBOX/runtime/python"
-DL="$RT/lib/python3.12/lib-dynload"
+DL="$RT/lib/python3.14/lib-dynload"
 
 # reset_fixture — a clean lib-dynload with one benign (non-copyleft) module.
 reset_fixture() {
     rm -rf "$RT"; mkdir -p "$DL"
-    printf 'benign extension, OpenSSL 3.x\n' > "$DL/_ssl.cpython-312-x86_64-linux-gnu.so"
+    printf 'benign extension, OpenSSL 3.x\n' > "$DL/_ssl.cpython-314-x86_64-linux-gnu.so"
 }
 
 # 1. strip removes _dbm, keeps the benign module.
 reset_fixture
-printf 'fake dbm module\n' > "$DL/_dbm.cpython-312-x86_64-linux-gnu.so"
+printf 'fake dbm module\n' > "$DL/_dbm.cpython-314-x86_64-linux-gnu.so"
 strip_copyleft_modules "$RT"
-if [ ! -e "$DL/_dbm.cpython-312-x86_64-linux-gnu.so" ]; then
+if [ ! -e "$DL/_dbm.cpython-314-x86_64-linux-gnu.so" ]; then
     pass "strip-removes-_dbm"
 else
     fail "strip-removes-_dbm" "_dbm.*.so still present after strip"
 fi
-if [ -e "$DL/_ssl.cpython-312-x86_64-linux-gnu.so" ]; then
+if [ -e "$DL/_ssl.cpython-314-x86_64-linux-gnu.so" ]; then
     pass "strip-keeps-other-modules"
 else
     fail "strip-keeps-other-modules" "strip removed a non-_dbm module"
@@ -64,7 +64,7 @@ fi
 
 # 4. the guard FAILS when a module carries GNU gdbm (GPL-3.0) — the real risk.
 reset_fixture
-printf 'init dbm\nGNU gdbm 1.x\n' > "$DL/_dbm.cpython-312-darwin.so"
+printf 'init dbm\nGNU gdbm 1.x\n' > "$DL/_dbm.cpython-314-darwin.so"
 if assert_no_copyleft_native "$RT" >/dev/null 2>&1; then
     fail "guard-detects-gdbm" "guard did NOT detect GNU gdbm"
 else
@@ -73,7 +73,7 @@ fi
 
 # 5. the real flow: strip THEN guard leaves a clean, passing runtime.
 reset_fixture
-printf 'GNU gdbm\n' > "$DL/_dbm.cpython-312-darwin.so"
+printf 'GNU gdbm\n' > "$DL/_dbm.cpython-314-darwin.so"
 strip_copyleft_modules "$RT"
 if assert_no_copyleft_native "$RT" >/dev/null 2>&1; then
     pass "strip-then-guard-clean"

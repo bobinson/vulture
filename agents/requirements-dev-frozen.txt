@@ -2900,11 +2900,8 @@ typing-extensions==4.16.0 \
     --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
     # via
     #   -c build/agent-runtime-pins.txt
-    #   aiohttp
-    #   aiosignal
     #   anyio
     #   fastapi
-    #   httpx2
     #   huggingface-hub
     #   mcp
     #   mcp-types
@@ -2914,9 +2911,6 @@ typing-extensions==4.16.0 \
     #   pydantic
     #   pydantic-core
     #   pydantic-settings
-    #   pytest-asyncio
-    #   referencing
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.4 \
     --hash=sha256:547274fa6b0a561ccf549cc9524b999a578e737d015d8709d021f9d0d13bea47 \

@@ -1,0 +1,4 @@
+a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018  cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz
+5426f31ae33f3ace9fed4fea4a381ba8d2592792778933de9e44ca20e2a1805c  cpython-3.14.11+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz
+addf05290dabf0e21a07d7e623529e5beda6df65d1e7b8d3118a04e5862be4c4  cpython-3.14.11+20261215-x86_64-apple-darwin-install_only.tar.gz
+1484d8e95022ead98930a7adb668a33f318c23e99ac148b416d8b9c31f37fcd9  cpython-3.14.11+20261215-aarch64-apple-darwin-install_only.tar.gz
