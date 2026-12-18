@@ -28,9 +28,14 @@ def blocking_positions(findings: list[dict], severity: str) -> list[int]:
     return [i for i, f in enumerate(findings) if _blocks(f, floor)]
 
 
+def severity_of(finding: dict) -> str:
+    """A finding's severity as the gate reads it: lower case, ``""`` when absent."""
+    return str(finding.get("severity", "")).lower()
+
+
 def _blocks(finding: dict, floor: int) -> bool:
     return (
-        _RANK.get(str(finding.get("severity", "")).lower(), -1) >= floor
+        _RANK.get(severity_of(finding), -1) >= floor
         and finding.get("validation_status") != "likely_fp"
         and not finding.get("is_rollup")
     )

@@ -26,6 +26,7 @@ from shared.tools.file_scanner import tree_files, unreadable_dirs, walk_reaches
 _DIFF = ("diff", "--name-only", "-z", "--diff-filter=d", "--no-ext-diff", "--no-textconv")
 _WHOLE = "run without --changed / --base to check the whole repository"
 _FETCH = "fetch more history (actions/checkout with fetch-depth: 0)"
+OUTSIDE_ROOT = "outside_root"  # the not_scanned reason of a named path outside the root
 
 
 class CheckError(Exception):
@@ -143,7 +144,7 @@ def real_path(path: str | os.PathLike[str]) -> Path:
 def _reason(root: Path, path: Path) -> str | None:
     """Why ``path`` is not selected, or ``None`` when it is."""
     if not path.is_relative_to(root):
-        return "outside_root"
+        return OUTSIDE_ROOT
     if not os.path.lexists(path):
         return "deleted"
     return None if _reached(root, path) else "ignored"

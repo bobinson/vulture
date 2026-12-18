@@ -26,8 +26,15 @@ from typing import Any, NamedTuple, NoReturn
 
 from shared.offline.engines import ENGINES, EngineRun, run_engine
 from shared.offline.output import note as _note
-from shared.offline.selection import CheckError, Selection, find_root, root_relative, select
-from shared.offline.verdict import EXIT_ERROR, SEVERITIES, blocking_positions, decide
+from shared.offline.selection import (
+    OUTSIDE_ROOT,
+    CheckError,
+    Selection,
+    find_root,
+    root_relative,
+    select,
+)
+from shared.offline.verdict import EXIT_ERROR, SEVERITIES, blocking_positions, decide, severity_of
 from shared.tools.file_scanner import clear_caches
 
 PROG = "vulture check"
@@ -168,7 +175,7 @@ def _engine_block(judged: _Judged, selected: frozenset[str]) -> dict:
 def _summary(judged: _Judged, selected: frozenset[str]) -> dict:
     """``engines[].summary`` (design §6): counts over this engine's rows; ``scanned``
     = the selected files it read."""
-    counts = Counter(str(row.get("severity", "")).lower() for row in judged.rows)
+    counts = Counter(map(severity_of, judged.rows))
     inventory = judged.run.result.inventory
     return {"findings": len(judged.rows), "by_severity": {s: counts[s] for s in SEVERITIES},
             "blocking": len(judged.blocking), "scanned": len(judged.run.read & selected),
@@ -201,7 +208,7 @@ def _floor(gate: str | None, exit_on: str | None) -> str | None:
     return None if exit_on == NO_GATE else exit_on
 
 
-def _blocking(runs: list[EngineRun], exit_on: str | None, selected: int) -> list[_Judged]:
+def _judge(runs: list[EngineRun], exit_on: str | None, selected: int) -> list[_Judged]:
     """Each engine's rows, floor and blocking positions. The verdict, every
     ``summary.blocking`` and ``blocking_rows`` all come from here, so they agree."""
     judged: list[_Judged] = []
@@ -246,9 +253,10 @@ def _findings(runs: list[EngineRun]) -> list[dict]:
 
 
 # The note on files that can hide findings, per change-set mode (design §4.10).
+_CHANGE_WORDS = ("this change edits", "have them reviewed")
 _HIDE_WORDS = {
-    "changed": ("this change edits", "have them reviewed"),
-    "base": ("this change edits", "have them reviewed"),
+    "changed": _CHANGE_WORDS,
+    "base": _CHANGE_WORDS,
     "files": ("the files checked include", "have changes to them reviewed"),
 }
 
@@ -266,7 +274,7 @@ def _candidates(selection: Selection) -> Iterator[str]:
     """Every candidate under the root, root-relative: the selected files and the
     dropped ones (a file an ignore rule hides, itself included, is ``ignored``)."""
     yield from (root_relative(path, selection.root) for path in selection.files)
-    yield from (e["path"] for e in selection.not_scanned if e["reason"] != "outside_root")
+    yield from (e["path"] for e in selection.not_scanned if e["reason"] != OUTSIDE_ROOT)
 
 
 def _hides(rel: str) -> bool:
@@ -280,7 +288,7 @@ def _documents(runs: list[EngineRun]) -> dict:
 
 def build_report(args: argparse.Namespace, selection: Selection, runs: list[EngineRun]) -> tuple[dict, int]:
     """The ``vulture-check/1`` document and the exit code."""
-    judged = _blocking(runs, args.exit_on, len(selection.files))
+    judged = _judge(runs, args.exit_on, len(selection.files))
     blocking_rows = list(chain.from_iterable(j.blocking for j in judged))
     not_scanned = _not_scanned(selection, runs)
     scanned, skipped = _coverage(selection, runs, {e["path"] for e in not_scanned})
