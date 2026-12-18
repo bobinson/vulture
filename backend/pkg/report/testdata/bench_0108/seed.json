@@ -1,0 +1,855 @@
+{
+ "about": "Feature 0108 G7 seed: 50 findings with prose and snippets holding secret-shaped text (documented example values only); the benchmarks expand them to 10,000 rows over two engines.",
+ "findings": [
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_00/handlers.py",
+   "line_start": 10,
+   "line_end": 12,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_01/handlers.py",
+   "line_start": 17,
+   "line_end": 19,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_02/handlers.py",
+   "line_start": 24,
+   "line_end": 26,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_03/handlers.py",
+   "line_start": 31,
+   "line_end": 33,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_04/handlers.py",
+   "line_start": 38,
+   "line_end": 40,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_05/handlers.py",
+   "line_start": 45,
+   "line_end": 47,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_06/handlers.py",
+   "line_start": 52,
+   "line_end": 54,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_07/handlers.py",
+   "line_start": 59,
+   "line_end": 61,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_08/handlers.py",
+   "line_start": 66,
+   "line_end": 68,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_09/handlers.py",
+   "line_start": 73,
+   "line_end": 75,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_10/handlers.py",
+   "line_start": 80,
+   "line_end": 82,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_11/handlers.py",
+   "line_start": 87,
+   "line_end": 89,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_12/handlers.py",
+   "line_start": 94,
+   "line_end": 96,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_13/handlers.py",
+   "line_start": 101,
+   "line_end": 103,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_14/handlers.py",
+   "line_start": 108,
+   "line_end": 110,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_15/handlers.py",
+   "line_start": 115,
+   "line_end": 117,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_16/handlers.py",
+   "line_start": 122,
+   "line_end": 124,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_00/handlers.py",
+   "line_start": 129,
+   "line_end": 131,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_01/handlers.py",
+   "line_start": 136,
+   "line_end": 138,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_02/handlers.py",
+   "line_start": 143,
+   "line_end": 145,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_03/handlers.py",
+   "line_start": 150,
+   "line_end": 152,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_04/handlers.py",
+   "line_start": 157,
+   "line_end": 159,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_05/handlers.py",
+   "line_start": 164,
+   "line_end": 166,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_06/handlers.py",
+   "line_start": 171,
+   "line_end": 173,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_07/handlers.py",
+   "line_start": 178,
+   "line_end": 180,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_08/handlers.py",
+   "line_start": 185,
+   "line_end": 187,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_09/handlers.py",
+   "line_start": 192,
+   "line_end": 194,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_10/handlers.py",
+   "line_start": 199,
+   "line_end": 201,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_11/handlers.py",
+   "line_start": 206,
+   "line_end": 208,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_12/handlers.py",
+   "line_start": 213,
+   "line_end": 215,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_13/handlers.py",
+   "line_start": 220,
+   "line_end": 222,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_14/handlers.py",
+   "line_start": 227,
+   "line_end": 229,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_15/handlers.py",
+   "line_start": 234,
+   "line_end": 236,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_16/handlers.py",
+   "line_start": 241,
+   "line_end": 243,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_00/handlers.py",
+   "line_start": 248,
+   "line_end": 250,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_01/handlers.py",
+   "line_start": 255,
+   "line_end": 257,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_02/handlers.py",
+   "line_start": 262,
+   "line_end": 264,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_03/handlers.py",
+   "line_start": 269,
+   "line_end": 271,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_04/handlers.py",
+   "line_start": 276,
+   "line_end": 278,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_05/handlers.py",
+   "line_start": 283,
+   "line_end": 285,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_06/handlers.py",
+   "line_start": 290,
+   "line_end": 292,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_07/handlers.py",
+   "line_start": 297,
+   "line_end": 299,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_08/handlers.py",
+   "line_start": 304,
+   "line_end": 306,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_09/handlers.py",
+   "line_start": 311,
+   "line_end": 313,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.xss.reflected",
+   "agent_type": "cwe",
+   "title": "Reflected value in HTML response",
+   "description": "A request value reaches the HTML response without escaping. The session token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c was seen in the same handler.",
+   "severity": "medium",
+   "category": "CWE-79",
+   "file_path": "src/service_10/handlers.py",
+   "line_start": 318,
+   "line_end": 320,
+   "code_snippet": "return \"<p>Hello \" + request.args.get('name') + \"</p>\"\n# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "recommendation": "Escape the value for its HTML context, or use the template engine's auto-escaping.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/79.html",
+    "owner:@team-4"
+   ]
+  },
+  {
+   "check_id": "cwe.crypto.private_key",
+   "agent_type": "cwe",
+   "title": "Private key committed to the repository",
+   "description": "A PEM private key block is part of a source file; it should live in a key store.",
+   "severity": "high",
+   "category": "CWE-321",
+   "file_path": "src/service_11/handlers.py",
+   "line_start": 325,
+   "line_end": 327,
+   "code_snippet": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n-----END RSA PRIVATE KEY-----",
+   "recommendation": "Remove the key, rotate it, and load keys at run time.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/321.html",
+    "owner:@team-0"
+   ]
+  },
+  {
+   "check_id": "cwe.logging.token",
+   "agent_type": "cwe",
+   "title": "Access token written to the log",
+   "description": "The token ghp_abcdefghijklmnopqrstuvwxyz0123 is written to the application log at info level.",
+   "severity": "low",
+   "category": "CWE-532",
+   "file_path": "src/service_12/handlers.py",
+   "line_start": 332,
+   "line_end": 334,
+   "code_snippet": "log.info(\"token=ghp_abcdefghijklmnopqrstuvwxyz0123 user=%s\", user)",
+   "recommendation": "Log a token id or a hash, never the token itself.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/532.html",
+    "owner:@team-1"
+   ]
+  },
+  {
+   "check_id": "cwe.config.debug",
+   "agent_type": "cwe",
+   "title": "Debug mode left on",
+   "description": "The web framework runs with debug enabled, which shows stack traces and local values to callers.",
+   "severity": "info",
+   "category": "CWE-489",
+   "file_path": "src/service_13/handlers.py",
+   "line_start": 339,
+   "line_end": 341,
+   "code_snippet": "app.run(debug=True)",
+   "recommendation": "Turn debug off outside development.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/489.html",
+    "owner:@team-2"
+   ]
+  },
+  {
+   "check_id": "cwe.injection.sql",
+   "agent_type": "cwe",
+   "title": "SQL query built from request input",
+   "description": "The query text is joined from a request parameter, so a caller can change its meaning. The connection uses the key AKIAIOSFODNN7EXAMPLE from the environment file.",
+   "severity": "high",
+   "category": "CWE-89",
+   "file_path": "src/service_14/handlers.py",
+   "line_start": 346,
+   "line_end": 348,
+   "code_snippet": "q = \"SELECT * FROM users WHERE name = '\" + request.args['name'] + \"'\"\ncursor.execute(q)  # key AKIAIOSFODNN7EXAMPLE",
+   "recommendation": "Use parameterised queries; never join request values into SQL text.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/89.html",
+    "owner:@team-3"
+   ]
+  },
+  {
+   "check_id": "cwe.secret.hardcoded",
+   "agent_type": "cwe",
+   "title": "Hard-coded cloud secret key",
+   "description": "A cloud secret key is written in the source: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. Anyone who can read the repository can use it.",
+   "severity": "critical",
+   "category": "CWE-798",
+   "file_path": "src/service_15/handlers.py",
+   "line_start": 353,
+   "line_end": 355,
+   "code_snippet": "aws_secret_access_key = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\npassword = \"hunter2xyz\"",
+   "recommendation": "Move the key to a secret store and rotate it.",
+   "references": [
+    "https://cwe.mitre.org/data/definitions/798.html",
+    "owner:@team-4"
+   ]
+  }
+ ]
+}
