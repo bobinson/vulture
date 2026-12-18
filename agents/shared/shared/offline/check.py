@@ -585,6 +585,8 @@ def _check(argv: list[str] | None) -> int:
 
 
 def _terminate(_signum: int, _frame: object) -> NoReturn:
+    # The Go client is silent on exit 2 with no report (the engine says why).
+    _note(f"{PROG}: error: stopped by SIGTERM before the report was written")
     raise SystemExit(EXIT_ERROR)
 
 
