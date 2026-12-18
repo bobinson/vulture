@@ -37,7 +37,7 @@ func writeText(w io.Writer, r Report, o TextOptions) error {
 	shown, inBaseline := shownFindings(r)
 	files := t.findings(textOrder(shown))
 	t.line("")
-	t.line("Findings: " + strconv.Itoa(len(shown)) + " in " + strconv.Itoa(files) + " files" + verdictTail(r) + baselineNote(r, inBaseline))
+	t.line("Findings: " + strconv.Itoa(len(shown)) + " in " + strconv.Itoa(files) + " files" + verdictTail(r) + baselineNote(r, inBaseline) + sitesNote(shown))
 	t.optional(skippedLine(r))
 	t.notScanned(r.NotScanned)
 	return bw.Flush()
@@ -146,8 +146,8 @@ func lineText(f Finding) string {
 	return "-"
 }
 
-// file writes one file group: the header, then each row with its fix and
-// owner lines. The line column is right-aligned to the widest in the file.
+// file writes one file group: the header, then each row with its notes.
+// The line column is right-aligned to the widest in the file.
 func (t textWriter) file(fs []Finding, fixed map[string]bool) {
 	width := 0
 	for _, f := range fs {
@@ -158,11 +158,24 @@ func (t textWriter) file(fs []Finding, fixed map[string]bool) {
 	t.line("file: " + fs[0].FilePath)
 	for _, f := range fs {
 		t.row(f, width)
-		t.line(indent + fixLine(f, fixed))
-		if o := owners(f); o != "" {
-			t.line(indent + "owner: " + o)
-		}
+		t.notes(f, indent, fixed)
 	}
+}
+
+// notes are the lines under a row: the engines of a folded row, its fix
+// and its owners.
+func (t textWriter) notes(f Finding, indent string, fixed map[string]bool) {
+	t.optional(prefixed(indent, foundBy(f)))
+	t.line(indent + fixLine(f, fixed))
+	t.optional(prefixed(indent+"owner: ", owners(f)))
+}
+
+// prefixed is lead + s, or "" when s is "".
+func prefixed(lead, s string) string {
+	if s == "" {
+		return ""
+	}
+	return lead + s
 }
 
 // row is `  <line>  <SEVERITY> <check_id>  <title>`; only the severity

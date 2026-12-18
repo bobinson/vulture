@@ -18,7 +18,7 @@ func (r Report) isCheck() bool {
 
 // matched reports whether f is a row the --baseline file matched.
 func (r Report) matched(f Finding) bool {
-	return r.Baseline != nil && f.Baseline != nil && *f.Baseline
+	return r.Baseline != nil && isMatched(f)
 }
 
 // shownFindings are the rows text, md, html, github and gitlab show: every

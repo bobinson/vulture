@@ -22,6 +22,7 @@ import (
 	"github.com/vulture/backend/internal/pathutil"
 	"github.com/vulture/backend/internal/service"
 	"github.com/vulture/backend/pkg/agentregistry"
+	"github.com/vulture/backend/pkg/findingkey"
 	"github.com/vulture/backend/pkg/textutil"
 )
 
@@ -1397,20 +1398,11 @@ func deduplicateStrings(ss []string) []string {
 // the existing exact-match case AND on (CWE category, file, line) so
 // near-duplicate titles like "Hardcoded credentials detected" vs
 // "Hardcoded API key detected" — emitted by separate detectors at the
-// same site — collapse into one finding. Category is the canonical
-// identifier (CWE-798 vs CWE-321 etc.); same-category-same-line is
-// almost always the same underlying issue.
+// same site — collapse into one finding. Related CWE ids are folded to
+// their taxonomy family (feature 0058 R5b). Feature 0108 moved the key to
+// findingkey.Site; root "" is this form.
 func crossAgentKey(f model.Finding) string {
-	title := strings.ToLower(strings.TrimSpace(f.Title))
-	cat := strings.TrimSpace(f.Category)
-	// When category is set, use it as the primary discriminant — title
-	// drift across detectors no longer prevents dedup. Related CWE ids
-	// are folded to their taxonomy family (feature 0058 R5b) so e.g.
-	// CWE-22 and CWE-73 at the same site reconcile to one finding.
-	if cat != "" {
-		return fmt.Sprintf("cat:%s|%s|%d", canonicalCWEGroup(cat), f.FilePath, f.LineStart)
-	}
-	return fmt.Sprintf("%s|%s|%d", title, f.FilePath, f.LineStart)
+	return findingkey.Site(siteFields(f), "")
 }
 
 // crossAgentPrefers reports whether the challenger should displace the current

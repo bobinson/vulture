@@ -729,7 +729,6 @@
 5	go:backend/internal/handler/masked_values.go:(*AuditHandler).MaskedValues
 5	go:backend/internal/handler/masked_values.go:(*AuditHandler).mayRevealValues
 5	go:backend/internal/handler/memory_handler.go:(*MemoryHandler).UpdateRemediation
-5	go:backend/internal/handler/path_canon.go:itoaInt
 5	go:backend/internal/handler/source_handler.go:(*SourceHandler).Create
 5	go:backend/internal/handler/stream_handler.go:(*StreamHandler).pendingLineageChecks
 5	go:backend/internal/handler/stream_handler.go:(*StreamHandler).runAudit

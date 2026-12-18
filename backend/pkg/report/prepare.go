@@ -17,10 +17,14 @@ type TextOptions struct {
 	Color bool
 }
 
-// Prepare sanitizes a copy of r and sorts its findings (compareFindings),
-// once (feature 0108 §5.2). r itself is never changed.
+// Prepare sanitizes a copy of r, folds the findings of a check report
+// (Fold, feature 0108 §5.6) and sorts them (compareFindings), once (feature
+// 0108 §5.2). r itself is never changed.
 func Prepare(r Report) Prepared {
 	s := sanitize(r) // a new findings slice, so it sorts in place
+	if s.isCheck() {
+		s.Findings = Fold(s.Findings, gatedOf(s.Engines))
+	}
 	slices.SortStableFunc(s.Findings, compareFindings)
 	return Prepared{r: s}
 }

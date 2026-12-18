@@ -92,6 +92,21 @@ type sarifResult struct {
 	Locations           []sarifLocation   `json:"locations"`
 	PartialFingerprints map[string]string `json:"partialFingerprints"`
 	BaselineState       string            `json:"baselineState,omitempty"`
+	Properties          *sarifFoldProps   `json:"properties,omitempty"`
+}
+
+// sarifFoldProps name the engines of a folded row and each folded row's
+// identity, the shown row's first (feature 0108 §5.6), so code scanning
+// shows every engine on one alert.
+type sarifFoldProps struct {
+	Engines []string      `json:"vultureEngines"`
+	Folded  []sarifFolded `json:"vultureFoldedResults"`
+}
+
+type sarifFolded struct {
+	RuleID string `json:"ruleId"`
+	Level  string `json:"level"`
+	V2     string `json:"vultureFingerprint/v2"`
 }
 
 type sarifLocation struct {
@@ -185,6 +200,20 @@ func checkResult(res *sarifResult, r Report, f Finding) {
 		reg.EndLine = f.endLine()
 	}
 	res.BaselineState = baselineState(r, f)
+	res.Properties = foldProps(f)
+}
+
+// foldProps are the properties of a folded row; nil for any other row.
+func foldProps(f Finding) *sarifFoldProps {
+	if len(f.Engines) == 0 {
+		return nil
+	}
+	p := &sarifFoldProps{Engines: make([]string, len(f.Engines)), Folded: make([]sarifFolded, len(f.Engines))}
+	for i, h := range f.Engines {
+		p.Engines[i] = h.Engine
+		p.Folded[i] = sarifFolded{RuleID: h.CheckID, Level: levelOf(h.Severity), V2: h.FingerprintV2}
+	}
+	return p
 }
 
 func baselineState(r Report, f Finding) string {

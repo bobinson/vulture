@@ -47,7 +47,7 @@ func renderGitHub(w io.Writer, r Report) error {
 // githubLine is `::<cmd> file=…,line=…,endLine=…,title=<check_id>::<title>`.
 func githubLine(cmd string, f Finding) string {
 	return "::" + cmd + " file=" + githubProperty.Replace(f.FilePath) + githubLines(f) +
-		",title=" + githubProperty.Replace(f.CheckID) + "::" + githubData.Replace(f.Title) + "\n"
+		",title=" + githubProperty.Replace(f.CheckID) + "::" + githubData.Replace(f.Title+alsoReported(f)) + "\n"
 }
 
 // githubLines are the line properties: none without a line, endLine only

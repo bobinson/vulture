@@ -1,11 +1,9 @@
 package handler
 
 import (
-	"regexp"
-	"strings"
-
 	"github.com/vulture/backend/internal/model"
 	"github.com/vulture/backend/internal/pathutil"
+	"github.com/vulture/backend/pkg/findingkey"
 )
 
 // Feature 0079 A1 + A4: one dedup identity for both finding tiers.
@@ -43,76 +41,23 @@ func canonicalFindingPath(filePath, root string) string {
 	return pathutil.RelToRoot(filePath, root)
 }
 
-// fineGrainedCategory matches a category specific enough to identify ONE
-// weakness on its own: a CWE id, or an ASVS requirement id.
-var fineGrainedCategory = regexp.MustCompile(`^(?i)(CWE-\d{1,5}|(ASVS-)?V\d+(\.\d+){1,3})$`)
-
-// isFineGrainedCategory reports whether a category names a single weakness.
-//
-// Decided by SHAPE, never by an agent list — a hardcoded list needs an edit for
-// every new agent, and the whole point of A4 is that the hazard is not
-// agent-specific. Coarse vocabularies that reach here: ssdf PO/PS/PW/RV, soc2
-// CC6/CC7/CC8, chaos pattern names, owasp A0x-* ids, asvs "asvs_requirements".
+// isFineGrainedCategory reports whether a category names a single weakness
+// (findingkey.FineGrained).
 func isFineGrainedCategory(category string) bool {
-	return fineGrainedCategory.MatchString(strings.TrimSpace(category))
+	return findingkey.FineGrained(category)
 }
 
 // crossAgentKeyWithRoot is crossAgentKey with the path canonicalised against
-// root, plus the A4 coarse-category veto.
+// root, plus the A4 coarse-category veto. Feature 0108 moved the key to
+// findingkey.Site, so the server and `vulture check` fold the same sites.
 //
 // root == "" reproduces crossAgentKey byte for byte, so every existing call site
 // and test is unaffected.
 func crossAgentKeyWithRoot(f model.Finding, root string) string {
-	if root == "" {
-		return crossAgentKey(f)
-	}
-	p := canonicalFindingPath(f.FilePath, root)
-	cat := strings.TrimSpace(f.Category)
-	if cat == "" {
-		return strings.ToLower(strings.TrimSpace(f.Title)) + "|" + p + "|" + itoaInt(f.LineStart)
-	}
-	return "cat:" + canonicalCWEGroup(cat) + "|" + p + "|" + itoaInt(f.LineStart) +
-		coarseCategorySuffix(cat, f.Title)
+	return findingkey.Site(siteFields(f), root)
 }
 
-// coarseCategorySuffix appends a discriminant when the category is too blunt to
-// identify a weakness by itself.
-//
-// Canonicalising the path surfaced 24 collisions, and 2 of them are
-// CROSS-WEAKNESS: A01-broken-access-control at profileImageUrlUpload.ts:19
-// holds Open Redirect (CWE-601) and SSRF (CWE-918) — one tainted variable,
-// `const url = req.body.imageUrl`, and two genuinely different weaknesses.
-// Merging them loses a real finding, and with the deterministic preference on
-// the skill row wins and the SSRF row is DELETED.
-//
-// Splitting a key can only ADD rows, never lose one, and fine-grained (CWE-,
-// ASVS-) keys are byte-identical because the suffix is empty for them.
-func coarseCategorySuffix(category, title string) string {
-	if isFineGrainedCategory(category) {
-		return ""
-	}
-	return "|" + strings.ToLower(strings.TrimSpace(title))
-}
-
-// itoaInt avoids pulling strconv into the hot key path for one small int.
-func itoaInt(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
+// siteFields is the part of f its site key is built from.
+func siteFields(f model.Finding) findingkey.Fields {
+	return findingkey.Fields{Title: f.Title, Category: f.Category, FilePath: f.FilePath, LineStart: f.LineStart}
 }

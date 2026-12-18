@@ -44,7 +44,7 @@ code{font-size:.9em}
 {{range .Files}}<h3><code>{{.Path}}</code></h3>
 {{range .Findings}}<div class="f"><span class="sev">{{.Severity}}</span> {{.Title}}
 <div><code>{{.Location}}</code> · <code>{{.CheckID}}</code> · {{.Category}}</div>
-{{if .Description}}<p>{{.Description}}</p>{{end}}{{if .Recommendation}}<p>Fix: {{.Recommendation}}</p>{{end}}{{if .Snippet}}<pre>{{.Snippet}}</pre>{{end}}</div>
+{{if .FoundBy}}<p>{{.FoundBy}}</p>{{end}}{{if .Description}}<p>{{.Description}}</p>{{end}}{{if .Recommendation}}<p>Fix: {{.Recommendation}}</p>{{end}}{{if .Snippet}}<pre>{{.Snippet}}</pre>{{end}}</div>
 {{end}}{{end}}{{end}}
 {{if .Partly}}<h2>Partly scanned</h2>{{template "listed" .Partly}}{{end}}
 {{if .NotScanned}}<h2>Not scanned</h2>{{template "listed" .NotScanned}}{{end}}
@@ -82,6 +82,7 @@ type htmlFile struct {
 type htmlFinding struct {
 	Severity, Title, Location, CheckID, Category string
 	Description, Recommendation, Snippet         string
+	FoundBy                                      string
 }
 
 // renderHTML writes the page: score, status and each engine's summary at
@@ -176,6 +177,7 @@ func htmlFindings(fs []Finding) []htmlFinding {
 		out = append(out, htmlFinding{
 			Severity: f.Severity, Title: f.Title, Location: location(f), CheckID: f.CheckID, Category: f.Category,
 			Description: f.Description, Recommendation: f.Recommendation, Snippet: f.CodeSnippet,
+			FoundBy: foundBy(f),
 		})
 	}
 	return out

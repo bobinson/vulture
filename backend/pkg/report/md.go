@@ -28,7 +28,7 @@ func renderMD(w io.Writer, r Report) error {
 	}
 	writeMDEngines(&b, r)
 	fs, inBaseline := shownFindings(r)
-	b.WriteString("Findings: " + strconv.Itoa(len(fs)) + baselineNote(r, inBaseline) + "\n\n")
+	b.WriteString("Findings: " + strconv.Itoa(len(fs)) + baselineNote(r, inBaseline) + sitesNote(fs) + "\n\n")
 	kept := writeMDTable(&b, fs, StepSummaryMax-mdReserve)
 	if cut := r.Truncated + len(fs) - kept; cut > 0 {
 		b.WriteString("\n_" + cutNote(cut, "findings", mdLimit) + "_\n")
@@ -103,8 +103,16 @@ func writeWithin(b *strings.Builder, n, budget int, row func(int) string) int {
 }
 
 func mdRow(f Finding) string {
-	return "| " + mdCode(f.Severity, true) + " | " + mdCode(f.Title, true) + " | " +
+	return "| " + mdCode(f.Severity, true) + " | " + mdCode(f.Title, true) + mdFoundBy(f) + " | " +
 		mdCode(location(f), true) + " | " + mdCode(f.CheckID, true) + " |\n"
+}
+
+// mdFoundBy is the engines of a folded row, in the row's Finding cell.
+func mdFoundBy(f Finding) string {
+	if len(f.Engines) == 0 {
+		return ""
+	}
+	return " " + mdCode(foundBy(f), true)
 }
 
 // mdCode renders a dynamic string, already sanitized to one line, as a
