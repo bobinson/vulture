@@ -20,6 +20,7 @@ import (
 	"github.com/vulture/backend/internal/server"
 	"github.com/vulture/backend/pkg/agentregistry"
 	"github.com/vulture/backend/pkg/gitutil"
+	"github.com/vulture/backend/pkg/vhome"
 )
 
 // Version is the build version reported by `vulture version`. It defaults to a
@@ -460,11 +461,15 @@ func warnIfNoAgentsReachable(cfg *config.Config) {
 			return
 		}
 	}
-	fmt.Fprintln(os.Stderr,
-		"WARNING: no audit agents are reachable at the local API — this scan will produce "+
-			"NO findings. Install Python 3.14+ and reinstall (or set VULTURE_USE_SYSTEM_PYTHON=1), "+
-			"or use Docker (Mode A/B) for agent scanning. Continuing anyway "+
-			"(a remote/centralized server may still process this submission).")
+	fmt.Fprintln(os.Stderr, noAgentsWarning())
+}
+
+// noAgentsWarning is the warning of a scan no agent can run.
+func noAgentsWarning() string {
+	return "WARNING: no audit agents are reachable at the local API — this scan will produce " +
+		"NO findings. Install Python " + vhome.PythonVersion + " and reinstall (or set VULTURE_USE_SYSTEM_PYTHON=1), " +
+		"or use Docker (Mode A/B) for agent scanning. Continuing anyway " +
+		"(a remote/centralized server may still process this submission)."
 }
 
 func findProjectRoot() string {
