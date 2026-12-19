@@ -33,11 +33,19 @@ def severity_of(finding: dict) -> str:
     return str(finding.get("severity", "")).lower()
 
 
+def is_rollup_parent(finding: dict) -> bool:
+    """The validate stage's grouping row (``provenance: "catalog_rollup"``):
+    its members are listed on their own. A skill's one-row summary of a table
+    also sets ``is_rollup`` but names its detector in ``provenance`` and has no
+    member rows, so it is a finding. No provenance reads as a parent."""
+    return bool(finding.get("is_rollup")) and (finding.get("provenance") or "catalog_rollup") == "catalog_rollup"
+
+
 def _blocks(finding: dict, floor: int) -> bool:
     return (
         _RANK.get(severity_of(finding), -1) >= floor
         and finding.get("validation_status") != "likely_fp"
-        and not finding.get("is_rollup")
+        and not is_rollup_parent(finding)
     )
 
 

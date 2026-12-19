@@ -48,7 +48,14 @@ from shared.offline.selection import (
     root_relative,
     select,
 )
-from shared.offline.verdict import EXIT_ERROR, SEVERITIES, blocking_positions, decide, severity_of
+from shared.offline.verdict import (
+    EXIT_ERROR,
+    SEVERITIES,
+    blocking_positions,
+    decide,
+    is_rollup_parent,
+    severity_of,
+)
 from shared.tools.file_scanner import clear_caches
 
 PROG = "vulture check"
@@ -297,7 +304,7 @@ def _error(selection: Selection, judged: list[_Judged]) -> bool:
 def _rows(run: EngineRun) -> list[dict]:
     """One engine's findings without the rollup parents of the validate stage:
     their members are all in the list, so nothing is counted twice."""
-    return [row for row in run.result.findings if not row.get("is_rollup")]
+    return [row for row in run.result.findings if not is_rollup_parent(row)]
 
 
 def _findings(runs: list[EngineRun]) -> list[dict]:

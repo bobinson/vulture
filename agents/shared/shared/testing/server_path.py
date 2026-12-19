@@ -11,6 +11,8 @@ import json
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from shared.offline.verdict import is_rollup_parent
+
 
 def _result_data(event: str) -> dict[str, Any] | None:
     """The payload of one raw SSE ``event`` when it is the ``result`` event."""
@@ -21,11 +23,12 @@ def _result_data(event: str) -> dict[str, Any] | None:
 
 
 def result_rows(events: Iterable[str]) -> list[dict[str, Any]]:
-    """The findings of the first ``result`` event, rollups left out."""
+    """The findings of the first ``result`` event, the validate stage's rollup
+    parents left out (a skill's own summary row stays: it is a finding)."""
     data = next(filter(None, map(_result_data, events)), None)
     if data is None:
         raise LookupError("the server path gave no result event")
-    return [row for row in data["findings"] if not row.get("is_rollup")]
+    return [row for row in data["findings"] if not is_rollup_parent(row)]
 
 
 def server_rows(
