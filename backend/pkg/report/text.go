@@ -92,19 +92,6 @@ func verdictTail(r Report) string {
 	return tail
 }
 
-// blockingCount adds up the engines' summary.blocking; false when an engine
-// sent no summary (an older runtime), whose rows' gate is not known.
-func blockingCount(es []Engine) (int, bool) {
-	n := 0
-	for _, e := range es {
-		if !e.HasSummary {
-			return 0, false
-		}
-		n += e.Summary.Blocking
-	}
-	return n, len(es) > 0
-}
-
 // textOrder is fs sorted by path, then line, then severity rank, then
 // check_id.
 func textOrder(fs []Finding) []Finding {

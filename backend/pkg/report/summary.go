@@ -134,6 +134,32 @@ func auditEngineRows(es []Engine) []engineRow {
 	return out
 }
 
+// blockingCount adds up the engines' summary.blocking; false when an engine
+// sent no summary (an older runtime), whose rows' gate is not known.
+func blockingCount(es []Engine) (int, bool) {
+	n := 0
+	for _, e := range es {
+		if !e.HasSummary {
+			return 0, false
+		}
+		n += e.Summary.Blocking
+	}
+	return n, len(es) > 0
+}
+
+// blockedCount is how many rows block a check: the engines' summary.blocking
+// total when every engine sent one, else the shown rows that block.
+func blockedCount(r Report, shown []Finding) int {
+	if n, ok := blockingCount(r.Engines); ok {
+		return n
+	}
+	n := 0
+	for _, f := range shown {
+		n += boolRank(f.Blocks())
+	}
+	return n
+}
+
 // verdictExits is the exit code of each verdict of a check report; any
 // other verdict is exit 2.
 var verdictExits = map[string]int{"pass": 0, "no_files": 0, "blocked": 1}
