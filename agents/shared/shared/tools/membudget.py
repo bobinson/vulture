@@ -15,6 +15,12 @@ Precedence, first source that yields a finite positive value:
   on: ``taskset``, ``docker --cpuset-cpus``). A missing or unlimited source (``"max"``, ``-1``,
   ``None``) is skipped; with none, ``os.cpu_count()`` (or 1).
 
+Each cgroup file is read at this process's OWN cgroup (its line of ``/proc/self/cgroup``:
+``0::<path>`` for v2, ``<n>:memory:<path>`` / ``<n>:cpu,cpuacct:<path>`` for v1) and at each
+of its ancestors up to ``root``, and the smallest finite value wins: a limit set on a parent
+cgroup bounds this process too, and inside a container whose cgroup is mounted at the root
+the own path does not exist there, so only the root files answer.
+
 Each reader takes the cgroup ``root`` so tests stub the files, and reads it ONCE per root:
 the limits are platform facts, and every component that sizes itself from them sees the same
 values. ``set_process_share(n)`` (feature 0114 B1) says this process is one of ``n`` worker
@@ -23,8 +29,8 @@ CPU), so every budget sized from them (the read cache, the AST model cache, the 
 its share with no other change. ``workers`` is the one formula that turns ``Limits`` into a
 worker count. ``rss_now`` and ``peak_rss`` are this process's own resident size, now and at its
 peak, for the components that budget against the limit. Nothing here reads the environment
-(CLAUDE.md rule 6). A leaf: it imports ``dataclasses``, ``functools``, ``os``, ``resource``,
-``sys`` and ``pathlib`` only.
+(CLAUDE.md rule 6). A leaf: it imports ``collections.abc``, ``dataclasses``, ``functools``,
+``os``, ``resource``, ``sys`` and ``pathlib`` only.
 """
 
 from __future__ import annotations
@@ -33,8 +39,9 @@ import functools
 import os
 import resource
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 __all__ = [
     "CGROUP_ROOT",
@@ -55,7 +62,8 @@ CGROUP_ROOT = Path("/sys/fs/cgroup")
 FALLBACK_MEMORY = 1024 * _MIB  # the limit assumed when no source yields one
 # cgroup v1 reports "unlimited" as PAGE_COUNTER_MAX pages (about 2**63): no real limit is this big.
 _V1_UNLIMITED = 1 << 60
-_STATM = Path("/proc/self/statm")  # Linux: "<size> <resident> ..." in pages
+_STATM = Path("/proc/self/statm")
+_PROC_CGROUP = Path("/proc/self/cgroup")  # "<id>:<controllers>:<path>" per hierarchy  # Linux: "<size> <resident> ..." in pages
 _MAXRSS_UNIT = 1 if sys.platform == "darwin" else 1024  # ru_maxrss: bytes on macOS, else KiB
 
 # 0103 D2: the read cache gets a quarter of the limit, never under 64 MB nor over 256 MB.
@@ -158,12 +166,17 @@ def _platform_cpu(root: Path) -> float:
     return min(found, default=float(os.cpu_count() or 1))
 
 
+def _text(path: Path) -> str:
+    """A cgroup or ``/proc`` file's text; empty when it cannot be read."""
+    try:
+        return path.read_text(encoding="ascii")
+    except (OSError, ValueError):
+        return ""
+
+
 def _fields(path: Path) -> list[str]:
     """The whitespace-separated fields of a cgroup file; none when it cannot be read."""
-    try:
-        return path.read_text(encoding="ascii").split()
-    except (OSError, ValueError):
-        return []
+    return _text(path).split()
 
 
 def _positive_ints(path: Path) -> list[int] | None:
@@ -175,14 +188,45 @@ def _positive_ints(path: Path) -> list[int] | None:
     return numbers if min(numbers, default=0) > 0 else None
 
 
-def _cgroup_v2_memory(root: Path) -> int | None:
-    numbers = _positive_ints(root / "memory.max")
+def _own_cgroup(controller: str) -> str:
+    """This process's cgroup path in the hierarchy of ``controller`` (``""``: the v2
+    unified hierarchy), from ``/proc/self/cgroup``; ``""`` when it is not listed."""
+    for line in _text(_PROC_CGROUP).splitlines():
+        names, _, path = line.partition(":")[2].partition(":")
+        if controller in names.split(","):
+            return path
+    return ""
+
+
+def _cgroup_dirs(base: Path, controller: str) -> list[Path]:
+    """``base`` joined with this process's own cgroup and each of its ancestors, deepest
+    first, ``base`` itself last."""
+    parts = PurePosixPath(_own_cgroup(controller) or "/").parts[1:]
+    return [base.joinpath(*parts[:n]) for n in range(len(parts), -1, -1)]
+
+
+def _smallest[T: (int, float)](values: Iterable[T | None]) -> T | None:
+    """The smallest value that is not ``None``; ``None`` when there is none."""
+    return min((value for value in values if value is not None), default=None)
+
+
+def _first(path: Path) -> int | None:
+    numbers = _positive_ints(path)
     return numbers[0] if numbers else None
 
 
+def _cgroup_v2_memory(root: Path) -> int | None:
+    return _smallest(_first(folder / "memory.max") for folder in _cgroup_dirs(root, ""))
+
+
+def _v1_limit(path: Path) -> int | None:
+    limit = _first(path)
+    return limit if limit is not None and limit < _V1_UNLIMITED else None
+
+
 def _cgroup_v1_memory(root: Path) -> int | None:
-    numbers = _positive_ints(root / "memory" / "memory.limit_in_bytes")
-    return numbers[0] if numbers and numbers[0] < _V1_UNLIMITED else None
+    folders = _cgroup_dirs(root / "memory", "memory")
+    return _smallest(_v1_limit(folder / "memory.limit_in_bytes") for folder in folders)
 
 
 def _rlimit_as(_root: Path) -> int | None:
@@ -205,15 +249,23 @@ _MEMORY_SOURCES = (
 )
 
 
-def _cgroup_v2_cpu(root: Path) -> float | None:
-    numbers = _positive_ints(root / "cpu.max")
+def _v2_quota(folder: Path) -> float | None:
+    numbers = _positive_ints(folder / "cpu.max")
     return numbers[0] / numbers[1] if numbers and len(numbers) == 2 else None
 
 
+def _cgroup_v2_cpu(root: Path) -> float | None:
+    return _smallest(_v2_quota(folder) for folder in _cgroup_dirs(root, ""))
+
+
+def _v1_quota(folder: Path) -> float | None:
+    quota = _first(folder / "cpu.cfs_quota_us")
+    period = _first(folder / "cpu.cfs_period_us")
+    return quota / period if quota and period else None
+
+
 def _cgroup_v1_cpu(root: Path) -> float | None:
-    quota = _positive_ints(root / "cpu" / "cpu.cfs_quota_us")
-    period = _positive_ints(root / "cpu" / "cpu.cfs_period_us")
-    return quota[0] / period[0] if quota and period else None
+    return _smallest(_v1_quota(folder) for folder in _cgroup_dirs(root / "cpu", "cpu"))
 
 
 def _cpu_affinity(_root: Path) -> float | None:

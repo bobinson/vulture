@@ -616,7 +616,14 @@ def _stopped_cleanly() -> Iterator[None]:
 
 def main(argv: list[str] | None = None) -> int:
     """Run ``vulture check``; the exit code (never raises for a usage error;
-    SIGTERM raises ``SystemExit(2)``)."""
+    SIGTERM raises ``SystemExit(2)``).
+
+    A Python caller that runs this from a script must launch it under
+    ``if __name__ == "__main__":``. On a large selection the skills run in
+    worker processes started with the ``spawn`` method, and each worker
+    imports the caller's main module again: unguarded, that import would
+    start ``check`` once more in every worker. (``python -c`` and the Go
+    client's launch have no main module file, so nothing is imported again.)"""
     clear_caches()
     with _stopped_cleanly():
         return _guarded(argv)

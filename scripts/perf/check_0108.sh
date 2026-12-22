@@ -35,16 +35,21 @@
 # The measured repositories are never edited or staged: G3 works in local
 # clones. Everything is written under ~/.cache/vtmp and removed at the end;
 # the one trace in <vulture-repo> is a git worktree, removed at the end too.
-# Needs bash, git, go, jq and GNU time.
+# Needs bash, git, go, jq and Linux /proc (tree_rss.py samples the process tree).
 
 # shellcheck disable=SC2317  # the gates are called by name: "gate_$g"
 
 set -uo pipefail
 
-# The limits. A measurement never moves one. G3b's is the start-up time
-# measured before feature 0108 (0.24 s) plus 0.1 s; the others were set by design.
-G1_RATIO=1.05 G1_RSS_MB=300
-G1B_RSS_MB=2000
+# The limits. A run never moves one; only a recorded re-base does. G3b's is the
+# start-up time measured before feature 0108 (0.24 s) plus 0.1 s. G1 and G1b
+# measure the whole process tree since feature 0114 (the skills run in up to 8
+# worker processes, each with AST helpers), so their memory limits were
+# re-based on 2026-12-22 (24 CPUs, 125 GB RAM, 8 workers): G1 peaked at 1105 MB
+# (check 10.77 s), G1b at 2752 MB (302.76 s); each limit is that plus about 25 %.
+# The others were set by design.
+G1_RATIO=1.05 G1_RSS_MB=1400
+G1B_RSS_MB=3500
 G2_CWE_S=0.25 G2_XSS_S=0.1
 G3_VULTURE_S=1.2 G3_LARGE_S=2.2
 G3B_S=0.34
@@ -100,7 +105,9 @@ median() { sort -n "$1" | awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }
 
 # --- running things ---------------------------------------------------------
 
-# timed OUT COMMAND... — append "seconds peak-KB" to OUT. Any non-zero exit is
+# timed OUT COMMAND... — append "seconds peak-KB" to OUT. The peak is that of the
+# whole process tree (tree_rss.py: the command, its skill workers and their AST
+# helpers, summed), not of the largest single process. Any non-zero exit is
 # returned, and so is a run that printed nothing: it measured nothing.
 timed() { run_timed 0 "$@"; }
 
@@ -113,7 +120,7 @@ timed_check() { run_timed 1 "$@"; }
 run_timed() {
     local ok=$1 out=$2 code=0
     shift 2
-    /usr/bin/time -o "$WORK/time" -f '%e %M' "$@" >"$WORK/stdout" 2>"$WORK/stderr" || code=$?
+    "$PY" -I "$REPO/scripts/perf/tree_rss.py" "$WORK/time" -- "$@" >"$WORK/stdout" 2>"$WORK/stderr" || code=$?
     if [ "$code" -gt "$ok" ]; then
         echo "exit $code from: $*" >>"$WORK/stderr"
         return "$code"
@@ -370,7 +377,7 @@ main() {
     parse "$@"
     check_gates
     some_gate
-    for tool in git go jq /usr/bin/time; do
+    for tool in git go jq; do
         command -v "$tool" >/dev/null || die "$tool is missing"
     done
     PY=$(interpreter) || die "$REPO has no agents/.venv or agents/.venv-dev (run \`make build-agents-dev\`)"

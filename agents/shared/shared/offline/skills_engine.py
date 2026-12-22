@@ -21,10 +21,17 @@ before. With more, each skill is one task of a ``spawn`` process pool; an
 engine's ``order`` (slowest first) decides what is sent first, and the results
 are merged in map order, so the report is the in-process report. Each worker
 takes its share of the memory and CPU limits (``membudget.set_process_share``)
-and ends itself when its parent goes. Workers never write to stderr: the parent
-prints every note, once, in map order. A pool that cannot start runs the skills
-here with one note; the skills of a worker that ended are run again here with
-one note; a stopped parent kills its workers and reaps them.
+and ends itself when its parent goes (``PR_SET_PDEATHSIG`` on Linux, and a watch
+thread everywhere). Workers never write to stderr: a worker sends back the log
+records and Python warnings of its task, and the parent prints every note and
+each distinct record, once, in map order (a run in one process prints them the
+same way). A pool that cannot start runs the skills here with one note. The
+skills a pool did not give back (a worker that ended, a result that could not
+be sent) run once more in a fresh pool of one worker fewer, and here only when
+that pool fails too or would have fewer than two workers; one note says so. A
+stopped parent sends its workers SIGTERM, which ends each through its exit
+handlers (the AST helpers and their temp folders go with it), waits for them,
+and kills only those still running.
 
 Heavy modules (the audit runner, the AST context, the process pool) are
 imported only once there is a file to check, so a hook with nothing staged
@@ -33,16 +40,19 @@ pays for none of them.
 
 from __future__ import annotations
 
+import logging
 import os
+import signal
 import sys
 import threading
 import time
+import warnings
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, NoReturn, get_args
 
 from shared.offline.engines import EngineResult, failed, resolve
 from shared.offline.output import note
@@ -58,17 +68,30 @@ from shared.offline.selection import (
 from shared.tools import file_scanner, membudget, run_scope
 
 _MAX_DETAIL = 200
+_MIB = 1 << 20
 
 # Feature 0114 P1: when the skills run in a pool of worker processes.
-MIN_PARALLEL_FILES = 64  # below this many selected files, start-up costs more than it saves
+# Below this many selected files the skills run here. Measured (cwe, 24 CPUs, median of 3
+# runs, one process vs 8 workers): juice-shop's first 32 .ts/.js files 1.37 s vs 0.93 s, 64
+# files 1.78 s vs 1.23 s, 256 files 4.60 s vs 1.77 s; trees of 4-line files: 64 files 0.90 s
+# vs 1.07 s, 256 files 2.26 s vs 2.66 s. Real code gains from 32 files on; only trees of tiny
+# files lose (0.2 to 0.4 s), and a floor high enough to spare them would cost real code
+# seconds. (The frozen 0114 tests force a pool on 70 tiny files, so a byte floor is not used.)
+MIN_PARALLEL_FILES = 64
 MAX_SKILL_WORKERS = 8  # past 8 workers the longest skill decides the time
-# The memory set aside for each worker: one worker's measured peak on a 44k-file tree was
-# 678 MiB (8 workers, full cache shares), rounded up.
-SKILL_WORKER_RESERVE = 768 * 1024 * 1024
+# The memory set aside for each worker covers the worker and one AST helper at their measured
+# peaks (VmHWM) on a 44k-file tree, 8 workers with full cache shares: 679 MiB + 58 MiB =
+# 737 MiB, rounded up to 768 MiB.
+SKILL_WORKER_PEAK = 679 * _MIB
+AST_HELPER_PEAK = 58 * _MIB
+SKILL_WORKER_RESERVE = 768 * _MIB
 _WATCH_SECONDS = 0.5  # how often a worker checks that its parent is still there
-_REAP_SECONDS = 2.0  # how long a stopped run waits for its killed workers
-# Why a pool cannot start (no working /dev/shm or sem_open): the skills run here instead.
-_NO_POOL = (OSError, NotImplementedError, ImportError)
+_REAP_SECONDS = 2.0  # how long a stopped run waits for its workers, after SIGTERM and SIGKILL
+_STOPPED = 2  # a worker's exit code after SIGTERM
+_PR_SET_PDEATHSIG = 1  # linux/prctl.h
+# Why a pool cannot start (no working /dev/shm or sem_open; RuntimeError: "can't start new
+# thread" for its manager thread under a pids limit): the skills run here instead.
+_NO_POOL = (OSError, NotImplementedError, ImportError, RuntimeError)
 
 
 def skill_workers(skills: int, files: int, limits: membudget.Limits) -> int:
@@ -122,15 +145,19 @@ class SkillEngine:
             skill_map = resolve(self.skills)
         except Exception as exc:  # a map that cannot be loaded is an engine error
             return failed(f"{self.type} skills failed to load: {_detail(exc)}")
-        return _run(_Tally(self.type), _Job(self, selection), skill_map)
+        job = _Job(self, selection, file_scanner.warned_truncations())
+        return _run(_Tally(self.type), job, skill_map)
 
 
 @dataclass(frozen=True, slots=True)
 class _Job:
-    """What a worker process needs to run any skill of the map: plain, picklable data."""
+    """What a worker process needs to run any skill of the map: plain, picklable data.
+    ``warned``: the truncation warnings this process logged already (the selection's walk),
+    which a worker must not log again."""
 
     engine: SkillEngine
     selection: Selection
+    warned: frozenset[str] = frozenset()
 
     @property
     def root(self) -> str:
@@ -142,7 +169,8 @@ class _Outcome:
     """What one skill gave, as plain data a worker process can send back (``error``:
     empty when it ran). ``reads``, ``ast_faults``, ``tripped`` and ``cut`` are filled
     only by a worker: in this process the reads go to the active recorder and the AST
-    signal is read once, at the end."""
+    signal is read once, at the end. ``logs``: the ``(logger, level, text)`` of each log
+    record and Python warning the skill gave, for the parent to print."""
 
     name: str
     rows: list[dict]
@@ -154,6 +182,7 @@ class _Outcome:
     ast_faults: int = 0
     tripped: bool = False
     cut: frozenset[str] = frozenset()
+    logs: tuple[tuple[str, int, str], ...] = ()
 
 
 @dataclass
@@ -169,9 +198,12 @@ class _Tally:
     ast_faults: int = 0
     tripped: bool = False
     cut: set[str] = field(default_factory=set)
+    printed: set[tuple[str, int, str]] = field(default_factory=set)
 
     def add(self, outcome: _Outcome) -> None:
-        """Merge one skill's outcome; its notes go to stderr now, from this process."""
+        """Merge one skill's outcome; its log records (each distinct one once a run) and
+        its notes go to stderr now, from this process."""
+        self._print(outcome.logs)
         self.rows.extend(outcome.rows)
         if outcome.error:
             self.errors.append(outcome.error)
@@ -186,6 +218,13 @@ class _Tally:
         self.ast_faults += outcome.ast_faults
         self.tripped |= outcome.tripped
         self.cut |= outcome.cut
+
+    def _print(self, logs: Iterable[tuple[str, int, str]]) -> None:
+        """Each record of ``logs`` not yet printed in this run, through its own logger."""
+        for entry in logs:
+            if entry not in self.printed:
+                self.printed.add(entry)
+                logging.getLogger(entry[0]).log(entry[1], "%s", entry[2])
 
 
 def _detail(exc: BaseException) -> str:
@@ -241,10 +280,10 @@ def _skills_in_audit(
     before the first skill (design §4.4). With more than one worker the pool runs them;
     any skill without a pool result runs here, in map order, in the selection's scope."""
     mark = run_scope.truncation_mark()
-    with _audit(job.root, token) as signal:
+    with _audit(job.root, token) as ast_signal:
         found = _from_pool(tally.kind, job, list(skill_map), workers) if workers > 1 else {}
         _merge(tally, skill_map, job, found)
-    faults, tripped = signal
+    faults, tripped = ast_signal
     tally.partial |= _ast_fell_back(tally.kind, faults + tally.ast_faults, tripped or tally.tripped)
     return mark
 
@@ -263,7 +302,7 @@ def _merge(
     selection's scope (entered only when a skill runs here)."""
     with _scope(job.selection) if len(found) < len(skill_map) else nullcontext():
         for name, fn in skill_map.items():
-            tally.add(found.get(name) or _call(tally.kind, name, fn, job.root))
+            tally.add(found.get(name) or _logged(partial(_call, tally.kind, name, fn, job.root)))
 
 
 @contextmanager
@@ -273,10 +312,10 @@ def _audit(root: str, token: Any) -> Iterator[list]:
     breaker tripped), read before the audit is left."""
     from shared.ast import context
 
-    signal: list = []
+    seen: list = []
     try:
-        yield signal
-        signal.extend(_ast_signal(context.current().coverage.snapshot(root)["files"]))
+        yield seen
+        seen.extend(_ast_now(root))
     finally:
         context.leave(token)
 
@@ -295,6 +334,49 @@ def _call(kind: str, name: str, fn: Callable[[str], Any], root: str) -> _Outcome
     return _Outcome(name, extract(output), error, seconds, skipped, notes)
 
 
+class _Held(logging.Handler):
+    """Keeps each record as ``(logger, level, text)`` and prints nothing."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held: list[tuple[str, int, str]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.held.append((record.name, record.levelno, self.format(record)))
+        except Exception:  # a record that cannot be formatted: logging's own report
+            self.handleError(record)
+
+
+def _warning(caught: warnings.WarningMessage) -> tuple[str, int, str]:
+    text = warnings.formatwarning(
+        caught.message, caught.category, caught.filename, caught.lineno, caught.line
+    )
+    return "py.warnings", logging.WARNING, text.rstrip("\n")
+
+
+@contextmanager
+def _held_logs() -> Iterator[list[tuple[str, int, str]]]:
+    """For the block, the log records that reach the root logger and the Python warnings
+    are kept in the list it gives (records first, then warnings), not printed."""
+    root = logging.getLogger()
+    held, saved = _Held(), root.handlers[:]
+    root.handlers = [held]
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            yield held.held
+    finally:
+        root.handlers = saved
+    held.held.extend(map(_warning, caught))
+
+
+def _logged(run: Callable[[], _Outcome]) -> _Outcome:
+    """``run()``'s outcome with the log records and warnings it gave, unprinted."""
+    with _held_logs() as logs:
+        outcome = run()
+    return replace(outcome, logs=tuple(logs))
+
+
 def _failed(kind: str, name: str, exc: BaseException) -> str:
     return f"{kind} skill {name} failed: {_detail(exc)}"
 
@@ -310,29 +392,51 @@ def _skipped_lines(output: object) -> tuple[bool, tuple[str, ...]]:
 
 
 def _from_pool(kind: str, job: _Job, names: list[str], workers: int) -> dict[str, _Outcome]:
-    """The outcome of each skill a worker finished. A pool that cannot start gives none
-    (one note); skills a worker took with it when it ended are counted in one note."""
+    """The outcome of each skill a pool gave back. A pool that cannot start gives none (one
+    note). The skills it did not give back run once more in a fresh pool of one worker
+    fewer (``_retry``); one note counts them and says where they ran."""
     try:
-        with _pool(job, workers) as pool:
-            found = _collect(kind, _submit(pool, submission_order(names, job.engine.order)))
+        found = _pool_outcomes(job, names, workers)
     except _NO_POOL as exc:
         note(f"{kind}: running skills in one process: {_detail(exc)}")
         return {}
-    _note_lost(kind, len(names) - len(found))
+    lost = [name for name in names if name not in found]
+    found |= _retry(job, lost, workers - 1)
+    _note_lost(kind, len(lost), len(names) - len(found), workers - 1)
     return found
 
 
-def _note_lost(kind: str, lost: int) -> None:
-    """One note when ``lost`` skills had no result from the pool (they run again here)."""
-    if lost:
-        note(f"{kind}: a worker process ended; {lost} skill(s) ran again in one process")
+def _pool_outcomes(job: _Job, names: list[str], workers: int) -> dict[str, _Outcome]:
+    """What a pool of ``workers`` gave back of the skills ``names``."""
+    with _pool(job, workers) as pool:
+        return _collect(_submit(pool, submission_order(names, job.engine.order)))
+
+
+def _retry(job: _Job, lost: list[str], workers: int) -> dict[str, _Outcome]:
+    """The ``lost`` skills in a fresh pool of ``workers``; none when there is nothing to
+    run, the pool would have fewer than two workers, or it cannot start."""
+    if not lost or workers < 2:
+        return {}
+    try:
+        return _pool_outcomes(job, lost, workers)
+    except _NO_POOL:
+        return {}
+
+
+def _note_lost(kind: str, lost: int, here: int, workers: int) -> None:
+    """One note when ``lost`` skills had no result from the first pool: ``here`` of them
+    ran again in this process, or (none) all of them in the fresh pool of ``workers``."""
+    if not lost:
+        return
+    where = "in one process" if here else f"in {workers} worker processes"
+    note(f"{kind}: a worker process ended; {here or lost} skill(s) ran again {where}")
 
 
 @contextmanager
 def _pool(job: _Job, workers: int) -> Iterator[Any]:
     """A ``spawn`` pool of ``workers`` processes (never fork: this process holds threads and
     the AST pool). Shut down cleanly once every result is in; on anything else (a stop,
-    an error) its workers are killed and reaped."""
+    an error) its workers are stopped and reaped (``_stop``)."""
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
 
@@ -356,76 +460,146 @@ def _submit(pool: Any, names: list[str]) -> dict[str, Any]:
     for name in names:
         try:
             futures[name] = pool.submit(_task, name)
-        except BrokenProcessPool:  # a worker ended: the rest run again here
+        except BrokenProcessPool:  # a worker ended: the rest run again
             break
     return futures
 
 
-def _collect(kind: str, futures: dict[str, Any]) -> dict[str, _Outcome]:
-    """Each result a worker sent. A skill whose worker ended has none (it runs again
-    here); a task that failed in any other way is that skill's engine error."""
-    from concurrent.futures.process import BrokenProcessPool
-
+def _collect(futures: dict[str, Any]) -> dict[str, _Outcome]:
+    """Each result a worker sent. A task with no result (its worker ended, or the task
+    failed outside its skill: a result that could not be sent, a map that would not load)
+    is lost and runs again; a skill's own raise is already its outcome's error."""
     found: dict[str, _Outcome] = {}
     for name, future in futures.items():
-        try:
+        with suppress(Exception):
             found[name] = future.result()
-        except BrokenProcessPool:
-            continue
-        except Exception as exc:  # not the skill (that is caught in the task): say so
-            found[name] = _Outcome(name, [], _failed(kind, name, exc), 0.0, False, ())
     return found
 
 
 def _stop(pool: Any, clean: bool) -> None:
-    """Shut ``pool`` down; when the run did not finish cleanly, kill its workers and wait
-    at most ``_REAP_SECONDS`` for each, so none is left behind (or a zombie of PID 1)."""
+    """Shut ``pool`` down. When the run did not finish cleanly: SIGTERM to its workers (each
+    ends through its exit handlers), at most ``_REAP_SECONDS`` for them to end, then SIGKILL
+    to any still running and as long again to reap them, so none is left behind (or a
+    zombie of PID 1)."""
     if clean:
         pool.shutdown(wait=True)
         return
     processes = list(pool._processes.values())
-    pool.kill_workers()
+    pool.terminate_workers()
+    _kill(_reap(processes))
+
+
+def _reap(processes: list[Any]) -> list[Any]:
+    """Wait at most ``_REAP_SECONDS`` in all for ``processes``; those still running."""
     deadline = time.monotonic() + _REAP_SECONDS
     for process in processes:
         process.join(max(0.0, deadline - time.monotonic()))
+    return [process for process in processes if process.is_alive()]
+
+
+def _kill(processes: list[Any]) -> None:
+    """SIGKILL each of ``processes`` and reap them (``terminate_workers`` already shut the
+    pool down, so its ``kill_workers`` would see no process)."""
+    for process in processes:
+        process.kill()
+    _reap(processes)
 
 
 # ── in a worker process ──────────────────────────────────────────────────────
 
 _JOB: _Job | None = None  # set once per worker by ``_worker_start``
 _WORKER_SCOPE: AbstractContextManager[None] | None = None  # held for the worker's life
+# The worker's one AST audit (``context.enter``'s token), held for its life: its breaker and
+# its per-file memo span every skill the worker runs, as the parent's one audit does.
+_WORKER_AUDIT: Any = None
 
 
 def _worker_start(workers: int, parent: int, job: _Job) -> None:
-    """Once per worker: watch the parent, take a share of the limits, keep the job and
-    enter its selection's scope (the initializer and every task run on this thread)."""
-    global _JOB, _WORKER_SCOPE
+    """Once per worker: SIGTERM ends it through its exit handlers, it ends when its parent
+    goes, it takes a share of the limits, keeps the job and enters its selection's scope
+    (the initializer and every task run on this thread)."""
+    global _JOB, _WORKER_SCOPE, _WORKER_AUDIT
+    signal.signal(signal.SIGTERM, _worker_stop)
+    _parent_death_signal()
     threading.Thread(target=_watch_parent, args=(parent,), daemon=True).start()
     membudget.set_process_share(workers)
-    _JOB, _WORKER_SCOPE = job, _scope(job.selection)
+    file_scanner.note_warned(job.warned)
+    _JOB, _WORKER_SCOPE, _WORKER_AUDIT = job, _scope(job.selection), _enter(job.root)
     _WORKER_SCOPE.__enter__()
 
 
+def _worker_stop(_signum: int, _frame: object) -> NoReturn:
+    """SIGTERM in a worker (as ``check._stopped_cleanly`` in the parent): ``finally`` blocks
+    and the exit handlers run (the AST helpers end and their temp folders go). Any later
+    SIGTERM (a broken pool terminates its workers again) is ignored, so it cannot cut the
+    exit handlers short; the parent's SIGKILL still bounds them."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(_STOPPED)
+
+
+def _parent_death_signal() -> None:
+    """Linux: the kernel sends this worker SIGTERM when its parent ends, even while a skill
+    holds the GIL so long the watch thread cannot run. Elsewhere, or when the platform
+    refuses, only the watch thread does it."""
+    if not sys.platform.startswith("linux"):
+        return
+    import ctypes
+
+    with suppress(OSError, AttributeError):
+        ctypes.CDLL(None, use_errno=True).prctl(_PR_SET_PDEATHSIG, signal.SIGTERM)
+
+
 def _watch_parent(parent: int) -> None:
-    """End this worker at once when the process that started it is gone (killed with no
-    chance to stop its workers): every supported OS reparents an orphan."""
+    """Stop this worker once the process that started it is gone (killed with no chance to
+    stop its workers; every supported OS reparents an orphan): SIGTERM to itself, so it
+    ends through its exit handlers."""
     while os.getppid() == parent:
         time.sleep(_WATCH_SECONDS)
-    os._exit(1)
+    os.kill(os.getpid(), signal.SIGTERM)
 
 
 def _task(name: str) -> _Outcome:
-    """Run the skill ``name`` of the job's map, as the parent would, and send back what it
-    gave, what it read, its AST signal and the selected files a truncated walk cut."""
+    """Run the skill ``name`` as the parent would and send back its outcome with the log
+    records and warnings it gave. Stopped mid-skill (SIGTERM), the worker ends here: the
+    pool would only send the stop back and wait for more work."""
+    try:
+        return _logged(partial(_run_task, name))
+    except SystemExit:
+        _end_worker()
+
+
+def _end_worker() -> NoReturn:
+    """End this worker as a normal exit would: the exit handlers first (the AST helpers'
+    ``weakref.finalize``: end each helper and remove its temp folder)."""
+    import atexit
+
+    atexit._run_exitfuncs()
+    os._exit(_STOPPED)
+
+
+def _run_task(name: str) -> _Outcome:
+    """One skill of the job's map, with what it read, the AST faults it added to the
+    worker's audit (and whether its breaker is open) and the selected files a truncated
+    walk cut."""
     job = _JOB
     assert job is not None, "a skill task outside a worker"
     fn = resolve(job.engine.skills)[name]
     mark = run_scope.truncation_mark()
-    with file_scanner.record_reads() as reads, _audit(job.root, _enter(job.root)) as signal:
+    before, _ = _ast_now(job.root)
+    with file_scanner.record_reads() as reads:
         outcome = _call(job.engine.type, name, fn, job.root)
-    faults, tripped = signal
+    faults, tripped = _ast_now(job.root)
     cut = _cut_paths(job.selection, mark)
-    return replace(outcome, reads=frozenset(reads), ast_faults=faults, tripped=tripped, cut=cut)
+    return replace(outcome, reads=frozenset(reads), ast_faults=faults - before,
+                   tripped=tripped, cut=cut)
+
+
+def _ast_now(root: str) -> tuple[int, bool]:
+    """The current AST audit's signal so far: files that fell back for a pool fault, and
+    whether its breaker is open."""
+    from shared.ast import context
+
+    return _ast_signal(context.current().coverage.snapshot(root)["files"])
 
 
 def _cut_paths(selection: Selection, mark: int) -> frozenset[str]:

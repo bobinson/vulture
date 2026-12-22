@@ -704,10 +704,9 @@ def _scan_code_files_cached(
         if len(files) >= max_files:
             # Truncation used to be silent, so a partial scan was indistinguishable
             # from a clean one. Make it loud (feature 0068).
-            logger.warning(
-                "scan_truncated path=%s files=%d max=%d — coverage is PARTIAL; "
-                "raise VULTURE_MAX_FILES to scan the whole tree",
-                source_path, len(files), max_files,
+            _warn_truncated(
+                f"scan_truncated path={source_path} files={len(files)} max={max_files} — "
+                "coverage is PARTIAL; raise VULTURE_MAX_FILES to scan the whole tree"
             )
             break
     logger.info("scan_complete path=%s files=%d max=%d", source_path, len(files), max_files)
@@ -811,6 +810,28 @@ def scan_backup_files(source_path: str, max_files: int = MAX_FILES) -> list[Path
     )
 
 
+# Feature 0114: each truncation warning is logged once per process (until ``clear_caches``):
+# walks with different extension sets cut the same tree with the same text. A ``vulture
+# check`` worker starts with its parent's (``note_warned``), so it never repeats one.
+_WARNED: set[str] = set()
+
+
+def _warn_truncated(text: str) -> None:
+    if text not in _WARNED:
+        _WARNED.add(text)
+        logger.warning("%s", text)
+
+
+def warned_truncations() -> frozenset[str]:
+    """The truncation warnings this process has logged since ``clear_caches``."""
+    return frozenset(_WARNED)
+
+
+def note_warned(texts: Iterable[str]) -> None:
+    """Count ``texts`` as logged already (a worker takes its parent's)."""
+    _WARNED.update(texts)
+
+
 def _collect_capped(
     paths: Iterable[Path], max_files: int, source_path: str, label: str, advice: str,
 ) -> tuple[Path, ...]:
@@ -824,9 +845,9 @@ def _collect_capped(
     for p in paths:
         files.append(p)
         if len(files) >= max_files:
-            logger.warning(
-                "%s_truncated path=%s files=%d max=%d — coverage is PARTIAL; %s",
-                label, source_path, len(files), max_files, advice,
+            _warn_truncated(
+                f"{label}_truncated path={source_path} files={len(files)} max={max_files} — "
+                f"coverage is PARTIAL; {advice}"
             )
             break
     logger.info("%s_complete path=%s files=%d", label, source_path, len(files))
@@ -1922,6 +1943,29 @@ def read_cache_budget_bytes() -> int:
     return _READ_CACHE.budget()
 
 
+# Feature 0114: the audits running in this process. The read cache (up to 256 MiB of text) is
+# emptied when the last of them ends, so a long-lived agent does not hold it between audits;
+# while another audit runs it stays.
+_AUDITS = 0
+_AUDITS_LOCK = threading.Lock()
+
+
+@contextmanager
+def audit_reads() -> Iterator[None]:
+    """The block is one running audit; when it ends and no other audit of this process is
+    running, the read cache is emptied."""
+    global _AUDITS
+    with _AUDITS_LOCK:
+        _AUDITS += 1
+    try:
+        yield
+    finally:
+        with _AUDITS_LOCK:
+            _AUDITS -= 1
+            if not _AUDITS:
+                _READ_CACHE.clear()
+
+
 def read_cache_held_bytes() -> int:
     """The bytes the read cache holds now (texts, and split lines once asked for)."""
     return _READ_CACHE.held()
@@ -2163,6 +2207,7 @@ def clear_caches() -> None:
     _is_test_file_cached.cache_clear()
     _is_generated_file_cached.cache_clear()
     _READ_CACHE.clear()
+    _WARNED.clear()
     _scan_code_files_cached.cache_clear()
     # These two were omitted before, so a second audit in the same process could
     # score a stale tree. Clearing more is always safe.

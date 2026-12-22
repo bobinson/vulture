@@ -447,10 +447,15 @@ higher value; `0` means no limit. The value is read as the agents read it
 (`1_800` is 1800); a value that is not a whole number is 900, with a warning
 on stderr.
 
-**Memory.** Each of the two file-read caches keeps up to 1,024 files. On a
-repository with many large files (1,500 generated files of 500 KB each) a
-`--types cwe` run peaks at about 1.6 GB. Exclude large generated files in
-`.vultureignore` to keep it low.
+**Memory.** Each process keeps one file-read cache, limited by bytes, not by
+file count: a quarter of the memory limit, never less than 64 MiB and never
+more than 256 MiB. On a large selection the skills run in up to 8 worker
+processes, and each worker has its own cache. Measured: a whole-repository
+`--types cwe` run on a repository of about 44,000 files, on a machine with 24
+CPUs, used about 4.7 GB for all its processes together. When the CPU limit
+or the memory limit is small, `check` starts fewer workers (down to none:
+the skills then run in one process). Exclude large generated files in
+`.vultureignore` to keep memory low.
 
 **Limits of a changed-files run** (`--changed`, `--base`, file names). The
 skills see only the selected files, so a few checks that look across files

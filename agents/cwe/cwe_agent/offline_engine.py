@@ -2,7 +2,9 @@
 
 from shared.offline.skills_engine import SkillEngine
 
-# Slowest first (total seconds over eight data-set repositories, feature 0114 A1).
+# Slowest first: ordered by measured skill time on the data-set repositories (feature 0114
+# A1). The order only decides which skills a worker pool starts first, so it affects speed,
+# never the report (the report keeps map order).
 ORDER = (
     "web_security", "data_handling", "cryptography", "input_validation", "injection",
     "information_exposure", "access_control", "configuration", "dependency_security",

@@ -5,10 +5,10 @@ coverage of the test process cannot follow (a killed or ``os._exit``ed worker sa
 nothing). Here each piece is called directly:
 
 - ``_submit`` stops at a pool that broke while tasks were being sent;
-- ``_stop`` kills an unfinished pool's workers and reaps each within the bound;
-- ``_watch_parent`` ends the worker once its parent changed;
+- ``_stop`` terminates an unfinished pool's workers and reaps each within the bound;
+- ``_watch_parent`` signals the worker once its parent changed;
 - ``_task`` runs one skill as a worker does and sends back what it read;
-- ``_collect``: a dead worker's skill has no result; any other task failure is an engine error;
+- ``_collect``: a task with no result (a dead worker, any other task failure) is lost;
 - ``_cut_paths`` / ``_unread``: a selected file a worker's walk cut is ``truncated``;
 - ``_worker_count``: a map built in memory (no module spec) never goes to a pool.
 """
@@ -65,33 +65,36 @@ class _Process:
     def join(self, timeout: float) -> None:
         self.waits.append(timeout)
 
+    def is_alive(self) -> bool:
+        return False
+
 
 class _Pool:
     def __init__(self, processes: dict[int, _Process] | None) -> None:
         self._processes = processes
         self.calls: list[str] = []
 
-    def kill_workers(self) -> None:
-        self.calls.append("kill")
+    def terminate_workers(self) -> None:
+        self.calls.append("terminate")
 
     def shutdown(self, wait: bool) -> None:
         self.calls.append(f"shutdown wait={wait}")
 
 
-def test_stop_kills_and_reaps_an_unfinished_pool() -> None:
+def test_stop_terminates_and_reaps_an_unfinished_pool() -> None:
     processes = {1: _Process(), 2: _Process()}
     pool = _Pool(processes)
     skills_engine._stop(pool, clean=False)
-    assert pool.calls == ["kill"]
+    assert pool.calls == ["terminate"]
     for process in processes.values():
         assert len(process.waits) == 1
         assert 0.0 <= process.waits[0] <= skills_engine._REAP_SECONDS
 
 
-def test_stop_of_a_pool_with_no_process_only_kills() -> None:
+def test_stop_of_a_pool_with_no_process_only_terminates() -> None:
     pool = _Pool({})
     skills_engine._stop(pool, clean=False)
-    assert pool.calls == ["kill"]
+    assert pool.calls == ["terminate"]
 
 
 def test_stop_shuts_a_finished_pool_down_cleanly() -> None:
@@ -104,21 +107,23 @@ class _Exited(Exception):
     pass
 
 
-def test_watch_parent_ends_the_worker_once_the_parent_is_gone(
+def test_watch_parent_stops_the_worker_once_the_parent_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import signal
+
     parents = iter([10, 10, 1])
     slept: list[float] = []
 
-    def exit_now(code: int) -> None:
-        raise _Exited(code)
+    def signal_now(pid: int, sig: int) -> None:
+        raise _Exited(pid, sig)
 
     monkeypatch.setattr(os, "getppid", lambda: next(parents))
     monkeypatch.setattr(skills_engine.time, "sleep", slept.append)
-    monkeypatch.setattr(os, "_exit", exit_now)
+    monkeypatch.setattr(os, "kill", signal_now)
     with pytest.raises(_Exited) as ended:
         skills_engine._watch_parent(10)
-    assert ended.value.args == (1,)
+    assert ended.value.args == (os.getpid(), signal.SIGTERM)
     assert slept == [skills_engine._WATCH_SECONDS] * 2
 
 
@@ -164,17 +169,13 @@ class _Future:
         return "outcome"
 
 
-def test_collect_keeps_results_skips_dead_workers_and_reports_other_failures() -> None:
+def test_collect_keeps_results_and_loses_every_failed_task() -> None:
     futures = {
         "ok": _Future(None),
         "lost": _Future(BrokenProcessPool("a worker ended")),
         "bad": _Future(TypeError("cannot unpickle")),
     }
-    found = skills_engine._collect("par", futures)
-    assert set(found) == {"ok", "bad"}
-    assert found["ok"] == "outcome"
-    assert found["bad"].error == "par skill bad failed: TypeError: cannot unpickle"
-    assert (found["bad"].rows, found["bad"].notes) == ([], ())
+    assert skills_engine._collect(futures) == {"ok": "outcome"}
 
 
 def test_a_map_built_in_memory_never_goes_to_a_pool(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,6 +206,8 @@ def test_worker_start_watches_the_parent_takes_its_share_and_keeps_the_job(
     job = skills_engine._Job(par.ENGINE, Selection(Path("/w"), "full", ()))
     memory = membudget.deployment_memory_limit()
     monkeypatch.setattr(skills_engine.threading, "Thread", _Thread)
+    monkeypatch.setattr(skills_engine.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(skills_engine, "_parent_death_signal", lambda: None)
     monkeypatch.setattr(skills_engine, "_JOB", None)
     monkeypatch.setattr(skills_engine, "_WORKER_SCOPE", None)
     try:

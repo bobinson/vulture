@@ -59,6 +59,7 @@ from shared.text_safety import go_decoded
 from shared.tools import line_format
 from shared.tools.category_enum import normalize_to_enum
 from shared.tools.file_scanner import (
+    audit_reads,
     clear_caches,
     is_entry_or_config,
     is_generated_file,
@@ -3362,8 +3363,23 @@ def _ast_result(run: _AstRun, source_path: str) -> dict[str, Any]:
     return {"ast_coverage": coverage}
 
 
+def _releases_read_cache(
+    fn: Callable[..., Generator[str, None, None]],
+) -> Callable[..., Generator[str, None, None]]:
+    """Feature 0114: the wrapped audit counts as running (``file_scanner.audit_reads``) from
+    its first step to its end, a client's disconnect or a raise included; when the last
+    running audit of the process ends, the read cache is emptied."""
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Generator[str, None, None]:
+        with audit_reads():
+            yield from fn(*args, **kwargs)
+
+    return wrapper
+
+
 @_requires_source
 @_bind_category_enum
+@_releases_read_cache
 def run_combined_audit(
     run_id: str,
     source_path: str,
