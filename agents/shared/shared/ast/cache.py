@@ -296,6 +296,12 @@ def _joined(found: Served | _Flight) -> Outcome | object:
 _CACHE = ModelCache(model_cache_budget(membudget.deployment_memory_limit()))
 
 
+def budget() -> int:
+    """Feature 0114: the model cache's byte budget now, read from ``membudget`` when the cache
+    stores (so a worker's share applies however early this module was imported)."""
+    raise NotImplementedError("0114: budget")
+
+
 def clear() -> None:
     """Evict every completed model (an explicit hook; never called per audit, D5)."""
     _CACHE.clear()

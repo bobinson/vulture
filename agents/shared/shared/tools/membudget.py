@@ -26,16 +26,20 @@ import functools
 import os
 import resource
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 __all__ = [
     "CGROUP_ROOT",
+    "Limits",
     "clamp",
     "cpu_quota",
     "deployment_memory_limit",
     "peak_rss",
     "read_cache_budget",
     "rss_now",
+    "set_process_share",
+    "workers",
 ]
 
 _MIB = 1 << 20
@@ -74,6 +78,40 @@ def deployment_memory_limit(root: Path = CGROUP_ROOT) -> int:
 def cpu_quota(root: Path = CGROUP_ROOT) -> float:
     """The CPUs this process may use: the cgroup v2 quota, else ``os.cpu_count()``."""
     return _cgroup_v2_cpu(root) or float(os.cpu_count() or 1)
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """What sizes a pool of worker processes: the CPU quota, the deployment memory limit and
+    this process's resident size now (CPUs, bytes, bytes). Moved here from ``shared.ast.pool``
+    (feature 0114), which re-exports it."""
+
+    cpu_quota: float
+    memory_limit: int
+    rss_now: int
+
+    @classmethod
+    def read(cls, root: Path = CGROUP_ROOT) -> Limits:
+        """The limits through this module's readers, plus this process's RSS."""
+        return cls(
+            cpu_quota=cpu_quota(root=root),
+            memory_limit=deployment_memory_limit(root=root),
+            rss_now=rss_now(),
+        )
+
+
+def workers(limits: Limits, reserve: int, cap: int) -> int:
+    """Feature 0114: how many worker processes ``limits`` allow, each taking ``reserve`` bytes:
+    ``clamp(1, min(int(cpu_quota), (memory_limit - rss_now) // reserve), cap)``."""
+    raise NotImplementedError("0114: workers")
+
+
+def set_process_share(n: int) -> None:
+    """Feature 0114 B1: this process is one of ``n`` workers. From now on
+    ``deployment_memory_limit()`` is the platform limit divided by ``n`` and
+    ``cpu_quota()`` the platform quota divided by ``n`` (at least 1 CPU);
+    ``set_process_share(1)`` restores the platform values."""
+    raise NotImplementedError("0114: set_process_share")
 
 
 def rss_now() -> int:

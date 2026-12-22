@@ -1775,6 +1775,32 @@ def recorded_reads() -> frozenset[str]:
     return frozenset(_READ_RECORDER.get() or ())
 
 
+def note_reads(paths: Iterable[str]) -> None:
+    """Feature 0114: add ``paths`` (files another process read) to the active
+    ``record_reads()`` set; nothing happens outside one."""
+    raise NotImplementedError("0114: note_reads")
+
+
+# Feature 0114 S1: the read cache is bounded by bytes, not by a count of files.
+
+
+def set_read_cache_budget(n: int | None) -> None:
+    """Set the read cache's byte budget to ``n`` and evict down to it at once; ``None``
+    restores the default derived from ``membudget``."""
+    raise NotImplementedError("0114: set_read_cache_budget")
+
+
+def read_cache_budget_bytes() -> int:
+    """The read cache's byte budget now (default:
+    ``membudget.read_cache_budget(membudget.deployment_memory_limit())``)."""
+    raise NotImplementedError("0114: read_cache_budget_bytes")
+
+
+def read_cache_held_bytes() -> int:
+    """The bytes the read cache holds now (texts, and split lines once asked for)."""
+    raise NotImplementedError("0114: read_cache_held_bytes")
+
+
 _TEST_SUFFIXES = frozenset({
     ".test.ts", ".test.tsx", ".test.js", ".test.jsx",
     ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx",

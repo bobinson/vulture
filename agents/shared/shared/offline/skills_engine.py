@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from functools import cache
@@ -40,9 +40,28 @@ from shared.offline.selection import (
     Selection,
     root_relative,
 )
-from shared.tools import file_scanner, run_scope
+from shared.tools import file_scanner, membudget, run_scope
 
 _MAX_DETAIL = 200
+
+# Feature 0114 P1: when the skills run in a pool of worker processes.
+MIN_PARALLEL_FILES = 64  # below this many selected files, start-up costs more than it saves
+MAX_SKILL_WORKERS = 8  # past 8 workers the longest skill decides the time
+SKILL_WORKER_RESERVE = 512 * 1024 * 1024  # the memory set aside for each worker
+
+
+def skill_workers(skills: int, files: int, limits: membudget.Limits) -> int:
+    """How many worker processes run the skills: 1 (in process) below
+    ``MIN_PARALLEL_FILES`` files or with one skill, else
+    ``min(skills, membudget.workers(limits, SKILL_WORKER_RESERVE, MAX_SKILL_WORKERS))``."""
+    raise NotImplementedError("0114: skill_workers")
+
+
+def submission_order(names: Iterable[str], order: Iterable[str]) -> list[str]:
+    """The skill ``names`` in the order a pool gets them: the names of ``order`` that are
+    in ``names``, in that order, then the rest in ``names``' order. An unknown name in
+    ``order`` is ignored."""
+    raise NotImplementedError("0114: submission_order")
 
 
 def extract(result: object) -> list[dict]:
@@ -57,10 +76,14 @@ def extract(result: object) -> list[dict]:
 @dataclass(frozen=True)
 class SkillEngine:
     """An offline engine over the skill map ``skills`` (``"<module>:<attribute>"``).
-    ``default_gate`` is a severity name, or ``None`` (alert-only)."""
+    ``default_gate`` is a severity name, or ``None`` (alert-only). ``order`` names
+    skills, slowest first: a parallel run submits them first, then the rest in
+    map order (the report keeps map order)."""
 
     skills: str
     default_gate: str | None = None
+    # Feature 0114 A1: skill names, slowest first; submitted first to the worker pool.
+    order: tuple[str, ...] = ()
 
     @property
     def type(self) -> str:

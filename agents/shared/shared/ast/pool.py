@@ -77,6 +77,7 @@ from shared.ast.limits import (
     WORKER_RESERVE,
 )
 from shared.tools import membudget
+from shared.tools.membudget import Limits  # moved to membudget (0114); re-exported here
 
 __all__ = [
     "BOOTSTRAP",
@@ -120,25 +121,6 @@ _XCPU_EXIT = -signal.SIGXCPU if hasattr(signal, "SIGXCPU") else None
 
 
 # ── how many workers (§4) ────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True, slots=True)
-class Limits:
-    """What sizes the pool: the CPU quota, the deployment memory limit and this process's
-    resident size now, all in the units ``worker_count`` reads (CPUs, bytes, bytes)."""
-
-    cpu_quota: float
-    memory_limit: int
-    rss_now: int
-
-    @classmethod
-    def read(cls, root: Path = membudget.CGROUP_ROOT) -> Limits:
-        """The limits through feature 0103's one reader, plus this process's RSS."""
-        return cls(
-            cpu_quota=membudget.cpu_quota(root=root),
-            memory_limit=membudget.deployment_memory_limit(root=root),
-            rss_now=membudget.rss_now(),
-        )
 
 
 def model_cache_budget(limit: int) -> int:
