@@ -111,14 +111,15 @@ def test_1_the_parent_watch_signals_its_own_worker(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(os, "getppid", lambda: next(parents))
     monkeypatch.setattr(skills_engine.time, "sleep", lambda _s: None)
     monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append((pid, sig)))
-    monkeypatch.setattr(os, "_exit", lambda code: pytest.fail(f"os._exit({code}) skips atexit"))
+    monkeypatch.setattr(skills_engine, "_exit_after_grace", lambda: None)
     skills_engine._watch_parent(10)
     assert sent == [(os.getpid(), signal.SIGTERM)]
 
 
-def test_1_sigterm_in_a_worker_is_system_exit() -> None:
+def test_1_sigterm_in_a_worker_is_system_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     """A second SIGTERM (the pool's own terminate of a broken pool) must not cut the exit
     handlers short: from the first on, SIGTERM is ignored (SIGKILL still bounds it)."""
+    monkeypatch.setattr(skills_engine, "_exit_after_grace", lambda: None)
     previous = signal.getsignal(signal.SIGTERM)
     try:
         with pytest.raises(SystemExit):
@@ -728,11 +729,12 @@ def test_g_a_worker_enters_one_ast_audit_for_all_its_tasks(
 
 
 def test_g_each_task_reports_only_its_own_ast_faults(monkeypatch: pytest.MonkeyPatch) -> None:
-    signals = iter([(0, False), (5, False), (5, False), (25, True)])
-    monkeypatch.setattr(skills_engine, "_ast_now", lambda _root: next(signals))
+    one, two = frozenset({("timeout", "a")}), frozenset({("timeout", "a"), ("crash", "b")})
+    signals = iter([(frozenset(), False), (one, False), (one, False), (two, True)])
+    monkeypatch.setattr(skills_engine, "_ast_now", lambda: next(signals))
     with neutral_root() as base:
         monkeypatch.setattr(skills_engine, "_JOB", _chatty_job(base))
         first = skills_engine._task("alpha")
         second = skills_engine._task("beta")
-    assert (first.ast_faults, first.tripped) == (5, False)
-    assert (second.ast_faults, second.tripped) == (20, True)
+    assert (first.ast_faults, first.tripped) == (one, False)
+    assert (second.ast_faults, second.tripped) == (two - one, True)

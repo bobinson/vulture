@@ -185,6 +185,13 @@ class Coverage:
         with self._lock:
             self._fallback.setdefault(reason, set()).add(key)
 
+    def fallen_back(self, reasons: Iterable[str]) -> frozenset[tuple[str, str]]:
+        """Each ``(reason, path key)`` that fell back for one of ``reasons``."""
+        with self._lock:
+            return frozenset(
+                (reason, key) for reason in reasons for key in self._fallback.get(reason, ())
+            )
+
     def record_model(self, path: _PathLike, model: FileFacts) -> None:
         """The audit was served ``path``'s model or answer: its grammar stamp, its ``unmapped`` kinds and
         its cap tallies, once per path (A31 (8))."""

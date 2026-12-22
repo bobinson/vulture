@@ -179,7 +179,7 @@ class _Outcome:
     skipped: bool
     notes: tuple[str, ...]
     reads: frozenset[str] = frozenset()
-    ast_faults: int = 0
+    ast_faults: frozenset[tuple[str, str]] = frozenset()
     tripped: bool = False
     cut: frozenset[str] = frozenset()
     logs: tuple[tuple[str, int, str], ...] = ()
@@ -195,7 +195,7 @@ class _Tally:
     errors: list[str] = field(default_factory=list)
     per_skill: dict[str, dict] = field(default_factory=dict)
     partial: bool = False
-    ast_faults: int = 0
+    ast_faults: set[tuple[str, str]] = field(default_factory=set)
     tripped: bool = False
     cut: set[str] = field(default_factory=set)
     printed: set[tuple[str, int, str]] = field(default_factory=set)
@@ -215,7 +215,7 @@ class _Tally:
             "status": "failed" if outcome.error else "ok",
         }
         file_scanner.note_reads(outcome.reads)
-        self.ast_faults += outcome.ast_faults
+        self.ast_faults |= outcome.ast_faults
         self.tripped |= outcome.tripped
         self.cut |= outcome.cut
 
@@ -280,11 +280,13 @@ def _skills_in_audit(
     before the first skill (design §4.4). With more than one worker the pool runs them;
     any skill without a pool result runs here, in map order, in the selection's scope."""
     mark = run_scope.truncation_mark()
-    with _audit(job.root, token) as ast_signal:
+    with _audit(token) as ast_signal:
         found = _from_pool(tally.kind, job, list(skill_map), workers) if workers > 1 else {}
         _merge(tally, skill_map, job, found)
     faults, tripped = ast_signal
-    tally.partial |= _ast_fell_back(tally.kind, faults + tally.ast_faults, tripped or tally.tripped)
+    tally.partial |= _ast_fell_back(
+        tally.kind, len(faults | tally.ast_faults), tripped or tally.tripped
+    )
     return mark
 
 
@@ -306,8 +308,8 @@ def _merge(
 
 
 @contextmanager
-def _audit(root: str, token: Any) -> Iterator[list]:
-    """The block runs in the entered AST audit ``token`` of ``root``. Once it ends, the
+def _audit(token: Any) -> Iterator[list]:
+    """The block runs in the entered AST audit ``token``. Once it ends, the
     list it gave holds the audit's AST signal (files that fell back for a pool fault,
     breaker tripped), read before the audit is left."""
     from shared.ast import context
@@ -315,7 +317,7 @@ def _audit(root: str, token: Any) -> Iterator[list]:
     seen: list = []
     try:
         yield seen
-        seen.extend(_ast_now(root))
+        seen.extend(_ast_now())
     finally:
         context.leave(token)
 
@@ -515,6 +517,15 @@ _WORKER_AUDIT: Any = None
 
 
 def _worker_start(workers: int, parent: int, job: _Job) -> None:
+    """The pool's initializer. A stop while the worker is still starting ends it here,
+    through its exit handlers (the pool would log the ``SystemExit`` with a traceback)."""
+    try:
+        _worker_setup(workers, parent, job)
+    except SystemExit:
+        _end_worker()
+
+
+def _worker_setup(workers: int, parent: int, job: _Job) -> None:
     """Once per worker: SIGTERM ends it through its exit handlers, it ends when its parent
     goes, it takes a share of the limits, keeps the job and enters its selection's scope
     (the initializer and every task run on this thread)."""
@@ -532,9 +543,18 @@ def _worker_stop(_signum: int, _frame: object) -> NoReturn:
     """SIGTERM in a worker (as ``check._stopped_cleanly`` in the parent): ``finally`` blocks
     and the exit handlers run (the AST helpers end and their temp folders go). Any later
     SIGTERM (a broken pool terminates its workers again) is ignored, so it cannot cut the
-    exit handlers short; the parent's SIGKILL still bounds them."""
+    exit handlers short. The stop is bounded here, not only by the parent's SIGKILL: code
+    that swallows the ``SystemExit`` cannot keep the worker alive."""
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    threading.Thread(target=_exit_after_grace, daemon=True).start()
     raise SystemExit(_STOPPED)
+
+
+def _exit_after_grace() -> None:
+    """End this worker ``_REAP_SECONDS`` from now, whatever it is doing: the time a stop
+    gives the exit handlers (the parent's own wait before SIGKILL)."""
+    time.sleep(_REAP_SECONDS)
+    os._exit(_STOPPED)
 
 
 def _parent_death_signal() -> None:
@@ -552,10 +572,12 @@ def _parent_death_signal() -> None:
 def _watch_parent(parent: int) -> None:
     """Stop this worker once the process that started it is gone (killed with no chance to
     stop its workers; every supported OS reparents an orphan): SIGTERM to itself, so it
-    ends through its exit handlers."""
+    ends through its exit handlers, and a bounded exit in case that stop does not end it
+    (no parent is left to send SIGKILL)."""
     while os.getppid() == parent:
         time.sleep(_WATCH_SECONDS)
     os.kill(os.getpid(), signal.SIGTERM)
+    _exit_after_grace()
 
 
 def _task(name: str) -> _Outcome:
@@ -585,21 +607,23 @@ def _run_task(name: str) -> _Outcome:
     assert job is not None, "a skill task outside a worker"
     fn = resolve(job.engine.skills)[name]
     mark = run_scope.truncation_mark()
-    before, _ = _ast_now(job.root)
+    before, _ = _ast_now()
     with file_scanner.record_reads() as reads:
         outcome = _call(job.engine.type, name, fn, job.root)
-    faults, tripped = _ast_now(job.root)
+    faults, tripped = _ast_now()
     cut = _cut_paths(job.selection, mark)
     return replace(outcome, reads=frozenset(reads), ast_faults=faults - before,
                    tripped=tripped, cut=cut)
 
 
-def _ast_now(root: str) -> tuple[int, bool]:
-    """The current AST audit's signal so far: files that fell back for a pool fault, and
-    whether its breaker is open."""
+def _ast_now() -> tuple[frozenset[tuple[str, str]], bool]:
+    """The current AST audit's signal so far: each (reason, file) that fell back for a pool
+    fault, and whether its breaker is open. Files, not a count: a file that fell back in
+    two workers is one file."""
     from shared.ast import context
 
-    return _ast_signal(context.current().coverage.snapshot(root)["files"])
+    audit = context.current()
+    return audit.coverage.fallen_back(_pool_faults()), audit.breaker.tripped
 
 
 def _cut_paths(selection: Selection, mark: int) -> frozenset[str]:
@@ -619,23 +643,12 @@ def _pool_faults() -> frozenset[str]:
     return frozenset(BREAKER_FAULTS) | (frozenset(get_args(FallbackReason)) - MEMOISED_REASONS)
 
 
-def _ast_signal(files: dict) -> tuple[int, bool]:
-    """From an AST coverage snapshot: the files that fell back for a fault of the pool,
-    and whether its breaker tripped."""
-    return _pool_fault_files(files["fallback"]), bool(files["breaker_tripped"])
-
-
 def _ast_fell_back(kind: str, count: int, tripped: bool) -> bool:
     """Whether the AST tier fell back to regex for a fault of its pool; one line if so."""
     if not (count or tripped):
         return False
     note(f"{kind}: the AST tier fell back to regex for {count} file(s)")
     return True
-
-
-def _pool_fault_files(fallback: dict[str, int]) -> int:
-    faults = _pool_faults()
-    return sum(n for reason, n in fallback.items() if reason in faults)
 
 
 def _finalize(tally: _Tally, root: str) -> list[dict]:

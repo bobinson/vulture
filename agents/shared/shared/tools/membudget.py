@@ -198,10 +198,15 @@ def _own_cgroup(controller: str) -> str:
     return ""
 
 
+def _inside(parts: Iterable[str]) -> list[str]:
+    return [part for part in parts if part != ".."]
+
+
 def _cgroup_dirs(base: Path, controller: str) -> list[Path]:
     """``base`` joined with this process's own cgroup and each of its ancestors, deepest
-    first, ``base`` itself last."""
-    parts = PurePosixPath(_own_cgroup(controller) or "/").parts[1:]
+    first, ``base`` itself last. ``..`` steps (a cgroup outside this namespace's root) are
+    dropped, so no path leaves ``base``."""
+    parts = _inside(PurePosixPath(_own_cgroup(controller) or "/").parts[1:])
     return [base.joinpath(*parts[:n]) for n in range(len(parts), -1, -1)]
 
 

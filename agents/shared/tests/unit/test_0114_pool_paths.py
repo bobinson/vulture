@@ -137,7 +137,7 @@ def test_a_task_runs_one_skill_as_a_worker_does(monkeypatch: pytest.MonkeyPatch)
     assert (outcome.name, outcome.error) == ("alpha", "")
     assert len(outcome.rows) == 3
     assert outcome.reads == {str(path) for path in files}
-    assert (outcome.ast_faults, outcome.tripped, outcome.cut) == (0, False, frozenset())
+    assert (outcome.ast_faults, outcome.tripped, outcome.cut) == (frozenset(), False, frozenset())
 
 
 def test_cut_paths_are_the_selected_files_a_walk_cut_after_the_mark(tmp_path: Path) -> None:
