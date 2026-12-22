@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -14,7 +15,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from shared.tools import run_scope
+from shared.tools import membudget, run_scope
 
 # Shared line-classification patterns used across all skill files.
 # Defined here once to satisfy DRY — import from this module.
@@ -1674,7 +1675,7 @@ def read_file_uncached(path: Path, max_size: int = MAX_FILE_SIZE) -> str | None:
     (the AST model cache, feature 0102 A9), which the cached text of an earlier read in the
     same audit could predate.
     """
-    content = _read_file_cached.__wrapped__(str(path), max_size)
+    content = _read_from_disk(str(path), max_size)
     _note_read(path, content is not None)
     return content
 
@@ -1692,9 +1693,23 @@ def read_bytes_safe(path: Path, max_size: int = MAX_FILE_SIZE) -> bytes | None:
     return data
 
 
-@lru_cache(maxsize=1024)
-def _read_file_cached(path_str: str, max_size: int) -> str | None:
-    """Cached file reader keyed by path string (hashable)."""
+# Feature 0114 S1: the read cache is bounded by bytes (the ``_ReadCache`` docstring).
+
+
+class ReadCacheInfo(NamedTuple):
+    """What the read cache holds now (``currsize``: entries, as ``lru_cache`` named it)."""
+
+    currsize: int
+
+
+class _ReadEntry(NamedTuple):
+    text: str | None
+    lines: tuple[str, ...] | None
+    cost: int
+
+
+def _read_from_disk(path_str: str, max_size: int) -> str | None:
+    """A file's text, or ``None`` when it is over ``max_size`` or cannot be read."""
     try:
         p = Path(path_str)
         if p.stat().st_size > max_size:
@@ -1704,13 +1719,125 @@ def _read_file_cached(path_str: str, max_size: int) -> str | None:
         return None
 
 
-@lru_cache(maxsize=1024)
+def _split(text: str | None) -> tuple[str, ...]:
+    return () if text is None else tuple(text.splitlines())
+
+
+def _lines_cost(lines: tuple[str, ...]) -> int:
+    return sys.getsizeof(lines) + sum(map(sys.getsizeof, lines))
+
+
+class _ReadCache:
+    """One LRU of file texts and, once a caller asks, their split lines, keyed by
+    ``(path, max_size)`` and bounded by BYTES: an entry costs ``sys.getsizeof`` of its
+    text, plus the lines tuple and each line once lines are stored. The budget is feature
+    0103's ``membudget.read_cache_budget`` of the deployment limit, read at each store (so a
+    worker process's share applies). The least recently used entries go first; an entry
+    larger than the whole budget is returned but never stored. One lock guards the
+    bookkeeping (the server's skill threads share the cache); disk reads and the freeing of
+    evicted entries happen outside it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple[str, int], _ReadEntry] = OrderedDict()
+        self._held = 0
+        self._budget: int | None = None  # None: the default from membudget
+
+    def text(self, path_str: str, max_size: int) -> str | None:
+        key = (path_str, max_size)
+        entry = self._get(key)
+        if entry is not None:
+            return entry.text
+        text = _read_from_disk(path_str, max_size)
+        self._put(key, _ReadEntry(text, None, sys.getsizeof(text)))
+        return text
+
+    def lines(self, path_str: str, max_size: int) -> tuple[str, ...]:
+        key = (path_str, max_size)
+        entry = self._get(key)
+        if entry is not None and entry.lines is not None:
+            return entry.lines
+        text = entry.text if entry is not None else _read_from_disk(path_str, max_size)
+        lines = _split(text)
+        self._put(key, _ReadEntry(text, lines, sys.getsizeof(text) + _lines_cost(lines)))
+        return lines
+
+    def budget(self) -> int:
+        if self._budget is None:
+            return membudget.read_cache_budget(membudget.deployment_memory_limit())
+        return self._budget
+
+    def set_budget(self, n: int | None) -> None:
+        with self._lock:
+            self._budget = n
+            evicted = self._evict_to(self.budget())
+        del evicted  # freed outside the lock
+
+    def held(self) -> int:
+        return self._held
+
+    def clear(self) -> None:
+        with self._lock:
+            evicted, self._entries, self._held = self._entries, OrderedDict(), 0
+        del evicted  # freed outside the lock
+
+    def info(self) -> ReadCacheInfo:
+        with self._lock:
+            return ReadCacheInfo(len(self._entries))
+
+    def _get(self, key: tuple[str, int]) -> _ReadEntry | None:
+        """The entry under ``key``, made the most recently used."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None:
+                self._entries.move_to_end(key)
+            return entry
+
+    def _put(self, key: tuple[str, int], entry: _ReadEntry) -> None:
+        budget = self.budget()
+        with self._lock:
+            evicted = self._store(key, entry, budget)
+        del evicted  # freed outside the lock
+
+    def _store(self, key: tuple[str, int], entry: _ReadEntry, budget: int) -> list[_ReadEntry]:
+        """Under the lock: ``entry`` goes under ``key`` (made the most recently used) when it
+        fits the whole budget; a text-only entry never replaces one another thread stored
+        first. Then the least recently used entries go until the total fits; those."""
+        old = self._entries.pop(key, None)
+        if old is not None:
+            self._held -= old.cost
+            entry = entry if entry.lines is not None else old
+        if entry.cost <= budget:
+            self._entries[key] = entry
+            self._held += entry.cost
+        return self._evict_to(budget)
+
+    def _evict_to(self, budget: int) -> list[_ReadEntry]:
+        """Under the lock: drop least recently used entries until ``budget`` holds."""
+        evicted = []
+        while self._held > budget:
+            evicted.append(self._entries.popitem(last=False)[1])
+            self._held -= evicted[-1].cost
+        return evicted
+
+
+_READ_CACHE = _ReadCache()
+
+
+def _read_file_cached(path_str: str, max_size: int) -> str | None:
+    """A file's text through the read cache (``None``: too large or unreadable)."""
+    return _READ_CACHE.text(path_str, max_size)
+
+
 def _splitlines_cached(path_str: str, max_size: int) -> tuple[str, ...]:
-    """Cached splitlines — avoids re-splitting the same file across skills."""
-    content = _read_file_cached(path_str, max_size)
-    if content is None:
-        return ()
-    return tuple(content.splitlines())
+    """A file's split lines through the read cache — avoids re-splitting the same file
+    across skills (``()`` for a file that cannot be read)."""
+    return _READ_CACHE.lines(path_str, max_size)
+
+
+# The old ``lru_cache`` surface, kept because an existing test uses it.
+_read_file_cached.cache_clear = _READ_CACHE.clear  # type: ignore[attr-defined]
+_read_file_cached.cache_info = _READ_CACHE.info  # type: ignore[attr-defined]
 
 
 def read_file_lines(path: Path, max_size: int = MAX_FILE_SIZE) -> tuple[str, ...] | None:
@@ -1778,27 +1905,26 @@ def recorded_reads() -> frozenset[str]:
 def note_reads(paths: Iterable[str]) -> None:
     """Feature 0114: add ``paths`` (files another process read) to the active
     ``record_reads()`` set; nothing happens outside one."""
-    raise NotImplementedError("0114: note_reads")
-
-
-# Feature 0114 S1: the read cache is bounded by bytes, not by a count of files.
+    reads = _READ_RECORDER.get()
+    if reads is not None:
+        reads.update(paths)
 
 
 def set_read_cache_budget(n: int | None) -> None:
     """Set the read cache's byte budget to ``n`` and evict down to it at once; ``None``
     restores the default derived from ``membudget``."""
-    raise NotImplementedError("0114: set_read_cache_budget")
+    _READ_CACHE.set_budget(n)
 
 
 def read_cache_budget_bytes() -> int:
     """The read cache's byte budget now (default:
     ``membudget.read_cache_budget(membudget.deployment_memory_limit())``)."""
-    raise NotImplementedError("0114: read_cache_budget_bytes")
+    return _READ_CACHE.budget()
 
 
 def read_cache_held_bytes() -> int:
     """The bytes the read cache holds now (texts, and split lines once asked for)."""
-    raise NotImplementedError("0114: read_cache_held_bytes")
+    return _READ_CACHE.held()
 
 
 _TEST_SUFFIXES = frozenset({
@@ -2036,8 +2162,7 @@ def clear_caches() -> None:
     """
     _is_test_file_cached.cache_clear()
     _is_generated_file_cached.cache_clear()
-    _splitlines_cached.cache_clear()
-    _read_file_cached.cache_clear()
+    _READ_CACHE.clear()
     _scan_code_files_cached.cache_clear()
     # These two were omitted before, so a second audit in the same process could
     # score a stale tree. Clearing more is always safe.

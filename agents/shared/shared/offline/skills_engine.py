@@ -14,17 +14,32 @@ their paths root-relative, and measures which selected files no skill read.
   during the run), a skill skipped long lines, or the AST tier fell back to
   regex for a fault of its worker pool.
 
-Heavy modules (the audit runner, the AST context) are imported only once there
-is a file to check, so a hook with nothing staged pays for none of them.
+Parallel skills (feature 0114): ``skill_workers`` decides how many processes
+run the skills. With one (a selection under ``MIN_PARALLEL_FILES`` files, one
+skill, or a box with no room) the skills run here, one after another, as
+before. With more, each skill is one task of a ``spawn`` process pool; an
+engine's ``order`` (slowest first) decides what is sent first, and the results
+are merged in map order, so the report is the in-process report. Each worker
+takes its share of the memory and CPU limits (``membudget.set_process_share``)
+and ends itself when its parent goes. Workers never write to stderr: the parent
+prints every note, once, in map order. A pool that cannot start runs the skills
+here with one note; the skills of a worker that ended are run again here with
+one note; a stopped parent kills its workers and reaps them.
+
+Heavy modules (the audit runner, the AST context, the process pool) are
+imported only once there is a file to check, so a hook with nothing staged
+pays for none of them.
 """
 
 from __future__ import annotations
 
 import os
+import sys
+import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import Any, get_args
@@ -47,21 +62,30 @@ _MAX_DETAIL = 200
 # Feature 0114 P1: when the skills run in a pool of worker processes.
 MIN_PARALLEL_FILES = 64  # below this many selected files, start-up costs more than it saves
 MAX_SKILL_WORKERS = 8  # past 8 workers the longest skill decides the time
-SKILL_WORKER_RESERVE = 512 * 1024 * 1024  # the memory set aside for each worker
+# The memory set aside for each worker: one worker's measured peak on a 44k-file tree was
+# 678 MiB (8 workers, full cache shares), rounded up.
+SKILL_WORKER_RESERVE = 768 * 1024 * 1024
+_WATCH_SECONDS = 0.5  # how often a worker checks that its parent is still there
+_REAP_SECONDS = 2.0  # how long a stopped run waits for its killed workers
+# Why a pool cannot start (no working /dev/shm or sem_open): the skills run here instead.
+_NO_POOL = (OSError, NotImplementedError, ImportError)
 
 
 def skill_workers(skills: int, files: int, limits: membudget.Limits) -> int:
     """How many worker processes run the skills: 1 (in process) below
     ``MIN_PARALLEL_FILES`` files or with one skill, else
     ``min(skills, membudget.workers(limits, SKILL_WORKER_RESERVE, MAX_SKILL_WORKERS))``."""
-    raise NotImplementedError("0114: skill_workers")
+    if files < MIN_PARALLEL_FILES or skills < 2:
+        return 1
+    return min(skills, membudget.workers(limits, SKILL_WORKER_RESERVE, MAX_SKILL_WORKERS))
 
 
 def submission_order(names: Iterable[str], order: Iterable[str]) -> list[str]:
     """The skill ``names`` in the order a pool gets them: the names of ``order`` that are
     in ``names``, in that order, then the rest in ``names``' order. An unknown name in
     ``order`` is ignored."""
-    raise NotImplementedError("0114: submission_order")
+    rank = {name: i for i, name in enumerate(dict.fromkeys(order))}
+    return sorted(names, key=lambda name: rank.get(name, len(rank)))  # stable: map order
 
 
 def extract(result: object) -> list[dict]:
@@ -98,18 +122,70 @@ class SkillEngine:
             skill_map = resolve(self.skills)
         except Exception as exc:  # a map that cannot be loaded is an engine error
             return failed(f"{self.type} skills failed to load: {_detail(exc)}")
-        return _run(_Tally(self.type), selection, skill_map)
+        return _run(_Tally(self.type), _Job(self, selection), skill_map)
+
+
+@dataclass(frozen=True, slots=True)
+class _Job:
+    """What a worker process needs to run any skill of the map: plain, picklable data."""
+
+    engine: SkillEngine
+    selection: Selection
+
+    @property
+    def root(self) -> str:
+        return str(self.selection.root)
+
+
+@dataclass(frozen=True, slots=True)
+class _Outcome:
+    """What one skill gave, as plain data a worker process can send back (``error``:
+    empty when it ran). ``reads``, ``ast_faults``, ``tripped`` and ``cut`` are filled
+    only by a worker: in this process the reads go to the active recorder and the AST
+    signal is read once, at the end."""
+
+    name: str
+    rows: list[dict]
+    error: str
+    seconds: float
+    skipped: bool
+    notes: tuple[str, ...]
+    reads: frozenset[str] = frozenset()
+    ast_faults: int = 0
+    tripped: bool = False
+    cut: frozenset[str] = frozenset()
 
 
 @dataclass
 class _Tally:
-    """What the skills of one run gave: their rows, errors and per-skill record."""
+    """What the skills of one run gave: their rows, errors and per-skill record, and what
+    worker processes saw of the AST tier and of truncated walks."""
 
     kind: str
     rows: list[dict] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     per_skill: dict[str, dict] = field(default_factory=dict)
     partial: bool = False
+    ast_faults: int = 0
+    tripped: bool = False
+    cut: set[str] = field(default_factory=set)
+
+    def add(self, outcome: _Outcome) -> None:
+        """Merge one skill's outcome; its notes go to stderr now, from this process."""
+        self.rows.extend(outcome.rows)
+        if outcome.error:
+            self.errors.append(outcome.error)
+        for text in outcome.notes:
+            note(f"{self.kind} skill {outcome.name}: {text}")
+        self.partial |= outcome.skipped
+        self.per_skill[outcome.name] = {
+            "findings": len(outcome.rows), "seconds": outcome.seconds,
+            "status": "failed" if outcome.error else "ok",
+        }
+        file_scanner.note_reads(outcome.reads)
+        self.ast_faults += outcome.ast_faults
+        self.tripped |= outcome.tripped
+        self.cut |= outcome.cut
 
 
 def _detail(exc: BaseException) -> str:
@@ -126,21 +202,19 @@ def _scope(selection: Selection) -> AbstractContextManager[None]:
     return run_scope.scan_only(selection.root, selection.files)
 
 
-def _run(
-    tally: _Tally, selection: Selection, skill_map: dict[str, Callable[[str], Any]]
-) -> EngineResult:
+def _run(tally: _Tally, job: _Job, skill_map: dict[str, Callable[[str], Any]]) -> EngineResult:
     from shared.ast import context
 
-    root = str(selection.root)
-    with _scope(selection):
-        try:
-            token = context.enter(root)
-        except Exception as exc:  # no audit context: no skill may run
-            return failed(f"{tally.kind} AST context failed: {_detail(exc)}")
-        mark = _skills_in_audit(tally, skill_map, root, token)
-    findings = _finalize(tally, root)
+    selection = job.selection
+    workers = _worker_count(job, len(skill_map))
+    try:
+        token = context.enter(job.root)
+    except Exception as exc:  # no audit context: no skill may run
+        return failed(f"{tally.kind} AST context failed: {_detail(exc)}")
+    mark = _skills_in_audit(tally, skill_map, job, workers, token)
+    findings = _finalize(tally, job.root)
     _relative_paths(findings, selection.root)
-    outside, entries = _unread(selection, mark)
+    outside, entries = _unread(selection, mark, tally.cut)
     inventory = {
         "skills": len(skill_map),
         "outside_file_set": outside,
@@ -150,48 +224,216 @@ def _run(
     return EngineResult(findings, inventory, {}, tally.errors, entries)
 
 
-def _skills_in_audit(
-    tally: _Tally, skill_map: dict[str, Callable[[str], Any]], root: str, token: Any
-) -> int:
-    """Run the skills in the entered audit, read its AST signal, then leave it.
-    The truncation mark, taken before the first skill (design §4.4)."""
-    from shared.ast import context
+def _worker_count(job: _Job, skills: int) -> int:
+    """How many processes run the skills: ``skill_workers``' answer for this selection
+    and the platform limits, or 1 when a worker could not import the map (a module built
+    in memory has no spec to import it by)."""
+    workers = skill_workers(skills, len(job.selection.files), membudget.Limits.read())
+    module = sys.modules.get(job.engine.skills.partition(":")[0])
+    return workers if getattr(module, "__spec__", None) is not None else 1
 
-    audit = context.current()
+
+def _skills_in_audit(
+    tally: _Tally, skill_map: dict[str, Callable[[str], Any]], job: _Job, workers: int,
+    token: Any,
+) -> int:
+    """Run the skills in one audit and read its AST signal; the truncation mark, taken
+    before the first skill (design §4.4). With more than one worker the pool runs them;
+    any skill without a pool result runs here, in map order, in the selection's scope."""
     mark = run_scope.truncation_mark()
-    try:
-        for name, fn in skill_map.items():
-            _run_skill(tally, name, fn, root)
-        tally.partial |= _ast_fell_back(tally.kind, audit.coverage.snapshot(root)["files"])
-    finally:
-        context.leave(token)
+    with _audit(job.root, token) as signal:
+        found = _from_pool(tally.kind, job, list(skill_map), workers) if workers > 1 else {}
+        _merge(tally, skill_map, job, found)
+    faults, tripped = signal
+    tally.partial |= _ast_fell_back(tally.kind, faults + tally.ast_faults, tripped or tally.tripped)
     return mark
 
 
-def _run_skill(tally: _Tally, name: str, fn: Callable[[str], Any], root: str) -> None:
+def _enter(root: str) -> Any:
+    from shared.ast import context
+
+    return context.enter(root)
+
+
+def _merge(
+    tally: _Tally, skill_map: dict[str, Callable[[str], Any]], job: _Job,
+    found: dict[str, _Outcome],
+) -> None:
+    """Each skill's outcome, in map order: the pool's, else the skill run here, in the
+    selection's scope (entered only when a skill runs here)."""
+    with _scope(job.selection) if len(found) < len(skill_map) else nullcontext():
+        for name, fn in skill_map.items():
+            tally.add(found.get(name) or _call(tally.kind, name, fn, job.root))
+
+
+@contextmanager
+def _audit(root: str, token: Any) -> Iterator[list]:
+    """The block runs in the entered AST audit ``token`` of ``root``. Once it ends, the
+    list it gave holds the audit's AST signal (files that fell back for a pool fault,
+    breaker tripped), read before the audit is left."""
+    from shared.ast import context
+
+    signal: list = []
+    try:
+        yield signal
+        signal.extend(_ast_signal(context.current().coverage.snapshot(root)["files"]))
+    finally:
+        context.leave(token)
+
+
+def _call(kind: str, name: str, fn: Callable[[str], Any], root: str) -> _Outcome:
     """One skill through the audit's own retry; a raise is one engine error."""
     from shared.llm.errors import retry_skill
 
-    start, output, status = time.perf_counter(), None, "ok"
+    start, output, error = time.perf_counter(), None, ""
     try:
         output = retry_skill(fn, root)
     except Exception as exc:  # one crashed skill: the others still run
-        tally.errors.append(f"{tally.kind} skill {name} failed: {_detail(exc)}")
-        status = "failed"
-    rows = extract(output)
-    tally.rows.extend(rows)
-    tally.partial |= _skipped_lines(tally.kind, name, output)
+        error = _failed(kind, name, exc)
+    skipped, notes = _skipped_lines(output)
     seconds = round(time.perf_counter() - start, 2)
-    tally.per_skill[name] = {"findings": len(rows), "seconds": seconds, "status": status}
+    return _Outcome(name, extract(output), error, seconds, skipped, notes)
 
 
-def _skipped_lines(kind: str, name: str, output: object) -> bool:
-    """A skill that skipped over-long lines (only a total): its notes go to stderr."""
+def _failed(kind: str, name: str, exc: BaseException) -> str:
+    return f"{kind} skill {name} failed: {_detail(exc)}"
+
+
+def _skipped_lines(output: object) -> tuple[bool, tuple[str, ...]]:
+    """Whether a skill skipped over-long lines (only a total), and its notes for stderr."""
     if not isinstance(output, dict) or not output.get("skipped_long_lines"):
-        return False
-    for text in output.get("notes", ()):
-        note(f"{kind} skill {name}: {text}")
-    return True
+        return False, ()
+    return True, tuple(output.get("notes", ()))
+
+
+# ── the process pool (feature 0114 P1) ───────────────────────────────────────
+
+
+def _from_pool(kind: str, job: _Job, names: list[str], workers: int) -> dict[str, _Outcome]:
+    """The outcome of each skill a worker finished. A pool that cannot start gives none
+    (one note); skills a worker took with it when it ended are counted in one note."""
+    try:
+        with _pool(job, workers) as pool:
+            found = _collect(kind, _submit(pool, submission_order(names, job.engine.order)))
+    except _NO_POOL as exc:
+        note(f"{kind}: running skills in one process: {_detail(exc)}")
+        return {}
+    _note_lost(kind, len(names) - len(found))
+    return found
+
+
+def _note_lost(kind: str, lost: int) -> None:
+    """One note when ``lost`` skills had no result from the pool (they run again here)."""
+    if lost:
+        note(f"{kind}: a worker process ended; {lost} skill(s) ran again in one process")
+
+
+@contextmanager
+def _pool(job: _Job, workers: int) -> Iterator[Any]:
+    """A ``spawn`` pool of ``workers`` processes (never fork: this process holds threads and
+    the AST pool). Shut down cleanly once every result is in; on anything else (a stop,
+    an error) its workers are killed and reaped."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    pool = ProcessPoolExecutor(
+        max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+        initializer=_worker_start, initargs=(workers, os.getpid(), job),
+    )
+    clean = False
+    try:
+        yield pool
+        clean = True
+    finally:
+        _stop(pool, clean)
+
+
+def _submit(pool: Any, names: list[str]) -> dict[str, Any]:
+    """A future for each skill, in ``names`` order, until the pool breaks."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    futures: dict[str, Any] = {}
+    for name in names:
+        try:
+            futures[name] = pool.submit(_task, name)
+        except BrokenProcessPool:  # a worker ended: the rest run again here
+            break
+    return futures
+
+
+def _collect(kind: str, futures: dict[str, Any]) -> dict[str, _Outcome]:
+    """Each result a worker sent. A skill whose worker ended has none (it runs again
+    here); a task that failed in any other way is that skill's engine error."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    found: dict[str, _Outcome] = {}
+    for name, future in futures.items():
+        try:
+            found[name] = future.result()
+        except BrokenProcessPool:
+            continue
+        except Exception as exc:  # not the skill (that is caught in the task): say so
+            found[name] = _Outcome(name, [], _failed(kind, name, exc), 0.0, False, ())
+    return found
+
+
+def _stop(pool: Any, clean: bool) -> None:
+    """Shut ``pool`` down; when the run did not finish cleanly, kill its workers and wait
+    at most ``_REAP_SECONDS`` for each, so none is left behind (or a zombie of PID 1)."""
+    if clean:
+        pool.shutdown(wait=True)
+        return
+    processes = list(pool._processes.values())
+    pool.kill_workers()
+    deadline = time.monotonic() + _REAP_SECONDS
+    for process in processes:
+        process.join(max(0.0, deadline - time.monotonic()))
+
+
+# ── in a worker process ──────────────────────────────────────────────────────
+
+_JOB: _Job | None = None  # set once per worker by ``_worker_start``
+_WORKER_SCOPE: AbstractContextManager[None] | None = None  # held for the worker's life
+
+
+def _worker_start(workers: int, parent: int, job: _Job) -> None:
+    """Once per worker: watch the parent, take a share of the limits, keep the job and
+    enter its selection's scope (the initializer and every task run on this thread)."""
+    global _JOB, _WORKER_SCOPE
+    threading.Thread(target=_watch_parent, args=(parent,), daemon=True).start()
+    membudget.set_process_share(workers)
+    _JOB, _WORKER_SCOPE = job, _scope(job.selection)
+    _WORKER_SCOPE.__enter__()
+
+
+def _watch_parent(parent: int) -> None:
+    """End this worker at once when the process that started it is gone (killed with no
+    chance to stop its workers): every supported OS reparents an orphan."""
+    while os.getppid() == parent:
+        time.sleep(_WATCH_SECONDS)
+    os._exit(1)
+
+
+def _task(name: str) -> _Outcome:
+    """Run the skill ``name`` of the job's map, as the parent would, and send back what it
+    gave, what it read, its AST signal and the selected files a truncated walk cut."""
+    job = _JOB
+    assert job is not None, "a skill task outside a worker"
+    fn = resolve(job.engine.skills)[name]
+    mark = run_scope.truncation_mark()
+    with file_scanner.record_reads() as reads, _audit(job.root, _enter(job.root)) as signal:
+        outcome = _call(job.engine.type, name, fn, job.root)
+    faults, tripped = signal
+    cut = _cut_paths(job.selection, mark)
+    return replace(outcome, reads=frozenset(reads), ast_faults=faults, tripped=tripped, cut=cut)
+
+
+def _cut_paths(selection: Selection, mark: int) -> frozenset[str]:
+    """The selected files a walk truncated since ``mark`` took and did not keep."""
+    if run_scope.truncation_mark() == mark:
+        return frozenset()
+    cut = run_scope.truncated_since(selection.root, mark)
+    return frozenset(str(path) for path in selection.files if cut(path))
 
 
 @cache
@@ -203,10 +445,15 @@ def _pool_faults() -> frozenset[str]:
     return frozenset(BREAKER_FAULTS) | (frozenset(get_args(FallbackReason)) - MEMOISED_REASONS)
 
 
-def _ast_fell_back(kind: str, files: dict) -> bool:
+def _ast_signal(files: dict) -> tuple[int, bool]:
+    """From an AST coverage snapshot: the files that fell back for a fault of the pool,
+    and whether its breaker tripped."""
+    return _pool_fault_files(files["fallback"]), bool(files["breaker_tripped"])
+
+
+def _ast_fell_back(kind: str, count: int, tripped: bool) -> bool:
     """Whether the AST tier fell back to regex for a fault of its pool; one line if so."""
-    count = _pool_fault_files(files["fallback"])
-    if not (count or files["breaker_tripped"]):
+    if not (count or tripped):
         return False
     note(f"{kind}: the AST tier fell back to regex for {count} file(s)")
     return True
@@ -249,13 +496,15 @@ def _under(path: str, root: Path) -> str:
         return ""
 
 
-def _unread(selection: Selection, mark: int) -> tuple[int, list[dict]]:
+def _unread(selection: Selection, mark: int, worker_cut: set[str]) -> tuple[int, list[dict]]:
     """The selected files this engine did not read: the count outside its file
-    set, and a ``not_scanned`` entry for each it should have read."""
+    set, and a ``not_scanned`` entry for each it should have read. A file is cut
+    when a walk here, or one in a worker (``worker_cut``), truncated it."""
     read = file_scanner.recorded_reads()
-    cut = run_scope.truncated_since(selection.root, mark)
+    here = run_scope.truncated_since(selection.root, mark)
     unread = [path for path in selection.files if str(path) not in read]
-    entries = list(_entries(unread, selection.root, cut))
+    entries = list(_entries(unread, selection.root,
+                            lambda path: here(path) or str(path) in worker_cut))
     return len(unread) - len(entries), entries
 
 

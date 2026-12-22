@@ -15,7 +15,9 @@ shared by every concurrent audit of the agent process (§4):
   re-pointed) is served but never stored, so no model is ever cached under a key its text
   does not belong to.
 * **Byte budget (D5)** = ``min(128 MB, 25 % of the deployment limit)`` (``pool``'s
-  ``model_cache_budget`` over feature 0103's one limit reader). LRU by ``bytes_estimate``,
+  ``model_cache_budget`` over feature 0103's one limit reader), read when the cache stores,
+  not at import, so a worker process's share (feature 0114 B1) applies; ``budget()`` reads
+  it. LRU by ``bytes_estimate``,
   the footprint a model's build made (A17): least-recent entries go, only as many as needed;
   a model heavier than the whole budget is served, never stored. Evicted models are dropped
   after the cache lock is, so no request waits on their teardown; an analysis refers to its
@@ -177,12 +179,25 @@ class ModelCache:
     """D5's one cache: a byte-budgeted LRU of immutable models and answers (§4.1 item 4),
     single-flight per key."""
 
-    def __init__(self, budget: int) -> None:
-        self.budget = budget
+    def __init__(self) -> None:
+        self._budget: int | None = None  # None: D5's share of the limit, read at each store
         self.bytes = 0
         self._lock = threading.Lock()
         self._models: OrderedDict[Key, _Entry] = OrderedDict()
         self._flights: dict[Key, _Flight] = {}
+
+    @property
+    def budget(self) -> int:
+        """The byte budget now: the one set, else D5's share of ``membudget``'s limit, read
+        at each store (feature 0114 B1: a worker's share applies however early this module
+        was imported)."""
+        if self._budget is not None:
+            return self._budget
+        return model_cache_budget(membudget.deployment_memory_limit())
+
+    @budget.setter
+    def budget(self, value: int | None) -> None:
+        self._budget = value
 
     def get(self, key: Key, build: Callable[..., Built], *args: Any) -> Outcome:
         """The model under ``key``, or ``build(*args)``'s outcome, built once however many
@@ -248,9 +263,10 @@ class ModelCache:
             return self._store(key, flight.outcome) if flight.keep else []
 
     def _store(self, key: Key, outcome: Outcome) -> list[Served]:
-        if not isinstance(outcome, _SERVED) or outcome.bytes_estimate > self.budget:
+        budget = self.budget
+        if not isinstance(outcome, _SERVED) or outcome.bytes_estimate > budget:
             return []
-        evicted = self._make_room(outcome.bytes_estimate)
+        evicted = self._make_room(outcome.bytes_estimate, budget)
         entry = self._models[key] = _Entry(key, outcome, outcome.bytes_estimate)
         self.bytes += entry.weight
         outcome.charge_to(partial(self._charge, weakref.ref(entry)))
@@ -271,13 +287,13 @@ class ModelCache:
         entry.weight += weight
         self.bytes += weight
         self._models.move_to_end(entry.key)
-        return self._make_room(0)
+        return self._make_room(0, self.budget)
 
-    def _make_room(self, weight: int) -> list[Served]:
+    def _make_room(self, weight: int, budget: int) -> list[Served]:
         """Evict least-recently-used entries — each weighs its model and its analysis' charge,
-        or its answer — until ``weight`` more fits the budget; what they served."""
+        or its answer — until ``weight`` more fits ``budget``; what they served."""
         evicted: list[Served] = []
-        while self._models and self.bytes + weight > self.budget:
+        while self._models and self.bytes + weight > budget:
             _, old = self._models.popitem(last=False)
             self.bytes -= old.weight
             evicted.append(old.served)
@@ -293,13 +309,13 @@ def _joined(found: Served | _Flight) -> Outcome | object:
     return found.outcome if found.settled else _REBOARD
 
 
-_CACHE = ModelCache(model_cache_budget(membudget.deployment_memory_limit()))
+_CACHE = ModelCache()
 
 
 def budget() -> int:
     """Feature 0114: the model cache's byte budget now, read from ``membudget`` when the cache
     stores (so a worker's share applies however early this module was imported)."""
-    raise NotImplementedError("0114: budget")
+    return _CACHE.budget
 
 
 def clear() -> None:

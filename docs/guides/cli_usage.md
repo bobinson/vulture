@@ -262,7 +262,9 @@ vulture prove /path/to/project --staging-url https://staging.example.com --max-i
 
 Check the current repository **offline**: no server, no API key, no network.
 It runs one or more engines on your machine with the bundled Python runtime
-and reads the working tree.
+and reads the working tree. On a selection of 64 files or more, a skill engine
+(`cwe`) runs its skills in parallel worker processes (at most 8, fewer when the
+CPU or memory limit is small); the report is the same as a run in one process.
 
 | Type | What it checks | Default gate |
 |------|----------------|--------------|

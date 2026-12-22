@@ -57,7 +57,7 @@ import time
 import weakref
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -134,8 +134,8 @@ def worker_count(limits: Limits) -> int:
     cache), and a fractional quota is never rounded up."""
     limit = limits.memory_limit
     caches = model_cache_budget(limit) + membudget.read_cache_budget(limit)
-    by_memory = (limit - limits.rss_now - caches) // WORKER_RESERVE
-    return membudget.clamp(1, min(int(limits.cpu_quota), by_memory), MAX_WORKERS)
+    return membudget.workers(replace(limits, memory_limit=limit - caches), WORKER_RESERVE,
+                             MAX_WORKERS)
 
 
 # ── the breaker (D10, D20) ───────────────────────────────────────────────────

@@ -9,15 +9,22 @@ Precedence, first source that yields a finite positive value:
 * memory: cgroup v2 ``memory.max`` -> cgroup v1 ``memory/memory.limit_in_bytes`` -> a finite
   ``RLIMIT_AS`` -> physical RAM (``sysconf``) -> 1 GB. ``"max"`` (v2) and the near-2**63 value
   v1 reports for "unlimited" both mean "no cgroup limit", never a limit;
-* CPU: cgroup v2 ``cpu.max`` ``"<quota> <period>"`` as ``quota / period``; ``"max"`` or an
-  absent file -> ``os.cpu_count()``.
+* CPU (feature 0114 C2): the SMALLEST of the cgroup v2 ``cpu.max`` quota (``"<quota>
+  <period>"`` as ``quota / period``), the cgroup v1 ``cpu/cpu.cfs_quota_us`` /
+  ``cpu/cpu.cfs_period_us`` quota and ``os.process_cpu_count()`` (the CPUs this process may run
+  on: ``taskset``, ``docker --cpuset-cpus``). A missing or unlimited source (``"max"``, ``-1``,
+  ``None``) is skipped; with none, ``os.cpu_count()`` (or 1).
 
 Each reader takes the cgroup ``root`` so tests stub the files, and reads it ONCE per root:
 the limits are platform facts, and every component that sizes itself from them sees the same
-values. ``rss_now`` and ``peak_rss`` are this process's own resident size, now and at its
+values. ``set_process_share(n)`` (feature 0114 B1) says this process is one of ``n`` worker
+processes: from then on both readers give the platform value divided by ``n`` (at least one
+CPU), so every budget sized from them (the read cache, the AST model cache, the AST pool) takes
+its share with no other change. ``workers`` is the one formula that turns ``Limits`` into a
+worker count. ``rss_now`` and ``peak_rss`` are this process's own resident size, now and at its
 peak, for the components that budget against the limit. Nothing here reads the environment
-(CLAUDE.md rule 6). A leaf: it imports ``functools``, ``os``, ``resource``, ``sys`` and
-``pathlib`` only.
+(CLAUDE.md rule 6). A leaf: it imports ``dataclasses``, ``functools``, ``os``, ``resource``,
+``sys`` and ``pathlib`` only.
 """
 
 from __future__ import annotations
@@ -67,17 +74,30 @@ def read_cache_budget(limit: int) -> int:
     return clamp(READ_CACHE_FLOOR, limit // READ_CACHE_SHARE, READ_CACHE_CEILING)
 
 
-@functools.cache
+# Feature 0114 B1: this process is one of this many worker processes (1: it is alone).
+_share = 1
+
+
 def deployment_memory_limit(root: Path = CGROUP_ROOT) -> int:
-    """The memory this process may use, in bytes (precedence in the module docstring)."""
-    found = (source(root) for source in _MEMORY_SOURCES)
-    return next(filter(None, found), FALLBACK_MEMORY)
+    """The memory this process may use, in bytes (precedence in the module docstring),
+    divided by this process's share."""
+    return _platform_memory(root) // _share
 
 
-@functools.cache
 def cpu_quota(root: Path = CGROUP_ROOT) -> float:
-    """The CPUs this process may use: the cgroup v2 quota, else ``os.cpu_count()``."""
-    return _cgroup_v2_cpu(root) or float(os.cpu_count() or 1)
+    """The CPUs this process may use (sources in the module docstring); with a share of
+    ``n`` workers, the platform quota divided by ``n``, never under one CPU."""
+    quota = _platform_cpu(root)
+    return quota if _share == 1 else max(1.0, quota / _share)
+
+
+def set_process_share(n: int) -> None:
+    """Feature 0114 B1: this process is one of ``n`` workers. From now on
+    ``deployment_memory_limit()`` is the platform limit divided by ``n`` and
+    ``cpu_quota()`` the platform quota divided by ``n`` (at least 1 CPU);
+    ``set_process_share(1)`` restores the platform values."""
+    global _share
+    _share = max(1, n)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,16 +122,10 @@ class Limits:
 
 def workers(limits: Limits, reserve: int, cap: int) -> int:
     """Feature 0114: how many worker processes ``limits`` allow, each taking ``reserve`` bytes:
-    ``clamp(1, min(int(cpu_quota), (memory_limit - rss_now) // reserve), cap)``."""
-    raise NotImplementedError("0114: workers")
-
-
-def set_process_share(n: int) -> None:
-    """Feature 0114 B1: this process is one of ``n`` workers. From now on
-    ``deployment_memory_limit()`` is the platform limit divided by ``n`` and
-    ``cpu_quota()`` the platform quota divided by ``n`` (at least 1 CPU);
-    ``set_process_share(1)`` restores the platform values."""
-    raise NotImplementedError("0114: set_process_share")
+    ``clamp(1, min(int(cpu_quota), (memory_limit - rss_now) // reserve), cap)``. A fractional
+    CPU quota is never rounded up."""
+    by_memory = (limits.memory_limit - limits.rss_now) // reserve
+    return clamp(1, min(int(limits.cpu_quota), by_memory), cap)
 
 
 def rss_now() -> int:
@@ -128,6 +142,20 @@ def peak_rss(who: int = resource.RUSAGE_SELF) -> int:
 
 
 # ── the sources ──────────────────────────────────────────────────────────────
+
+
+@functools.cache
+def _platform_memory(root: Path) -> int:
+    """The first memory source that yields a limit, read once per root."""
+    found = (source(root) for source in _MEMORY_SOURCES)
+    return next(filter(None, found), FALLBACK_MEMORY)
+
+
+@functools.cache
+def _platform_cpu(root: Path) -> float:
+    """The smallest CPU source that yields a quota, read once per root."""
+    found = [quota for source in _CPU_SOURCES if (quota := source(root))]
+    return min(found, default=float(os.cpu_count() or 1))
 
 
 def _fields(path: Path) -> list[str]:
@@ -180,3 +208,22 @@ _MEMORY_SOURCES = (
 def _cgroup_v2_cpu(root: Path) -> float | None:
     numbers = _positive_ints(root / "cpu.max")
     return numbers[0] / numbers[1] if numbers and len(numbers) == 2 else None
+
+
+def _cgroup_v1_cpu(root: Path) -> float | None:
+    quota = _positive_ints(root / "cpu" / "cpu.cfs_quota_us")
+    period = _positive_ints(root / "cpu" / "cpu.cfs_period_us")
+    return quota[0] / period[0] if quota and period else None
+
+
+def _cpu_affinity(_root: Path) -> float | None:
+    """The CPUs this process may run on (``None``: unknown)."""
+    count = os.process_cpu_count()
+    return float(count) if count else None
+
+
+_CPU_SOURCES = (
+    _cgroup_v2_cpu,
+    _cgroup_v1_cpu,
+    _cpu_affinity,
+)

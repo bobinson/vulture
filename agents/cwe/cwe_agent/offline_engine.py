@@ -2,4 +2,14 @@
 
 from shared.offline.skills_engine import SkillEngine
 
-ENGINE = SkillEngine("cwe_agent.skills:SKILL_MAP", default_gate="high")
+# Slowest first (total seconds over eight data-set repositories, feature 0114 A1).
+ORDER = (
+    "web_security", "data_handling", "cryptography", "input_validation", "injection",
+    "information_exposure", "access_control", "configuration", "dependency_security",
+    "catalog_generic", "resource_management", "authentication", "secrets", "error_handling",
+    "plaintext_transmission", "concurrency", "weak_entropy", "buffer_handling", "memory_safety",
+    "path_equivalence", "insufficient_logging", "workspace_autorun", "dangerous_function",
+    "uncaught_exception", "divide_by_zero",
+)
+
+ENGINE = SkillEngine("cwe_agent.skills:SKILL_MAP", default_gate="high", order=ORDER)
