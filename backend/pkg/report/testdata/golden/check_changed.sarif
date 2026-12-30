@@ -6,45 +6,105 @@
       "tool": {
         "driver": {
           "name": "vulture",
+          "semanticVersion": "0.0.0-test",
+          "informationUri": "https://github.com/bobinson/vulture",
           "rules": [
             {
               "id": "cbom.key_establishment.rsa",
+              "name": "cbom.key_establishment.rsa",
               "shortDescription": {
                 "text": "RSA-2048 key generation"
               },
+              "fullDescription": {
+                "text": "Class not_approved. Seen next to ***REDACTED*** in the same file."
+              },
               "help": {
-                "text": "Move key establishment to ML-KEM-1024."
+                "text": "Move key establishment to ML-KEM-1024.",
+                "markdown": "Move key establishment to ML-KEM-1024.\n\nSuppress with `# nosec` on the line.\n\n[CWE-326](https://cwe.mitre.org/data/definitions/326.html)"
+              },
+              "properties": {
+                "precision": "medium",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "CWE-326",
+                  "cbom"
+                ]
               }
             },
             {
               "id": "cbom.protocol.tls",
+              "name": "cbom.protocol.tls",
               "shortDescription": {
                 "text": "TLS 1.0 enabled"
               },
+              "fullDescription": {
+                "text": "Class broken. Rotate the token ***REDACTED*** found nearby."
+              },
               "help": {
-                "text": "Disable TLS below 1.2; rotate ***REDACTED***."
+                "text": "Disable TLS below 1.2; rotate ***REDACTED***.",
+                "markdown": "Disable TLS below 1.2; rotate ***REDACTED***.\n\nSuppress with `# nosec` on the line.\n\n[CWE-327](https://cwe.mitre.org/data/definitions/327.html)"
+              },
+              "properties": {
+                "precision": "medium",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "CWE-327",
+                  "cbom"
+                ]
               }
             },
             {
               "id": "cbom.signature.ecdsa",
+              "name": "cbom.signature.ecdsa",
               "shortDescription": {
                 "text": "ECDSA-P256 signature"
               },
+              "fullDescription": {
+                "text": "Class cnsa1_interim."
+              },
               "help": {
-                "text": "Move signatures to ML-DSA-87."
+                "text": "Move signatures to ML-DSA-87.",
+                "markdown": "Move signatures to ML-DSA-87.\n\nSuppress with `# nosec` on the line."
+              },
+              "properties": {
+                "precision": "medium",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "pqc.signature",
+                  "cbom"
+                ]
               }
             },
             {
               "id": "cbom.certificate.rsa",
+              "name": "cbom.certificate.rsa",
               "shortDescription": {
                 "text": "\u003cscript\u003ealert(1)\u003c/script\u003e Certificate"
               },
+              "fullDescription": {
+                "text": "\u003cb\u003ebold\u003c/b\u003e description"
+              },
               "help": {
-                "text": "Confirm the use."
+                "text": "Confirm the use.",
+                "markdown": "Confirm the use.\n\nSuppress with `# nosec` on the line."
+              },
+              "properties": {
+                "precision": "medium",
+                "tags": [
+                  "security",
+                  "pqc.certificate",
+                  "cbom"
+                ]
               }
             }
           ]
         }
+      },
+      "automationDetails": {
+        "id": "vulture-check/base/"
       },
       "invocations": [
         {
@@ -66,7 +126,8 @@
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 12
+                  "startLine": 12,
+                  "endLine": 12
                 }
               }
             }
@@ -90,7 +151,8 @@
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 5
+                  "startLine": 5,
+                  "endLine": 5
                 }
               }
             }
@@ -114,7 +176,8 @@
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 40
+                  "startLine": 40,
+                  "endLine": 40
                 }
               }
             }
@@ -138,7 +201,8 @@
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 88
+                  "startLine": 88,
+                  "endLine": 88
                 }
               }
             }
@@ -162,7 +226,8 @@
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 1
+                  "startLine": 1,
+                  "endLine": 1
                 }
               }
             }
