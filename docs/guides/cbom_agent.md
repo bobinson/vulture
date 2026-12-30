@@ -440,7 +440,7 @@ vulture check --types cbom --output text \
 ```
 
 Full flag list and exit codes: [cli_usage.md](cli_usage.md#vulture-check).
-CI examples: [ci_integration.md](ci_integration.md#offline-pqc-check-vulture-check).
+CI examples: [ci_integration.md](ci_integration.md#offline-check-vulture-check).
 
 ---
 
@@ -529,7 +529,8 @@ In `vulture check`, an engine failure is exit 2, never a pass.
   imports. A SIWE `.verify(` counts only on a `SiweMessage`. sr25519, Keccak-256, WebCrypto (`crypto.subtle`), JS
   password hashing and key derivation, and other ecosystems' Ethereum libraries
   are not covered.
-- `vulture check` runs one engine (`cbom`) for now.
+- `vulture check` runs the offline engines `cwe` and `cbom`
+  (`--types cwe,cbom` runs both; a site both report is shown once, naming both).
 
 ## See also
 

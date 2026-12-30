@@ -4,9 +4,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
+from shared.lazy_exports import lazy_tools
 from shared.tools.cookie_attributes import (
     SAFE_HTTPONLY,
     SAFE_SAMESITE,
@@ -1092,4 +1091,4 @@ _FILE_RULES = (
 )
 
 
-check_web_security_tool = function_tool(check_web_security)
+__getattr__ = lazy_tools(globals(), {"check_web_security_tool": "check_web_security"})

@@ -13,11 +13,11 @@ on:
       pbs_version:
         description: "python-build-standalone tag (e.g. 20240814)"
         required: true
-        default: "20261021"
+        default: "20261215"
       python_version:
-        description: "Python version (e.g. 3.12.15)"
+        description: "Python version (e.g. 3.14.11)"
         required: true
-        default: "3.12.15"
+        default: "3.14.11"
 
 permissions:
   contents: write     # release upload

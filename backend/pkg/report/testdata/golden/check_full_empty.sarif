@@ -6,8 +6,13 @@
       "tool": {
         "driver": {
           "name": "vulture",
+          "semanticVersion": "0.0.0-test",
+          "informationUri": "https://github.com/bobinson/vulture",
           "rules": []
         }
+      },
+      "automationDetails": {
+        "id": "vulture-check/full/"
       },
       "invocations": [
         {

@@ -23,7 +23,7 @@ Frontend (React SPA + Vite) → SSE/REST → Go Backend → HTTP/SSE → Python 
 - **Go Backend** (`backend/`): Orchestrator. Receives audit requests, manages sources (git clone / local path), dispatches to Python agents concurrently, aggregates SSE streams, serves structured SSE events to frontend. PostgreSQL (pgvector) for production, SQLite fallback for local dev.
 - **Python Agents** (`agents/`): Each audit type (chaos, owasp, soc2) is a separate FastAPI microservice using OpenAI Agents SDK + LiteLLM. Shared library in `agents/shared/`.
 - **Frontend** (`frontend/`): React SPA (Vite) + Tailwind + react-i18next. Plain React with native EventSource for SSE streaming. Look and feel must be elegant like https://agentation.dev — intuitive, simple, elegant. Warm cream theme, compact sidebar, terminal-style agent output.
-- **CLI** (`cli/`): Go CLI binary for headless audit execution (`vulture scan`, `vulture status`, `vulture results`), and `vulture check --types cbom`: an offline check of the current repository (no server, no API key, no network) that runs the agent's engine in the bundled Python runtime; alert-only (exit 0) unless `--exit-on <severity>`; whole repository by default, `--changed` / `--base` / named files opt-in. `--output FORMAT[=PATH]` (repeatable, at most one to stdout): `check` writes text, json (`vulture-check/1`), sarif, html, md, cyclonedx, csv; `scan` takes text, json, sarif, html, md, plus cyclonedx and csv when `--types` names `cbom` (exit 2 otherwise); an unknown value warns and falls back to text. Default `--types` lists never include an explicit-only agent; usage lines print them as "opt-in: cbom".
+- **CLI** (`cli/`): Go CLI binary for headless audit execution (`vulture scan`, `vulture status`, `vulture results`), and `vulture check --types cwe|cbom` (or both, `cwe,cbom`): an offline check of the current repository (no server, no API key, no network) that runs the agents' engines in the bundled Python runtime (on 64 or more selected files a skill engine runs its skills in up to 8 worker processes; same report). Each engine has its own default gate: `cwe` blocks at high (exit 1), `cbom` is alert-only; `--exit-on <severity>` sets one floor for every engine and `--exit-on none` turns every gate off. Whole repository by default, `--changed` / `--base` / named files opt-in (names after `--` are always files). A site that cwe and cbom both report is shown once, naming both engines (json keeps every row; more pairs are one data line, `OfflineFoldGroups`). `--baseline FILE` lets only new findings block (`--write-baseline FILE` records one); the whole run is bounded by `VULTURE_AGENT_MAX_AUDIT_SECONDS` (exit 2 past it). The shipped pre-commit hook (`.pre-commit-hooks.yaml`, id `vulture-check`) runs `vulture check --types cwe --exit-on high --` on the files pre-commit passes. `--output FORMAT[=PATH]` (repeatable; only one may go to stdout): `check` writes text, json (`vulture-check/1`), sarif, html, md, github, gitlab, junit, cyclonedx, csv; `scan` keeps its own list: text, json, sarif, html, md, plus cyclonedx and csv when `--types` names `cbom` (exit 2 otherwise); an unknown value warns and falls back to text. Default `--types` lists never include an explicit-only agent; usage lines print them as "opt-in: cbom".
 - **Deployment**: `docker compose` with all services (PostgreSQL, backend, 9 agents, frontend).
 
 ### Deployment Modes
@@ -44,7 +44,7 @@ Mode A is the default when you clone the repo. No new env vars are required; all
 
 ```
 vulture/
-  backend/  # Go 1.26+ backend
+  backend/  # Go 1.27+ backend
     cmd/vulture/  # Entry point (serve, local_start, status, scan, version)
     internal/
       handler/  # HTTP handlers (audit, source, stream, auth, memory, agent, filesystem, health)
@@ -61,7 +61,7 @@ vulture/
       fileutil/  # File tree walking
     internal/repository/migrations/  # SQL migrations + auto-runner (`//go:embed`)
     test/e2e/  # Go E2E tests
-  agents/  # Python 3.12+
+  agents/  # Python 3.14+
     shared/  # Common library
       shared/
         audit_runner.py  # Combined skill+LLM audit pipeline
@@ -145,6 +145,9 @@ make test  # Run all tests (Go + Python + Frontend)
 make e2e  # Run E2E test suites
 make coverage  # Measure + report test coverage
 make complexity  # Enforce cyclomatic complexity < 5 on product code (ratchet; see rule 4)
+make coverage-gate  # 100% coverage of the files in scripts/coverage-gate.txt
+make e2e-ui  # Playwright specs in Chrome, Firefox and WebKit (docker)
+make install-matrix  # `vulture check` on 7 distros from the release tarball (TYPES=a,b narrows)
 make lint  # Lint all components
 make docker-up  # Start full stack via docker compose
 make docker-down  # Stop all services
@@ -241,7 +244,7 @@ These rules are mandatory for all code in this project:
 - Use `golangci-lint` for linting, `gocyclo` for complexity checks
 
 ### Python (agents/)
-- Python 3.12+, type hints on all functions
+- Python 3.14+, type hints on all functions
 - Use `@function_tool` decorator for agent tools
 - Agent definitions in `agent.py`, skills in `skills/` subdirectory
 - **Each agent MUST have a `SKILLS.md`** documenting its precise capabilities, skill definitions, and attributes. This is a core requirement — agents without a SKILLS.md are incomplete.
@@ -449,7 +452,7 @@ VULTURE_LLM_QUOTE_MAX_DELTA=200  # Absolute ceiling, in lines, on how far re-anc
 VULTURE_LLM_QUOTE_NEAR_MISS_MIN=0.6  # Similarity at or above which a non-matching window is `near_miss` rather than `absent` — the model reformatted rather than invented.
 
 VULTURE_FINDING_WINDOW_PARITY=true  # Records WHY a finding has no code window, as a zero-weight `window` check inside the existing `validation` blob: inherited / rollup_parent / no_code_location / unreadable / no_line / present / out_of_range (= the anchor stamp's `past_eof`: the file was read but the cited line is past its end, so the row gets no window and keeps no snippet).
-VULTURE_AGENT_MAX_AUDIT_SECONDS=900  # whole-audit wall-clock ceiling (skill+generate+L5); backstops disconnect cancellation. Keep this at or below VULTURE_AGENT_PROXY_TIMEOUT_SEC - VULTURE_LLM_CALL_TIMEOUT_SEC. 0 disables
+VULTURE_AGENT_MAX_AUDIT_SECONDS=900  # whole-audit wall-clock ceiling (skill+generate+L5); backstops disconnect cancellation. Also bounds a whole offline `vulture check` run (exit 2, no output, past it). Keep this at or below VULTURE_AGENT_PROXY_TIMEOUT_SEC - VULTURE_LLM_CALL_TIMEOUT_SEC. 0 disables
 VULTURE_LLM_CALL_TIMEOUT_SEC=  # per-LLM-call/per-batch timeout so a hung model can't starve the between-batch cancel/deadline checks. Through the broker the deadline starts when a request is admitted to a provider slot (16 per provider); a request queues for a slot for at most this long, and past that, or past 4 waiters per slot, the broker answers rate_limited with Retry-After; the caller's own timeout still includes the wait. Budget leases are sized from it, and a failed request releases its lease at once
 VULTURE_AUDIT_EXECUTOR_WORKERS=8  # dedicated audit-producer thread pool size = per-agent concurrent-audit cap
 VULTURE_AGENT_PORT=8001  # Service port (varies per agent)

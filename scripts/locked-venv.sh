@@ -51,7 +51,7 @@ install() {
     # count a package outside the venv as already installed.
     PYTHONNOUSERSITE=1 PYTHONPATH='' "$py" -m pip --python "$venv/bin/python" install \
         --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$lock" \
-        || die "installing $lock failed (above). It needs pip >= 22.3 (for --python) and a wheel of every pin for this Python; the lockfiles target Python 3.12."
+        || die "installing $lock failed (above). It needs pip >= 22.3 (for --python) and a wheel of every pin for this Python; the lockfiles target Python 3.14."
     cp "$lock" "$stamp"
 }
 

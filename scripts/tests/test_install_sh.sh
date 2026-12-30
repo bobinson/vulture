@@ -83,7 +83,7 @@ make_pip "$SHIMBIN/pip3"
 # Contract env-vars exercised by these tests (per 0055 LLD §4.3):
 #   VULTURE_USE_SYSTEM_PYTHON (1|true)  — opt in to the system-Python branch
 #   VULTURE_PYTHON                      — explicit interpreter path/name
-#   VULTURE_PY_MIN_MINOR (default 12)   — minimum acceptable 3.x minor
+#   VULTURE_PY_MIN_MINOR (default 14)   — minimum acceptable 3.x minor
 #
 # The shim faithfully answers every interpreter call install.sh's
 # detect_system_python / create_system_venv / install_deps_system_venv make:
@@ -91,15 +91,15 @@ make_pip "$SHIMBIN/pip3"
 #   * version gate (§4.4): the installer asks the interpreter itself via
 #     `sys.version_info` — it runs `<py> - <minor>` with a heredoc script on
 #     stdin (argv[1] = required minor).  The shim reports its version from the
-#     FAKE_PYVER env (e.g. 3.12 / 3.13 / 3.11) and exits 0 iff
+#     FAKE_PYVER env (e.g. 3.14 / 3.13 / 3.15) and exits 0 iff
 #     major==3 && minor>=argv1, mirroring py_version_ok.  It also handles the
-#     `-c 'import sys; assert sys.version_info[:2] >= (3,12)'` self-check.
+#     `-c 'import sys; assert sys.version_info[:2] >= (3,14)'` self-check.
 #
 #   * capability probe (§4.5): `<py> -c 'import venv, ensurepip'` succeeds.
 #
 #   * venv build (§4.5): `<py> -m venv [--copies] DIR` materialises
 #       DIR/bin/python3          (interpreter recorder, honours FAKE_PYVER)
-#       DIR/bin/python3.12        (same recorder; the Go-expected name)
+#       DIR/bin/python3.14        (same recorder; the Go-expected name)
 #       DIR/bin/pip               (argv recorder -> $VENV_PIP_LOG)
 #       DIR/pyvenv.cfg            (so a venv-at-path assert can key on it)
 #
@@ -125,8 +125,8 @@ make_python() {
 printf '%s ' "\$@" >> "${PY_DETECT_LOG}"
 printf '\n' >> "${PY_DETECT_LOG}"
 
-# Resolve our version from FAKE_PYVER (default 3.12).  major.minor only.
-_ver="\${FAKE_PYVER:-3.12}"
+# Resolve our version from FAKE_PYVER (default 3.14).  major.minor only.
+_ver="\${FAKE_PYVER:-3.14}"
 _major=\${_ver%%.*}
 _minor=\${_ver#*.}
 case "\$_minor" in *.*) _minor=\${_minor%%.*} ;; esac
@@ -156,11 +156,11 @@ case "\$1" in
     ;;
   -c)
     # In-line code: capability probe ('import venv, ensurepip'), version
-    # self-check ('assert sys.version_info[:2] >= (3,12)'), or import probe.
+    # self-check ('assert sys.version_info[:2] >= (3,14)'), or import probe.
     _code="\${2:-}"
     case "\$_code" in
       *version_info*)
-        if [ "\$_major" = "3" ] && [ "\$_minor" -ge 12 ]; then exit 0; fi
+        if [ "\$_major" = "3" ] && [ "\$_minor" -ge 14 ]; then exit 0; fi
         exit 1
         ;;
       *) exit 0 ;;   # import venv,ensurepip / generic import -> OK
@@ -176,8 +176,8 @@ case "\$1" in
         # pyvenv.cfg marks a real venv (venv-at-path assertion).
         printf 'home = %s\nversion = %s\n' "\$0" "\$_ver" > "\$_dir/pyvenv.cfg"
         # Interpreter recorders inside the venv (honour FAKE_PYVER): copy this
-        # very shim so the venv python3/python3.12 behave identically.
-        for _n in python3 python3.12 python; do
+        # very shim so the venv python3/python3.14 behave identically.
+        for _n in python3 python3.14 python; do
             cp "\$0" "\$_dir/bin/\$_n"
             chmod +x "\$_dir/bin/\$_n"
         done
@@ -939,14 +939,14 @@ reset_py_logs() { : > "$PY_DETECT_LOG"; : > "$VENV_PIP_LOG"; }
 # test can construct a PATH that does (or does not) expose a system python.
 PYBIN="$SANDBOX/pybin"
 mkdir -p "$PYBIN"
-make_python "$PYBIN/python3.12"
+make_python "$PYBIN/python3.14"
 make_python "$PYBIN/python3"
 
 # ---------------------------------------------------------------------------
 # U1 — explicit-off-no-build (regression lock).
 # RECONCILED for the v3 AUTO-detect default: under the new tri-state
 # VULTURE_USE_SYSTEM_PYTHON semantics, an UNSET flag means AUTO (opt in when a
-# hashed lockfile + python>=3.12 are present — see U-auto1), so "no opt-in =>
+# hashed lockfile + Python 3.14 are present — see U-auto1), so "no opt-in =>
 # no build" is now expressed via the EXPLICIT-OFF value (=0). The original U1
 # intent (no opt-in => CLI-only, python/venv shims NEVER invoked) is preserved
 # verbatim; only the trigger moves from `unset` to `=0`. The unset/AUTO case is
@@ -978,7 +978,7 @@ test_u1_default_off
 
 # ---------------------------------------------------------------------------
 # U2 — detects-and-uses-system-python.
-# Flag on, hashed reqs, py3.12 shim on PATH -> resolves python, builds venv,
+# Flag on, hashed reqs, py3.14 shim on PATH -> resolves python, builds venv,
 # runs the venv-pip (its argv log is non-empty).
 # ---------------------------------------------------------------------------
 test_u2_detect_and_use() {
@@ -990,7 +990,7 @@ test_u2_detect_and_use() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps
     ' >/dev/null 2>&1
@@ -1007,7 +1007,7 @@ test_u2_detect_and_use
 # ---------------------------------------------------------------------------
 # U3 — venv-at-expected-runtime-path.
 # The venv must be created at exactly $VULTURE_HOME/runtime/python (assert
-# pyvenv.cfg + the shim-created bin/python3.12 there).
+# pyvenv.cfg + the shim-created bin/python3.14 there).
 # ---------------------------------------------------------------------------
 test_u3_venv_path() {
     name="U3-venv-at-expected-path"
@@ -1018,24 +1018,24 @@ test_u3_venv_path() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps
     ' >/dev/null 2>&1
     detail=""
     [ -f "$h/runtime/python/pyvenv.cfg" ] || detail="$detail no pyvenv.cfg at runtime/python;"
-    [ -x "$h/runtime/python/bin/python3.12" ] || detail="$detail no bin/python3.12 at runtime/python;"
+    [ -x "$h/runtime/python/bin/python3.14" ] || detail="$detail no bin/python3.14 at runtime/python;"
     if [ -z "$detail" ]; then pass "$name"
     else fail "$name" "venv not built at \$VULTURE_HOME/runtime/python: $detail"; fi
 }
 test_u3_venv_path
 
 # ---------------------------------------------------------------------------
-# U4 — version-gate-rejects-3.11.
-# FAKE_PYVER=3.11 -> err (non-zero) mentioning 3.12; no venv, no pip.
+# U4 — version-gate-rejects-3.13.
+# FAKE_PYVER=3.13 -> err (non-zero) mentioning 3.14; no venv, no pip.
 # ---------------------------------------------------------------------------
-test_u4_reject_311() {
-    name="U4-version-gate-rejects-3.11"
+test_u4_reject_313() {
+    name="U4-version-gate-rejects-3.13"
     if [ "$SEAM_OK" -ne 1 ]; then fail "$name" "install_python_deps unreachable: seam absent"; return; fi
     h=$(setup_sys_home "$SANDBOX/u4-home")
     reset_py_logs
@@ -1043,58 +1043,56 @@ test_u4_reject_311() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.11
+        FAKE_PYVER=3.13
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps 2>&1
     ')
     rc=$?
     detail=""
-    [ "$rc" -ne 0 ] || detail="$detail expected non-zero (refuse) on 3.11 got rc=0;"
-    printf '%s' "$out" | grep -q '3\.12' || detail="$detail refusal did not mention 3.12;"
-    [ -f "$h/runtime/python/pyvenv.cfg" ] && detail="$detail venv built despite 3.11;"
-    [ -s "$VENV_PIP_LOG" ] && detail="$detail venv-pip invoked despite 3.11;"
+    [ "$rc" -ne 0 ] || detail="$detail expected non-zero (refuse) on 3.13 got rc=0;"
+    printf '%s' "$out" | grep -q '3\.14' || detail="$detail refusal did not mention 3.14;"
+    [ -f "$h/runtime/python/pyvenv.cfg" ] && detail="$detail venv built despite 3.13;"
+    [ -s "$VENV_PIP_LOG" ] && detail="$detail venv-pip invoked despite 3.13;"
     if [ -z "$detail" ]; then pass "$name"
     else fail "$name" "version gate absent: $detail"; fi
 }
-test_u4_reject_311
+test_u4_reject_313
 
 # ---------------------------------------------------------------------------
-# U5 — version-gate-accepts-3.12-and-3.13 (>=, not ==).
-# Both 3.12 and 3.13 hosts must proceed to a venv build.
+# U5 — version-gate-accepts-3.14.
+# A 3.14 host must proceed to a venv build.
 # ---------------------------------------------------------------------------
-test_u5_accept_312_313() {
-    name="U5-version-gate-accepts-3.12-and-3.13"
+test_u5_accept_314() {
+    name="U5-version-gate-accepts-3.14"
     if [ "$SEAM_OK" -ne 1 ]; then fail "$name" "install_python_deps unreachable: seam absent"; return; fi
+    h=$(setup_sys_home "$SANDBOX/u5-home")
+    reset_py_logs
+    run_in_install '
+        PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
+        VULTURE_HOME="'"$h"'"
+        VULTURE_USE_SYSTEM_PYTHON=1
+        FAKE_PYVER=3.14
+        export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
+        install_python_deps
+    ' >/dev/null 2>&1
+    rc=$?
     detail=""
-    for v in 3.12 3.13; do
-        h=$(setup_sys_home "$SANDBOX/u5-home-$v")
-        reset_py_logs
-        run_in_install '
-            PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
-            VULTURE_HOME="'"$h"'"
-            VULTURE_USE_SYSTEM_PYTHON=1
-            FAKE_PYVER='"$v"'
-            export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
-            install_python_deps
-        ' >/dev/null 2>&1
-        rc=$?
-        [ "$rc" -eq 0 ] || detail="$detail [$v] rc=$rc;"
-        [ -f "$h/runtime/python/pyvenv.cfg" ] || detail="$detail [$v] no venv built;"
-    done
+    [ "$rc" -eq 0 ] || detail="$detail rc=$rc;"
+    [ -f "$h/runtime/python/pyvenv.cfg" ] || detail="$detail no venv built;"
     if [ -z "$detail" ]; then pass "$name"
-    else fail "$name" "version gate not >= (rejected an accepted minor): $detail"; fi
+    else fail "$name" "version gate rejected the supported version: $detail"; fi
 }
-test_u5_accept_312_313
+test_u5_accept_314
 
 # ---------------------------------------------------------------------------
-# U-maxgate — version-gate-rejects-3.14 (the agent closure caps at <3.14:
-# litellm Requires-Python <3.14). REQUIRE mode (opt-in) + FAKE_PYVER=3.14 ->
-# err (non-zero) mentioning the supported 3.12/3.13 range; no venv, no pip.
-# Regression for the darwin-amd64 smoke-install failure where AUTO picked the
-# runner's python3.14 and the hash-pinned litellm had no 3.14 distribution.
+# U-maxgate — version-gate-rejects-3.15 (the agent closure caps at <3.15:
+# litellm Requires-Python <3.15). REQUIRE mode (opt-in) + FAKE_PYVER=3.15 ->
+# err (non-zero) mentioning the supported 3.14 range; no venv, no pip.
+# Regression for the darwin-amd64 smoke-install failure where AUTO picked a
+# runner Python that the hash-pinned litellm had no distribution for.
 # ---------------------------------------------------------------------------
-test_umax_reject_314() {
-    name="U-maxgate-version-gate-rejects-3.14"
+test_umax_reject_315() {
+    name="U-maxgate-version-gate-rejects-3.15"
     if [ "$SEAM_OK" -ne 1 ]; then fail "$name" "install_python_deps unreachable: seam absent"; return; fi
     h=$(setup_sys_home "$SANDBOX/umax-home")
     reset_py_logs
@@ -1102,48 +1100,48 @@ test_umax_reject_314() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.14
+        FAKE_PYVER=3.15
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps 2>&1
     ')
     rc=$?
     detail=""
-    [ "$rc" -ne 0 ] || detail="$detail expected non-zero (refuse) on 3.14 got rc=0;"
-    printf '%s' "$out" | grep -q '3\.13' || detail="$detail refusal did not mention the 3.13 ceiling;"
-    [ -f "$h/runtime/python/pyvenv.cfg" ] && detail="$detail venv built despite 3.14;"
-    [ -s "$VENV_PIP_LOG" ] && detail="$detail venv-pip invoked despite 3.14;"
+    [ "$rc" -ne 0 ] || detail="$detail expected non-zero (refuse) on 3.15 got rc=0;"
+    printf '%s' "$out" | grep -q '3\.14' || detail="$detail refusal did not mention 3.14, the supported version;"
+    [ -f "$h/runtime/python/pyvenv.cfg" ] && detail="$detail venv built despite 3.15;"
+    [ -s "$VENV_PIP_LOG" ] && detail="$detail venv-pip invoked despite 3.15;"
     if [ -z "$detail" ]; then pass "$name"
     else fail "$name" "max version gate absent: $detail"; fi
 }
-test_umax_reject_314
+test_umax_reject_315
 
 # ---------------------------------------------------------------------------
-# U-auto-max — AUTO (flag unset) on a host whose only Python is 3.14 ->
+# U-auto-max — AUTO (flag unset) on a host whose only Python is 3.15 ->
 # SOFT CLI-only (rc 0, no venv, no pip, CLI-only note). AUTO must NOT abort the
 # whole install just because the sole interpreter is above the closure ceiling.
 # ---------------------------------------------------------------------------
-test_uauto_max_cli_only_on_314() {
-    name="U-auto-max-cli-only-on-3.14"
+test_uauto_max_cli_only_on_315() {
+    name="U-auto-max-cli-only-on-3.15"
     if [ "$SEAM_OK" -ne 1 ]; then fail "$name" "install_python_deps unreachable: seam absent"; return; fi
     h=$(setup_sys_home "$SANDBOX/uauto-max-home")
     reset_py_logs
     out=$(run_in_install '
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
-        FAKE_PYVER=3.14
+        FAKE_PYVER=3.15
         export PATH VULTURE_HOME FAKE_PYVER
         install_python_deps 2>&1
     ')
     rc=$?
     detail=""
     [ "$rc" -eq 0 ] || detail="$detail expected rc 0 (soft CLI-only) got rc=$rc;"
-    [ -f "$h/runtime/python/pyvenv.cfg" ] && detail="$detail venv built on 3.14 under AUTO;"
-    [ -s "$VENV_PIP_LOG" ] && detail="$detail venv-pip invoked on 3.14 under AUTO;"
+    [ -f "$h/runtime/python/pyvenv.cfg" ] && detail="$detail venv built on 3.15 under AUTO;"
+    [ -s "$VENV_PIP_LOG" ] && detail="$detail venv-pip invoked on 3.15 under AUTO;"
     printf '%s' "$out" | grep -Eqi 'cli|docker' || detail="$detail no CLI-only note;"
     if [ -z "$detail" ]; then pass "$name"
-    else fail "$name" "AUTO did not degrade to CLI-only on 3.14: $detail"; fi
+    else fail "$name" "AUTO did not degrade to CLI-only on 3.15: $detail"; fi
 }
-test_uauto_max_cli_only_on_314
+test_uauto_max_cli_only_on_315
 
 # ---------------------------------------------------------------------------
 # U6 — explicit-interpreter-path.
@@ -1167,7 +1165,7 @@ test_u6_explicit_interp() {
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
         VULTURE_PYTHON="'"$explicit"'"
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON VULTURE_PYTHON FAKE_PYVER
         install_python_deps
     ' >/dev/null 2>&1
@@ -1234,7 +1232,7 @@ test_u8_failclosed_no_lockfile() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps 2>&1
     ')
@@ -1262,7 +1260,7 @@ test_u9_require_hashes() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         VULTURE_PIP_INDEX_URL="https://pypi.org/simple"
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER VULTURE_PIP_INDEX_URL
         install_python_deps
@@ -1293,7 +1291,7 @@ test_u10_http_trusted() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         VULTURE_PIP_INDEX_URL="http://mirror:8080/simple"
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER VULTURE_PIP_INDEX_URL
         install_python_deps
@@ -1325,7 +1323,7 @@ test_u11_idempotent() {
             PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
             VULTURE_HOME="'"$h"'"
             VULTURE_USE_SYSTEM_PYTHON=1
-            FAKE_PYVER=3.12
+            FAKE_PYVER=3.14
             export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
             install_python_deps
         ' >/dev/null 2>&1
@@ -1360,7 +1358,7 @@ test_u12_bundled_wins() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=1
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps
     ' >/dev/null 2>&1
@@ -1393,14 +1391,14 @@ test_cleanup_returns_zero
 # v3 — AUTO-detect system Python (tri-state VULTURE_USE_SYSTEM_PYTHON).
 #
 # New DEFAULT (flag UNSET/empty) is AUTO: if a hashed lockfile AND a host
-# Python >= 3.12 are present, the system-Python venv is built and deps
+# Python 3.14 are present, the system-Python venv is built and deps
 # installed; otherwise a clean CLI-only fall-through (exit 0, no error).
 # Tri-state: "0"/"false"/"no" DISABLE -> CLI-only; "1"/"true" REQUIRE ->
 # strict (errors on missing python/lockfile); unset/empty -> AUTO.
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
-# U-auto1 — unset flag + hashed lockfile + python>=3.12 on PATH -> venv built
+# U-auto1 — unset flag + hashed lockfile + Python 3.14 on PATH -> venv built
 # and the venv-pip install is invoked (AUTO opts IN automatically).
 # ---------------------------------------------------------------------------
 test_uauto1_auto_builds() {
@@ -1412,7 +1410,7 @@ test_uauto1_auto_builds() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         unset VULTURE_USE_SYSTEM_PYTHON
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME FAKE_PYVER
         install_python_deps
     ' >/dev/null 2>&1
@@ -1469,7 +1467,7 @@ test_uauto3_disabled() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         VULTURE_USE_SYSTEM_PYTHON=0
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME VULTURE_USE_SYSTEM_PYTHON FAKE_PYVER
         install_python_deps 2>&1
     ')
@@ -1530,7 +1528,7 @@ test_uauto5_auto_hashless_soft() {
         PATH="'"$PYBIN"':'"$SHIMBIN"':'"$PATH"'"
         VULTURE_HOME="'"$h"'"
         unset VULTURE_USE_SYSTEM_PYTHON
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export PATH VULTURE_HOME FAKE_PYVER
         install_python_deps 2>&1
     ')
@@ -1595,9 +1593,9 @@ test_env_seeds_plugins_and_port
 # ---------------------------------------------------------------------------
 # U14 — bundled-deps-present -> SKIP pip install (offline/idempotent).
 # Tier B ships a PBS interpreter with the agent deps PRE-INSTALLED at build, so
-# the bundled python3.12 can already `import uvicorn`. The bundled branch must
+# the bundled python3.14 can already `import uvicorn`. The bundled branch must
 # detect that and SKIP the pip install entirely (zero egress, re-run no-op).
-# Setup: bundled pip recorder + a bundled python3.12 whose `-c "import uvicorn"`
+# Setup: bundled pip recorder + a bundled python3.14 whose `-c "import uvicorn"`
 # succeeds (the make_python shim returns 0 for generic imports). Assert: rc 0
 # AND the bundled pip was NEVER invoked.
 # ---------------------------------------------------------------------------
@@ -1608,11 +1606,11 @@ test_u14_bundled_deps_skip() {
     write_hashed_reqs "$h/runtime/agents/requirements-frozen.txt"
     make_pip "$h/runtime/python/bin/pip"
     # Bundled interpreter whose `import uvicorn` succeeds (offline-ready build).
-    make_python "$h/runtime/python/bin/python3.12"
+    make_python "$h/runtime/python/bin/python3.14"
     : > "$PIP_LOG"
     out=$(run_in_install '
         VULTURE_HOME="'"$h"'"
-        FAKE_PYVER=3.12
+        FAKE_PYVER=3.14
         export VULTURE_HOME FAKE_PYVER
         install_python_deps 2>&1
     ')
@@ -1624,6 +1622,33 @@ test_u14_bundled_deps_skip() {
     else fail "$name" "bundled-deps-present did not skip pip: $detail out=$(printf '%s' "$out" | tr '\n' '|' | cut -c1-120)"; fi
 }
 test_u14_bundled_deps_skip
+
+# ---------------------------------------------------------------------------
+# U14b — a release from before Python 3.14 ships bin/python3 and bin/python3.12
+# but no bin/python3.14. This script can still install it (VULTURE_VERSION,
+# FALLBACK_TAG), so its ready-made runtime must be used offline, untouched.
+# ---------------------------------------------------------------------------
+test_u14b_older_bundle_skip() {
+    name="U14b-older-bundled-python-skips-pip"
+    if [ "$SEAM_OK" -ne 1 ]; then fail "$name" "install_python_deps unreachable: seam absent"; return; fi
+    h=$(setup_home "$SANDBOX/u14b-home")
+    write_hashed_reqs "$h/runtime/agents/requirements-frozen.txt"
+    make_pip "$h/runtime/python/bin/pip"
+    make_python "$h/runtime/python/bin/python3"
+    : > "$PIP_LOG"
+    run_in_install '
+        VULTURE_HOME="'"$h"'"
+        FAKE_PYVER=3.12
+        export VULTURE_HOME FAKE_PYVER
+        install_python_deps
+    ' >/dev/null 2>&1
+    rc=$?
+    detail=""
+    [ "$rc" -eq 0 ] || detail="$detail expected rc 0 got rc=$rc;"
+    [ -s "$PIP_LOG" ] && detail="$detail pip ran although the bundled deps import;"
+    if [ -z "$detail" ]; then pass "$name"; else fail "$name" "$detail"; fi
+}
+test_u14b_older_bundle_skip
 
 # ---------------------------------------------------------------------------
 # U15 — bundled-deps-MISSING -> pip install STILL runs (--require-hashes path
@@ -1638,9 +1663,9 @@ test_u15_bundled_deps_missing_installs() {
     h=$(setup_home "$SANDBOX/u15-home")
     write_hashed_reqs "$h/runtime/agents/requirements-frozen.txt"
     make_pip "$h/runtime/python/bin/pip"
-    # Bundled python3.12 whose `import uvicorn` FAILS (deps absent). FAKE_NO_IMPORT
+    # Bundled python3.14 whose `import uvicorn` FAILS (deps absent). FAKE_NO_IMPORT
     # makes the shim exit non-zero on a `-c import ...` probe.
-    cat > "$h/runtime/python/bin/python3.12" <<'PYEOF'
+    cat > "$h/runtime/python/bin/python3.14" <<'PYEOF'
 #!/usr/bin/env sh
 # Bundled interpreter that has NO agent deps: any `-c import ...` probe fails.
 case "$1" in
@@ -1648,7 +1673,7 @@ case "$1" in
   *)  exit 0 ;;
 esac
 PYEOF
-    chmod +x "$h/runtime/python/bin/python3.12"
+    chmod +x "$h/runtime/python/bin/python3.14"
     : > "$PIP_LOG"
     out=$(run_in_install '
         VULTURE_HOME="'"$h"'"
@@ -1828,7 +1853,7 @@ test_glibc_217_agents_fails() {
 
     h=$(setup_sys_home "$SANDBOX/g2c-home")
     out=$(glibc_probe "$LIBC_217" "$h" linux \
-        'VULTURE_PYTHON="'"$PYBIN"'/python3.12"; FAKE_PYVER=3.12; export VULTURE_PYTHON FAKE_PYVER')
+        'VULTURE_PYTHON="'"$PYBIN"'/python3.14"; FAKE_PYVER=3.14; export VULTURE_PYTHON FAKE_PYVER')
     rc=$?
     glibc_verdict "$name (auto)" "$out" "$rc" abort 'glibc 2.17' '2.28'
 }
@@ -1836,7 +1861,7 @@ test_glibc_217_agents_fails
 
 # GLIBC3 — glibc 2.17 on a CLI-only install warns, naming the floor, and
 # continues: (a) VULTURE_USE_SYSTEM_PYTHON=0 despite a hashed lockfile; (b) AUTO
-# with no supported Python (3.11).
+# with no supported Python (3.13).
 test_glibc_217_cli_only_warns() {
     name="GLIBC3-2.17-cli-only-warns"
     if [ "$SEAM_OK" -ne 1 ]; then fail "$name" "check_glibc unreachable: seam absent"; return; fi
@@ -1847,7 +1872,7 @@ test_glibc_217_cli_only_warns() {
 
     h=$(setup_sys_home "$SANDBOX/g3b-home")
     out=$(glibc_probe "$LIBC_217" "$h" linux \
-        'VULTURE_PYTHON="'"$PYBIN"'/python3.12"; FAKE_PYVER=3.11; export VULTURE_PYTHON FAKE_PYVER')
+        'VULTURE_PYTHON="'"$PYBIN"'/python3.14"; FAKE_PYVER=3.13; export VULTURE_PYTHON FAKE_PYVER')
     rc=$?
     glibc_verdict "$name (auto-no-python)" "$out" "$rc" continue 'warning:' 'glibc 2.17' '2.28'
 }

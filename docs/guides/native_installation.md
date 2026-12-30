@@ -56,16 +56,16 @@ Windows is not supported.
 The CLI and UI always install. Agent + skill scanning needs a local Python
 runtime, which the installer auto-detects via `VULTURE_USE_SYSTEM_PYTHON`:
 
-- **unset (default) = AUTO**: if a host Python ≥ 3.12 is found, build a private
+- **unset (default) = AUTO**: if a host Python 3.14 is found, build a private
   venv under `~/.vulture/runtime/python` and install the audit agents from a
   hash-verified lockfile (`--require-hashes`) — agents run locally, no Docker.
   Otherwise fall back to a clean CLI-only install.
-- **`=1` = require**: as AUTO, but fail the install if no Python ≥ 3.12 is found.
+- **`=1` = require**: as AUTO, but fail the install if no Python 3.14 is found.
 - **`=0` = disable**: never build a local runtime (CLI-only).
 
 **Current limitation:** a CLI-only install is valid — the CLI and UI work — but
 agents then require Docker (see [Related modes](#related-modes)). Install
-Python 3.12+ and re-run `install.sh` to add local agents instead. Skill-based
+Python 3.14 and re-run `install.sh` to add local agents instead. Skill-based
 scanning (deterministic pattern matching, 100% file coverage) runs without any
 LLM.
 
@@ -91,7 +91,7 @@ vulture check --types cbom          # same as ~/.vulture/bin/vulture-ci check --
 `vulture check` needs no server, no API key and no network: you do not need
 `vulture start` first. It does need the agent runtime
 (`~/.vulture/runtime/python`), so a CLI-only install cannot run it; install
-Python 3.12+ and re-run `install.sh`. See
+Python 3.14 and re-run `install.sh`. See
 [cli_usage.md](cli_usage.md#vulture-check) and
 [cbom_agent.md](cbom_agent.md).
 
@@ -259,9 +259,9 @@ build is deterministic for your toolchain; a toolchain mismatch produces a WARN.
 | `'vulture' … resolves to … which shadows` | An older `vulture` earlier on `PATH` | Remove the stale binary, or run `~/.vulture/bin/vulture` directly |
 | `VULTURE_HOME contains unsafe characters` | Special chars in the path | Use a path matching `[A-Za-z0-9_./-]+` |
 | `cosign verification failed` | Tampered release or wrong signing identity | Don't bypass; report via the security disclosure channel |
-| `doctor` reports Python WARN | CLI-only install (no local agent runtime) | Valid state; install Python 3.12+ and re-run `install.sh`, or use Docker (Mode A/B) for agents |
+| `doctor` reports Python WARN | CLI-only install (no local agent runtime) | Valid state; install Python 3.14 and re-run `install.sh`, or use Docker (Mode A/B) for agents |
 | `vulture check` reports that `vulture-ci` is missing | The `vulture-ci` file is not in `~/.vulture/bin` (an older or damaged install) | Re-run `install.sh` |
-| `vulture check` says `vulture Python runtime not found` | CLI-only install (no `~/.vulture/runtime/python`) | Install Python 3.12+ and re-run `install.sh` |
+| `vulture check` says `vulture Python runtime not found` | CLI-only install (no `~/.vulture/runtime/python`) | Install Python 3.14 and re-run `install.sh` |
 | `vulture start` says port in use | Another process on the backend port | `vulture stop` first, or set `VULTURE_PORT=…` in `config/.env` |
 | Gatekeeper warning on macOS | Browser-downloaded tarball (quarantine attr) | `xattr -dr com.apple.quarantine ~/.vulture` |
 

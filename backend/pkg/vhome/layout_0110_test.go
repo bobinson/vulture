@@ -9,7 +9,7 @@ func TestInstallLayout_0110(t *testing.T) {
 	home := filepath.Join("h", ".vulture")
 	cases := map[string]string{
 		RuntimeDir(home): filepath.Join(home, "runtime"),
-		PythonBin(home):  filepath.Join(home, "runtime", "python", "bin", "python3.12"),
+		PythonBin(home):  filepath.Join(home, "runtime", "python", "bin", "python3.14"),
 		AgentsDir(home):  filepath.Join(home, "runtime", "agents"),
 	}
 	for got, want := range cases {

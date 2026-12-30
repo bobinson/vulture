@@ -30,7 +30,7 @@ cat > "$STUBS/python3" <<'EOF'
 #!/bin/sh
 printf 'outer nousersite=%s pythonpath=%s %s\n' "${PYTHONNOUSERSITE:-}" "${PYTHONPATH:-}" "$*" >> "$STUB_LOG"
 case "$1 ${2:-} ${3:-}" in
-    "--version  ") echo "Python 3.12.0" ;;
+    "--version  ") echo "Python 3.14.0" ;;
     "-m pip --version") echo "pip 26.0" ;;
     "-m pip --python")
         [ -z "${STUB_PIP_FAIL:-}" ] || exit 1

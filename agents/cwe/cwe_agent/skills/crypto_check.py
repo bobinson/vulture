@@ -7,8 +7,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._args import arg_slot, call_span_end, split_call_args
 from cwe_agent.skills._var_reference import line_value_is_variable_ref
@@ -26,6 +24,7 @@ from cwe_agent.skills.weak_entropy_check import (
 )
 from shared.crypto.pem import BEGIN as PEM_BEGIN
 from shared.crypto.pem import PemBlock, body_span, iter_pem_blocks
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -1344,4 +1343,4 @@ def _check_hardcoded_key(
             return
 
 
-check_cryptography_tool = function_tool(check_cryptography)
+__getattr__ = lazy_tools(globals(), {"check_cryptography_tool": "check_cryptography"})

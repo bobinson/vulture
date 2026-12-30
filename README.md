@@ -3,8 +3,8 @@
 [![CI](https://github.com/bobinson/vulture/actions/workflows/ci.yml/badge.svg)](https://github.com/bobinson/vulture/actions/workflows/ci.yml)
 [![release](https://github.com/bobinson/vulture/actions/workflows/release.yml/badge.svg)](https://github.com/bobinson/vulture/actions/workflows/release.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Go 1.26+](https://img.shields.io/badge/Go-1.26+-00ADD8.svg)](https://go.dev/)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
+[![Go 1.27+](https://img.shields.io/badge/Go-1.27+-00ADD8.svg)](https://go.dev/)
+[![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB.svg)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6.svg)](https://www.typescriptlang.org/)
 
 Vulture is an AI-powered compliance audit platform that inspects source code against multiple security and reliability frameworks. Point it at a Git repository or a local folder; it dispatches specialized agents that flag compliance issues across **Chaos Engineering principles, OWASP Top 10, CWE 4.19.1, SOC2, NIST SSDF, XSS, formal provenance verification, attack-surface discovery, DO-178C (avionics safety), and OWASP ASVS 5.0.0** — ten frameworks today, with the architecture designed for adding more in three steps. The two-phase audit pipeline runs fast deterministic skill-based pattern matching across the entire codebase first, followed by optional LLM-driven deep analysis with automatic deduplication.
@@ -110,7 +110,7 @@ by environment variables. The default `make docker-up` starts **Mode A**.
 | **B — Centralized server** | Ops VM | `docker compose up -d` + Neon DSN + `VULTURE_API_KEYS_ENABLED=true` | See [docs/guides/central_server_deployment.md](docs/guides/central_server_deployment.md). ⚠️ Mode B hardening is tracked in feature 0036 Phase 3 / 0037; review SECURITY.md before exposing publicly. |
 | **C — Read-only viewer** | Ops VM | `docker compose -f docker-compose.readonly.yml up -d` | Optional. Set `VULTURE_READONLY=true`. See [docs/guides/neon_deployment.md](docs/guides/neon_deployment.md). |
 | **D — CI client** | GitHub Actions etc. | `vulture scan <git-url> --api-key X --server Y --wait` | See [docs/guides/ci_integration.md](docs/guides/ci_integration.md). |
-| **E — Native install** | Single-user laptop, no Docker | `curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh \| sh` | One-shot installer in the style of nuclei: per-platform tarball + SQLite, all under `~/.vulture/`. Installs the `vulture` CLI (scan/start/stop/doctor) + the embedded UI. The installer **auto-detects a local Python >= 3.12** and, when present, installs the audit agents locally (hash-verified deps) so agent scanning runs without Docker. **Current limitation:** if no suitable Python is found, agent-based (multi-framework / LLM) scanning requires Docker (Mode A or B). See [docs/guides/native_installation.md](docs/guides/native_installation.md). |
+| **E — Native install** | Single-user laptop, no Docker | `curl -fsSL https://raw.githubusercontent.com/bobinson/vulture/main/install.sh \| sh` | One-shot installer in the style of nuclei: per-platform tarball + SQLite, all under `~/.vulture/`. Installs the `vulture` CLI (scan/start/stop/doctor) + the embedded UI. The installer **auto-detects a local Python 3.14** and, when present, installs the audit agents locally (hash-verified deps) so agent scanning runs without Docker. **Current limitation:** if no suitable Python is found, agent-based (multi-framework / LLM) scanning requires Docker (Mode A or B). See [docs/guides/native_installation.md](docs/guides/native_installation.md). |
 
 **Browser sessions (Modes B and C).** A browser session is an HttpOnly, SameSite=Strict cookie (`__Host-vulture_session` over HTTPS), issued to a sign-in that sends `X-Vulture-CSRF: 1`. Cookies are not isolated by port, so serve Vulture on a dedicated hostname with no other service on any port of that name: such a service would receive the session cookie, a JWT that the API also accepts as a Bearer token. Browsers must reach Vulture only through the TLS proxy, which routes the UI and the API and must forward `X-Forwarded-Proto` (Step 7 of [docs/guides/central_server_deployment.md](docs/guides/central_server_deployment.md)).
 
@@ -141,7 +141,7 @@ The installed CLI runs `vulture scan` (submits to the running service),
 
 **Agent runtime — bundled Python (Tier B) or auto-detected system Python.**
 A PBS-bundled release (built with `VULTURE_BUNDLE_PBS=1`) ships a private
-CPython 3.12 runtime — built from a SHA-256-verified
+CPython 3.14 runtime — built from a SHA-256-verified
 [python-build-standalone](https://github.com/indygreg/python-build-standalone)
 tarball with the audit-agent deps pre-installed — so `vulture start` runs the
 Python agents with **NO system Python and NO Docker**. On such a release the
@@ -150,15 +150,15 @@ runs fully locally. Bundling is **opt-in at build time** and currently
 **linux/amd64-verified**; lean default releases ship no interpreter.
 
 When a release does not bundle Python, the installer looks for a local Python
->= 3.12 (`VULTURE_USE_SYSTEM_PYTHON` unset = auto). When one is found, it builds
+3.14 (`VULTURE_USE_SYSTEM_PYTHON` unset = auto). When one is found, it builds
 a private venv under `~/.vulture/runtime/python` and installs the audit agents
 from a hash-verified lockfile, so agent + skill scanning runs locally via
 `vulture start` — no Docker. Set `VULTURE_USE_SYSTEM_PYTHON=0` to skip this, or
 `=1` to require it (fail-closed if no suitable Python is found).
 
 **Current limitation:** when neither a bundled interpreter nor a local
-Python >= 3.12 is present, agent-based (multi-framework) scanning requires
-Docker (Mode A or B) — install Python 3.12+ and re-run the installer to enable
+Python 3.14 is present, agent-based (multi-framework) scanning requires
+Docker (Mode A or B) — install Python 3.14 and re-run the installer to enable
 local agents instead. The deeper **LLM analysis phase** always needs an external
 endpoint and key regardless of how Python is provided: set `VULTURE_USE_LLM=true`
 with `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` for an OpenAI-compatible
@@ -204,9 +204,9 @@ load the agent packages from the checkout, so a code change needs no rebuild.
 Don't `pip install` into them: a venv is rebuilt from its lockfile whenever the
 lockfile changes.
 
-> **Note:** Vulture requires Python 3.12+ (declared in `.python-version`); the
-> lockfiles hold wheels for 3.12. If the build fails on Python 3.11 or earlier,
-> install Python 3.12 via `pyenv` or your distribution's package manager first.
+> **Note:** Vulture requires Python 3.14 (declared in `.python-version`); the
+> lockfiles are resolved for 3.14. If the build fails on another version,
+> install Python 3.14 via `pyenv` or your distribution's package manager first.
 
 Each agent is a standalone FastAPI service. Start one individually:
 
@@ -222,7 +222,7 @@ cd frontend
 npm ci
 npm run dev    # Development server with hot reload
 npm test       # Vitest unit tests
-npx playwright test  # E2E tests
+npx playwright test  # E2E tests on this machine; `make e2e-ui` runs them as CI does
 ```
 
 ### Make Targets
@@ -231,7 +231,9 @@ npx playwright test  # E2E tests
 make build          # Build all components
 make test           # Run all unit tests (Go + Python + Frontend)
 make e2e            # Run all E2E test suites
+make e2e-ui         # Run the browser tests in the Playwright image (needs Docker)
 make coverage       # Verify test coverage
+make coverage-gate  # Hold the files in scripts/coverage-gate.txt to 100% coverage
 make complexity     # Verify cyclomatic complexity thresholds
 make lint           # Lint all components (golangci-lint, ruff, eslint)
 make docker-up      # Start full stack via docker compose
@@ -381,9 +383,15 @@ vulture results <audit-id>                     # detailed results for one audit
 ```
 
 To gate a commit or a CI job on the CWE skills without a server, run
-`vulture-offline-skills <files...>`: it needs no backend and no LLM, and exits
-0 (pass), 1 (blocking findings) or 2 (tool or usage error). See
-[docs/guides/offline_skills_gate.md](docs/guides/offline_skills_gate.md).
+`vulture check --types cwe --exit-on high`: it needs no backend, no LLM and no
+network, checks the whole repository (or `--changed`, `--base REF`, or the files
+you name), and exits 0 (pass), 1 (blocking findings) or 2 (error). Add `cbom`
+(`--types cwe,cbom`) for the cryptography inventory. A pre-commit hook ships in
+`.pre-commit-hooks.yaml`. See
+[docs/guides/cli_usage.md](docs/guides/cli_usage.md#vulture-check) and
+[docs/guides/ci_integration.md](docs/guides/ci_integration.md#offline-check-vulture-check).
+The older `vulture-offline-skills` runner stays for existing hooks
+([docs/guides/offline_skills_gate.md](docs/guides/offline_skills_gate.md)).
 
 ## Contributing
 

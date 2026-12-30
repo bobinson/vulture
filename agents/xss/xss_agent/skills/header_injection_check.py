@@ -7,8 +7,7 @@ enable or fail to mitigate XSS attacks.
 import re
 from pathlib import Path
 
-from agents import function_tool
-
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SAFE_IMPORT_LINE,
@@ -204,4 +203,4 @@ def _check_meta_refresh(
             return
 
 
-check_header_injection_tool = function_tool(check_header_injection)
+__getattr__ = lazy_tools(globals(), {"check_header_injection_tool": "check_header_injection"})

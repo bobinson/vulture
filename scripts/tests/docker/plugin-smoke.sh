@@ -3,7 +3,7 @@
 # scripts/tests/docker/plugin-smoke.sh — plugin-activation e2e (feature 0055).
 #
 # Modeled on ui-smoke.sh. Proves the full external-plugin activation path inside
-# a fresh ubuntu:24.04 container: tarball discovery (runtime/plugins/opengrep) ->
+# a fresh ubuntu:26.04 container: tarball discovery (runtime/plugins/opengrep) ->
 # the VULTURE_PLUGINS allow-list -> /api/agents surfacing.
 #
 # It installs the REAL release tarball offline, starts the install-mode launcher
@@ -30,12 +30,12 @@ REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 TARBALL=${1:-$REPO/dist/vulture-v0.0.4-linux-amd64.tar.gz}
 [ -f "$TARBALL" ] || { echo "FAIL [plugin] tarball not found: $TARBALL" >&2; exit 1; }
 
-IMAGE=ubuntu:24.04
+IMAGE=ubuntu:26.04
 FIXDIR=$(cd "$(dirname "$TARBALL")" && pwd)
 TARNAME=$(basename "$TARBALL")
-# Derive the version install.sh expects from the tarball name:
-# vulture-<version>-<os>-<arch>.tar.gz
-VER=$(printf '%s' "$TARNAME" | sed -E 's/^vulture-(.*)-(linux|darwin)-(amd64|arm64)\.tar\.gz$/\1/')
+# shellcheck source=scripts/tests/docker/offline-install.sh
+. "$REPO/scripts/tests/docker/offline-install.sh"
+VER=$(tarball_version "$TARNAME")
 
 echo "==> [plugin] install real tarball ($TARNAME, ver=$VER) + activation A/B on /api/agents"
 docker run --rm \
@@ -44,19 +44,10 @@ docker run --rm \
     "$IMAGE" sh -euc '
     apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null 2>&1
 
-    # Writable copy + offline companion fixtures (empty .sig OK with ALLOW_UNSIGNED).
-    mkdir -p /work && cp "/fix/$TARNAME" /work/
-    ( cd /work && sha256sum "$TARNAME" > SHA256SUMS && : > "${TARNAME%.tar.gz}.sig" )
-
-    export VULTURE_HOME=/root/.vulture
-    export VULTURE_OFFLINE_TARBALL="/work/$TARNAME"
-    export VULTURE_VERSION="$VER"          # skip the GitHub releases API
-    export VULTURE_ALLOW_UNSIGNED=true
-    export VULTURE_NO_UPDATE_CHECK=true
-    export VULTURE_USE_SYSTEM_PYTHON=0     # CLI-only: agents need not run for this probe
-
-    sh /repo/install.sh >/tmp/install.log 2>&1 \
-        || { echo "install.sh failed:"; cat /tmp/install.log; exit 1; }
+    # Offline install, CLI-only (VULTURE_USE_SYSTEM_PYTHON=0): agents need not
+    # run for this probe.
+    . /repo/scripts/tests/docker/offline-install.sh
+    offline_install "$TARNAME" "$VER" 0 || { echo "install.sh failed (log above)"; exit 1; }
 
     ENVF="$VULTURE_HOME/config/.env"
 

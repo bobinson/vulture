@@ -3,7 +3,7 @@
 // pyruntime is the one place that knows where the Python interpreter and the
 // agent source directories live, for both layouts:
 //
-//  1. install:  <vhome.Home()>/runtime/python/bin/python3.12, agents at
+//  1. install:  <vhome.Home()>/runtime/python/bin/python3.14, agents at
 //     <home>/runtime/agents;
 //  2. checkout: found by walking up from the calling binary's own path
 //     (symlinks resolved, never the cwd); a checkout holds backend/go.mod and
@@ -102,7 +102,7 @@ func newCheckout(t *testing.T, interps ...string) string {
 func newInstall(t *testing.T, home string) {
 	t.Helper()
 	writeFile(t, filepath.Join(home, "VERSION"), "1.0.0\n", 0o644)
-	fakeInterp(t, filepath.Join(home, "runtime", "python", "bin", "python3.12"))
+	fakeInterp(t, filepath.Join(home, "runtime", "python", "bin", "python3.14"))
 	writeFile(t, filepath.Join(home, "runtime", "agents", "shared", "shared", "offline", "check.py"), "", 0o644)
 	if err := os.MkdirAll(filepath.Join(home, "runtime", "agents", "cbom"), 0o755); err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestResolveInstallLayout(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Resolve(%q) error: %v", exe, err)
 			}
-			wantPy := filepath.Join(installHome, "runtime", "python", "bin", "python3.12")
+			wantPy := filepath.Join(installHome, "runtime", "python", "bin", "python3.14")
 			if rt.Python != wantPy {
 				t.Errorf("Python = %q, want %q", rt.Python, wantPy)
 			}
@@ -219,7 +219,7 @@ func TestResolveCheckoutInterpreterOrder(t *testing.T) {
 func TestResolveKeepsVenvInterpreterSymlink(t *testing.T) {
 	isolate(t)
 	root := newCheckout(t)
-	target := filepath.Join(t.TempDir(), "base", "python3.12")
+	target := filepath.Join(t.TempDir(), "base", "python3.14")
 	fakeInterp(t, target)
 	link := filepath.Join(root, "agents", ".venv", "bin", "python3")
 	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
@@ -279,7 +279,7 @@ func TestResolveCheckoutNeedsBothMarkers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Resolve error: %v", err)
 			}
-			want := filepath.Join(vh, "runtime", "python", "bin", "python3.12")
+			want := filepath.Join(vh, "runtime", "python", "bin", "python3.14")
 			if rt.Python != want {
 				t.Errorf("Python = %q, want the install interpreter %q", rt.Python, want)
 			}
@@ -401,7 +401,7 @@ func TestResolveAllowPATHDoesNotOverrideInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWith error: %v", err)
 	}
-	want := filepath.Join(vh, "runtime", "python", "bin", "python3.12")
+	want := filepath.Join(vh, "runtime", "python", "bin", "python3.14")
 	if rt.Python != want {
 		t.Errorf("Python = %q, want the install interpreter %q", rt.Python, want)
 	}
@@ -512,7 +512,7 @@ func TestResolveSymlinkInsideCheckoutPointingOutIsNotCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve error: %v", err)
 	}
-	want := filepath.Join(vh, "runtime", "python", "bin", "python3.12")
+	want := filepath.Join(vh, "runtime", "python", "bin", "python3.14")
 	if rt.Python != want {
 		t.Errorf("Python = %q, want the install interpreter %q", rt.Python, want)
 	}
@@ -550,7 +550,7 @@ func TestResolveNeverUsesCwd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Resolve error: %v", err)
 			}
-			want := filepath.Join(vh, "runtime", "python", "bin", "python3.12")
+			want := filepath.Join(vh, "runtime", "python", "bin", "python3.14")
 			if rt.Python != want {
 				t.Errorf("Python = %q, want the install interpreter %q", rt.Python, want)
 			}
@@ -571,7 +571,7 @@ func TestResolveNothingFound(t *testing.T) {
 		{
 			name: "home without VERSION is not an install",
 			setup: func(t *testing.T, vh string) {
-				fakeInterp(t, filepath.Join(vh, "runtime", "python", "bin", "python3.12"))
+				fakeInterp(t, filepath.Join(vh, "runtime", "python", "bin", "python3.14"))
 			},
 		},
 	}

@@ -7,12 +7,15 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections import OrderedDict
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple
+
+from shared.tools import membudget, run_scope
 
 # Shared line-classification patterns used across all skill files.
 # Defined here once to satisfy DRY — import from this module.
@@ -547,11 +550,46 @@ def scan_code_files(
     extras = (extra_filenames or _EMPTY_EXTRAS) | WELL_KNOWN_FILENAMES
     # Part of the cache key: flipping VULTURE_SCAN_MINIFIED or the extension
     # whitelist must not return a stale walk from the opposite setting.
-    return list(
-        _scan_code_files_cached(
-            source_path, exts, max_files, extras, _scan_minified(),
-        )
+    minified = _scan_minified()
+    return _scoped_listing(
+        source_path, (exts, extras, minified), _code_test(exts, extras, minified), max_files,
+        partial(_scan_code_files_cached, source_path, exts, max_files, extras, minified),
     )
+
+
+def _scoped_listing(
+    source_path: str,
+    key: Hashable,
+    take: Callable[[Path], bool],
+    max_files: int,
+    walk: Callable[[], tuple[Path, ...]],
+) -> list[Path]:
+    """A capped wrapper's answer (feature 0108, design §4.3, §4.4): inside
+    ``run_scope.scan_only`` the selected files ``take`` accepts; else the
+    cached ``walk``, a listing cut by ``max_files`` noted."""
+    if (kept := run_scope.restricted(source_path, key, take, max_files)) is not None:
+        return list(kept)
+    return list(run_scope.capped(source_path, take, max_files, walk()))
+
+
+def _code_test(exts: frozenset[str], extras: frozenset[str], scan_minified: bool) -> Callable[[Path], bool]:
+    """The code-file walk's per-file test, for one call's sets."""
+    return lambda path: _include_file(path, exts, extras, scan_minified)
+
+
+def _reached_by_name(source_path: str, named: Callable[[Path, Path], bool]) -> Callable[[Path], bool]:
+    """A name walk's per-file test (``named(root, path)``) plus the walk's reach
+    test, for a file listed without a walk (feature 0108, design §4.3)."""
+    root = Path(source_path)
+    return lambda path: named(root, path) and walk_reaches(root, path)
+
+
+def _backup_entry(_root: Path, path: Path) -> bool:
+    return is_backup_name(path.name)
+
+
+def _every(_path: Path) -> bool:
+    return True
 
 
 _EMPTY_EXTRAS: frozenset[str] = frozenset()
@@ -605,13 +643,18 @@ def _include_file(
     return not _exclusion(path, exts, extras, scan_minified)
 
 
+# What ``_exclusion`` answers for a name outside the scan set: a caller that
+# only counts such a file compares with this constant, never with a copy.
+OUTSIDE_SCAN_SET = "extension outside the scan set"
+
+
 def _exclusion(
     path: Path, exts: frozenset[str], extras: frozenset[str], scan_minified: bool,
 ) -> str:
     """Why ``path`` is outside the scan set, or ``""`` when it is in it."""
     eff_name = effective_name(path.name)
     if not _wanted_by_name(path.name, effective_suffix(path.name), eff_name, exts, extras):
-        return "extension outside the scan set"
+        return OUTSIDE_SCAN_SET
     return _minified_exclusion(path, eff_name, scan_minified)
 
 
@@ -661,10 +704,9 @@ def _scan_code_files_cached(
         if len(files) >= max_files:
             # Truncation used to be silent, so a partial scan was indistinguishable
             # from a clean one. Make it loud (feature 0068).
-            logger.warning(
-                "scan_truncated path=%s files=%d max=%d — coverage is PARTIAL; "
-                "raise VULTURE_MAX_FILES to scan the whole tree",
-                source_path, len(files), max_files,
+            _warn_truncated(
+                f"scan_truncated path={source_path} files={len(files)} max={max_files} — "
+                "coverage is PARTIAL; raise VULTURE_MAX_FILES to scan the whole tree"
             )
             break
     logger.info("scan_complete path=%s files=%d max=%d", source_path, len(files), max_files)
@@ -762,7 +804,32 @@ def scan_backup_files(source_path: str, max_files: int = MAX_FILES) -> list[Path
     SKIP_DIRS and the ignore spec still apply, so vendored and ignored trees
     are excluded as usual.
     """
-    return list(_scan_backup_files_cached(source_path, max_files))
+    return _scoped_listing(
+        source_path, "backup", _reached_by_name(source_path, _backup_entry), max_files,
+        partial(_scan_backup_files_cached, source_path, max_files),
+    )
+
+
+# Feature 0114: each truncation warning is logged once per process (until ``clear_caches``):
+# walks with different extension sets cut the same tree with the same text. A ``vulture
+# check`` worker starts with its parent's (``note_warned``), so it never repeats one.
+_WARNED: set[str] = set()
+
+
+def _warn_truncated(text: str) -> None:
+    if text not in _WARNED:
+        _WARNED.add(text)
+        logger.warning("%s", text)
+
+
+def warned_truncations() -> frozenset[str]:
+    """The truncation warnings this process has logged since ``clear_caches``."""
+    return frozenset(_WARNED)
+
+
+def note_warned(texts: Iterable[str]) -> None:
+    """Count ``texts`` as logged already (a worker takes its parent's)."""
+    _WARNED.update(texts)
 
 
 def _collect_capped(
@@ -778,9 +845,9 @@ def _collect_capped(
     for p in paths:
         files.append(p)
         if len(files) >= max_files:
-            logger.warning(
-                "%s_truncated path=%s files=%d max=%d — coverage is PARTIAL; %s",
-                label, source_path, len(files), max_files, advice,
+            _warn_truncated(
+                f"{label}_truncated path={source_path} files={len(files)} max={max_files} — "
+                f"coverage is PARTIAL; {advice}"
             )
             break
     logger.info("%s_complete path=%s files=%d", label, source_path, len(files))
@@ -811,6 +878,9 @@ def scan_autorun_files(source_path: str) -> list[Path]:
     file type, and a `.claude/hooks/` entry routinely carries no extension at
     all. The walk itself still applies SKIP_DIRS, the ignore spec and
     """
+    take = _reached_by_name(source_path, is_autorun_entry)
+    if (kept := run_scope.restricted(source_path, "autorun", take)) is not None:
+        return list(kept)
     return list(_scan_autorun_files_cached(source_path))
 
 
@@ -849,7 +919,9 @@ def scan_all_files(source_path: str, max_files: int = MAX_FILES) -> list[Path]:
     excluded as usual. The same cached walk answers :func:`tree_files`.
     """
     _bind_scan_root(source_path)
-    return list(_scan_all_files_cached(source_path, max_files))
+    return _scoped_listing(
+        source_path, "all", _every, max_files, partial(_scan_all_files_cached, source_path, max_files),
+    )
 
 
 @lru_cache(maxsize=16)
@@ -928,8 +1000,17 @@ def tree_files(
             every file is.
     """
     _bind_scan_root(source_path)
-    entries = _query_entries(str(Path(source_path)), under, depth, want_dirs=False)
+    entries = _file_entries(str(Path(source_path)), under, depth)
     return _select(entries, under, depth, _basename_test(names, globs))
+
+
+def _file_entries(source_path: str, under: str, depth: int | None) -> Iterable[tuple[Path, str]]:
+    """The (path, root-relative path) pairs :func:`tree_files` filters: the
+    selected files inside ``run_scope.scan_only`` (feature 0108), else the walk's."""
+    if (kept := run_scope.restricted(source_path, "all", _every)) is not None:
+        root = Path(source_path)
+        return ((path, _rel_of(root, path)) for path in kept)
+    return _query_entries(source_path, under, depth, want_dirs=False)
 
 
 def tree_dirs(
@@ -1083,7 +1164,20 @@ def _entered(
 ) -> tuple[Path, Any, bool] | None:
     """The directory ``parts`` names below the root, with the walk's state
     inside it (its ignore rules, the autorun-only restriction), or ``None``
-    when ``classify`` says the walk would not enter one of them."""
+    when ``classify`` says the walk would not enter one of them. Inside
+    :func:`probes_once` each directory is worked out once."""
+    memo = _PROBES.get()
+    if memo is None:
+        return _enter(scan_root, parts, classify)
+    key = (scan_root, parts, classify)
+    if key not in memo.entered:
+        memo.entered[key] = _enter(scan_root, parts, classify)
+    return memo.entered[key]
+
+
+def _enter(
+    scan_root: Path, parts: tuple[str, ...], classify: Callable[..., str],
+) -> tuple[Path, Any, bool] | None:
     rules, entry, restricted = _load_ignore_spec(str(scan_root)), scan_root, False
     for part in parts:
         entry = entry / part
@@ -1112,9 +1206,48 @@ def _spelled_on_disk(entry: Path) -> bool:
     directory lists them, so a probe may reach a path only spelled that way.
     """
     try:
-        return entry.name in os.listdir(entry.parent)
+        return entry.name in _names_in(entry.parent)
     except OSError:
         return False
+
+
+class _Probes:
+    """What one ``probes_once`` block worked out: each directory's names, and
+    the walk's state inside each directory a probe entered."""
+
+    __slots__ = ("entered", "names")
+
+    def __init__(self) -> None:
+        self.names: dict[Path, frozenset[str]] = {}
+        self.entered: dict[tuple, tuple[Path, Any, bool] | None] = {}
+
+
+_PROBES: contextvars.ContextVar[_Probes | None] = contextvars.ContextVar(
+    "vulture_probes", default=None
+)
+
+
+@contextmanager
+def probes_once() -> Iterator[None]:
+    """Within the block, :func:`walk_reaches` and :func:`walk_excludes` list
+    and classify each directory once, for a caller that probes many paths of
+    one tree at one moment (an offline selection of named or changed files).
+    Outside it nothing is cached, so a file made later is seen."""
+    token = _PROBES.set(_Probes())
+    try:
+        yield
+    finally:
+        _PROBES.reset(token)
+
+
+def _names_in(directory: Path) -> frozenset[str] | list[str]:
+    memo = _PROBES.get()
+    if memo is None:
+        return os.listdir(directory)
+    names = memo.names.get(directory)
+    if names is None:
+        names = memo.names[directory] = frozenset(os.listdir(directory))
+    return names
 
 
 def present(source_path: str | Path, rel: str) -> bool:
@@ -1563,7 +1696,7 @@ def read_file_uncached(path: Path, max_size: int = MAX_FILE_SIZE) -> str | None:
     (the AST model cache, feature 0102 A9), which the cached text of an earlier read in the
     same audit could predate.
     """
-    content = _read_file_cached.__wrapped__(str(path), max_size)
+    content = _read_from_disk(str(path), max_size)
     _note_read(path, content is not None)
     return content
 
@@ -1581,9 +1714,23 @@ def read_bytes_safe(path: Path, max_size: int = MAX_FILE_SIZE) -> bytes | None:
     return data
 
 
-@lru_cache(maxsize=1024)
-def _read_file_cached(path_str: str, max_size: int) -> str | None:
-    """Cached file reader keyed by path string (hashable)."""
+# Feature 0114 S1: the read cache is bounded by bytes (the ``_ReadCache`` docstring).
+
+
+class ReadCacheInfo(NamedTuple):
+    """What the read cache holds now (``currsize``: entries, as ``lru_cache`` named it)."""
+
+    currsize: int
+
+
+class _ReadEntry(NamedTuple):
+    text: str | None
+    lines: tuple[str, ...] | None
+    cost: int
+
+
+def _read_from_disk(path_str: str, max_size: int) -> str | None:
+    """A file's text, or ``None`` when it is over ``max_size`` or cannot be read."""
     try:
         p = Path(path_str)
         if p.stat().st_size > max_size:
@@ -1593,13 +1740,125 @@ def _read_file_cached(path_str: str, max_size: int) -> str | None:
         return None
 
 
-@lru_cache(maxsize=1024)
+def _split(text: str | None) -> tuple[str, ...]:
+    return () if text is None else tuple(text.splitlines())
+
+
+def _lines_cost(lines: tuple[str, ...]) -> int:
+    return sys.getsizeof(lines) + sum(map(sys.getsizeof, lines))
+
+
+class _ReadCache:
+    """One LRU of file texts and, once a caller asks, their split lines, keyed by
+    ``(path, max_size)`` and bounded by BYTES: an entry costs ``sys.getsizeof`` of its
+    text, plus the lines tuple and each line once lines are stored. The budget is feature
+    0103's ``membudget.read_cache_budget`` of the deployment limit, read at each store (so a
+    worker process's share applies). The least recently used entries go first; an entry
+    larger than the whole budget is returned but never stored. One lock guards the
+    bookkeeping (the server's skill threads share the cache); disk reads and the freeing of
+    evicted entries happen outside it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple[str, int], _ReadEntry] = OrderedDict()
+        self._held = 0
+        self._budget: int | None = None  # None: the default from membudget
+
+    def text(self, path_str: str, max_size: int) -> str | None:
+        key = (path_str, max_size)
+        entry = self._get(key)
+        if entry is not None:
+            return entry.text
+        text = _read_from_disk(path_str, max_size)
+        self._put(key, _ReadEntry(text, None, sys.getsizeof(text)))
+        return text
+
+    def lines(self, path_str: str, max_size: int) -> tuple[str, ...]:
+        key = (path_str, max_size)
+        entry = self._get(key)
+        if entry is not None and entry.lines is not None:
+            return entry.lines
+        text = entry.text if entry is not None else _read_from_disk(path_str, max_size)
+        lines = _split(text)
+        self._put(key, _ReadEntry(text, lines, sys.getsizeof(text) + _lines_cost(lines)))
+        return lines
+
+    def budget(self) -> int:
+        if self._budget is None:
+            return membudget.read_cache_budget(membudget.deployment_memory_limit())
+        return self._budget
+
+    def set_budget(self, n: int | None) -> None:
+        with self._lock:
+            self._budget = n
+            evicted = self._evict_to(self.budget())
+        del evicted  # freed outside the lock
+
+    def held(self) -> int:
+        return self._held
+
+    def clear(self) -> None:
+        with self._lock:
+            evicted, self._entries, self._held = self._entries, OrderedDict(), 0
+        del evicted  # freed outside the lock
+
+    def info(self) -> ReadCacheInfo:
+        with self._lock:
+            return ReadCacheInfo(len(self._entries))
+
+    def _get(self, key: tuple[str, int]) -> _ReadEntry | None:
+        """The entry under ``key``, made the most recently used."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None:
+                self._entries.move_to_end(key)
+            return entry
+
+    def _put(self, key: tuple[str, int], entry: _ReadEntry) -> None:
+        budget = self.budget()
+        with self._lock:
+            evicted = self._store(key, entry, budget)
+        del evicted  # freed outside the lock
+
+    def _store(self, key: tuple[str, int], entry: _ReadEntry, budget: int) -> list[_ReadEntry]:
+        """Under the lock: ``entry`` goes under ``key`` (made the most recently used) when it
+        fits the whole budget; a text-only entry never replaces one another thread stored
+        first. Then the least recently used entries go until the total fits; those."""
+        old = self._entries.pop(key, None)
+        if old is not None:
+            self._held -= old.cost
+            entry = entry if entry.lines is not None else old
+        if entry.cost <= budget:
+            self._entries[key] = entry
+            self._held += entry.cost
+        return self._evict_to(budget)
+
+    def _evict_to(self, budget: int) -> list[_ReadEntry]:
+        """Under the lock: drop least recently used entries until ``budget`` holds."""
+        evicted = []
+        while self._held > budget:
+            evicted.append(self._entries.popitem(last=False)[1])
+            self._held -= evicted[-1].cost
+        return evicted
+
+
+_READ_CACHE = _ReadCache()
+
+
+def _read_file_cached(path_str: str, max_size: int) -> str | None:
+    """A file's text through the read cache (``None``: too large or unreadable)."""
+    return _READ_CACHE.text(path_str, max_size)
+
+
 def _splitlines_cached(path_str: str, max_size: int) -> tuple[str, ...]:
-    """Cached splitlines — avoids re-splitting the same file across skills."""
-    content = _read_file_cached(path_str, max_size)
-    if content is None:
-        return ()
-    return tuple(content.splitlines())
+    """A file's split lines through the read cache — avoids re-splitting the same file
+    across skills (``()`` for a file that cannot be read)."""
+    return _READ_CACHE.lines(path_str, max_size)
+
+
+# The old ``lru_cache`` surface, kept because an existing test uses it.
+_read_file_cached.cache_clear = _READ_CACHE.clear  # type: ignore[attr-defined]
+_read_file_cached.cache_info = _READ_CACHE.info  # type: ignore[attr-defined]
 
 
 def read_file_lines(path: Path, max_size: int = MAX_FILE_SIZE) -> tuple[str, ...] | None:
@@ -1657,6 +1916,59 @@ def record_reads() -> Iterator[set[str]]:
         yield reads
     finally:
         _READ_RECORDER.reset(token)
+
+
+def recorded_reads() -> frozenset[str]:
+    """A copy of the active ``record_reads()`` set; empty outside one."""
+    return frozenset(_READ_RECORDER.get() or ())
+
+
+def note_reads(paths: Iterable[str]) -> None:
+    """Feature 0114: add ``paths`` (files another process read) to the active
+    ``record_reads()`` set; nothing happens outside one."""
+    reads = _READ_RECORDER.get()
+    if reads is not None:
+        reads.update(paths)
+
+
+def set_read_cache_budget(n: int | None) -> None:
+    """Set the read cache's byte budget to ``n`` and evict down to it at once; ``None``
+    restores the default derived from ``membudget``."""
+    _READ_CACHE.set_budget(n)
+
+
+def read_cache_budget_bytes() -> int:
+    """The read cache's byte budget now (default:
+    ``membudget.read_cache_budget(membudget.deployment_memory_limit())``)."""
+    return _READ_CACHE.budget()
+
+
+# Feature 0114: the audits running in this process. The read cache (up to 256 MiB of text) is
+# emptied when the last of them ends, so a long-lived agent does not hold it between audits;
+# while another audit runs it stays.
+_AUDITS = 0
+_AUDITS_LOCK = threading.Lock()
+
+
+@contextmanager
+def audit_reads() -> Iterator[None]:
+    """The block is one running audit; when it ends and no other audit of this process is
+    running, the read cache is emptied."""
+    global _AUDITS
+    with _AUDITS_LOCK:
+        _AUDITS += 1
+    try:
+        yield
+    finally:
+        with _AUDITS_LOCK:
+            _AUDITS -= 1
+            if not _AUDITS:
+                _READ_CACHE.clear()
+
+
+def read_cache_held_bytes() -> int:
+    """The bytes the read cache holds now (texts, and split lines once asked for)."""
+    return _READ_CACHE.held()
 
 
 _TEST_SUFFIXES = frozenset({
@@ -1894,8 +2206,8 @@ def clear_caches() -> None:
     """
     _is_test_file_cached.cache_clear()
     _is_generated_file_cached.cache_clear()
-    _splitlines_cached.cache_clear()
-    _read_file_cached.cache_clear()
+    _READ_CACHE.clear()
+    _WARNED.clear()
     _scan_code_files_cached.cache_clear()
     # These two were omitted before, so a second audit in the same process could
     # score a stale tree. Clearing more is always safe.
@@ -1921,6 +2233,7 @@ def clear_caches() -> None:
 
     _clear_anchor_cache()
     _reset_ast_audit_state()
+    run_scope.run_clear_hooks()
 
 
 def _reset_ast_audit_state() -> None:

@@ -16,8 +16,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills.secret_scan import (
     cloud_providers,
@@ -28,6 +26,7 @@ from cwe_agent.skills.secret_scan import (
 )
 from cwe_agent.skills.secret_scan import context as ctx
 from cwe_agent.skills.secret_scan import entropy as entropy_mod
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     CODE_EXTENSIONS,
     LLM_PROSE_EXTENSIONS,
@@ -200,7 +199,7 @@ def _maybe_emit(
     findings.append(enrich_finding(finding, cwe_id))
 
 
-check_secrets_tool = function_tool(check_secrets)
+__getattr__ = lazy_tools(globals(), {"check_secrets_tool": "check_secrets"})
 
 
 __all__ = [

@@ -3,10 +3,9 @@
 import re
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from shared.language import detect_language
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -860,4 +859,4 @@ _LINE_CHECKS = (
     _check_io_without_check,
 )
 
-check_error_handling_tool = function_tool(check_error_handling)
+__getattr__ = lazy_tools(globals(), {"check_error_handling_tool": "check_error_handling"})

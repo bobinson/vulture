@@ -19,13 +19,27 @@ import os
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import accumulate, groupby
 from pathlib import Path
 
-from shared.tools.file_scanner import tree_files, unreadable_dirs, walk_reaches
+from shared.tools.file_scanner import probes_once, tree_files, unreadable_dirs, walk_reaches
 
 _DIFF = ("diff", "--name-only", "-z", "--diff-filter=d", "--no-ext-diff", "--no-textconv")
 _WHOLE = "run without --changed / --base to check the whole repository"
 _FETCH = "fetch more history (actions/checkout with fetch-depth: 0)"
+# Bytes of file names per git call of the unstaged diff: a chunk stays below
+# this plus one name, far below any command-line limit (Windows: 32 767).
+_PATHSPEC_BYTES = 24_000
+_LITERAL = ":(literal)"  # a file name as a pathspec: no glob, no other magic
+# The ``not_scanned`` reasons, one constant each. The selection gives the
+# first four; a skill engine gives the last three for a file it did not read.
+OUTSIDE_ROOT = "outside_root"  # a named path outside the root
+DELETED = "deleted"  # a candidate that is not on disk (or went away during the run)
+IGNORED = "ignored"  # a candidate the walk does not reach
+UNREADABLE = "unreadable"  # a folder the walk could not list, or a file no one could read
+TOO_LARGE = "too_large"
+MINIFIED = "minified"
+TRUNCATED = "truncated"
 
 
 class CheckError(Exception):
@@ -43,6 +57,8 @@ class Selection:
     ``files`` are absolute paths under ``root`` that the walk reaches and that
     exist; ``not_scanned`` holds the candidates dropped on the way, each
     ``{"path": <root-relative POSIX or absolute>, "reason": ...}``.
+    ``unstaged`` (mode ``changed`` only) holds the selected staged files that
+    also have unstaged changes, root-relative and sorted.
     """
 
     root: Path
@@ -51,10 +67,18 @@ class Selection:
     base_ref: str | None = None
     document: bool = False
     not_scanned: tuple[dict, ...] = ()
+    unstaged: tuple[str, ...] = ()
 
     @property
     def scope(self) -> str:
         return "full" if self.mode == "full" else "changed-files"
+
+    @property
+    def unreadable_folders(self) -> list[str]:
+        """The paths of the ``unreadable`` entries: the folders the walk could
+        not list. Never the scanner's global record, which any
+        ``clear_caches()`` empties (design §4.5)."""
+        return [e["path"] for e in self.not_scanned if e.get("reason") == UNREADABLE]
 
 
 def git(cwd: Path, *args: str) -> bytes:
@@ -140,10 +164,10 @@ def real_path(path: str | os.PathLike[str]) -> Path:
 def _reason(root: Path, path: Path) -> str | None:
     """Why ``path`` is not selected, or ``None`` when it is."""
     if not path.is_relative_to(root):
-        return "outside_root"
+        return OUTSIDE_ROOT
     if not os.path.lexists(path):
-        return "deleted"
-    return None if _reached(root, path) else "ignored"
+        return DELETED
+    return None if _reached(root, path) else IGNORED
 
 
 def _reached(root: Path, path: Path) -> bool:
@@ -159,26 +183,72 @@ def root_relative(raw: object, root: Path) -> str:
 
 
 def _change_set(root: Path, candidates: Iterable[Path]) -> tuple[list[Path], list[dict]]:
+    """The candidates the walk reaches, and the others with their reason. Each
+    folder is listed and classified once for all of them."""
     kept: list[Path] = []
     dropped: list[dict] = []
-    for path in dict.fromkeys(candidates):
-        reason = _reason(root, path)
-        if reason is None:
-            kept.append(path)
-        else:
-            dropped.append({"path": root_relative(path, root), "reason": reason})
+    with probes_once():
+        for path in dict.fromkeys(candidates):
+            _sort_one(root, path, kept, dropped)
     return kept, dropped
+
+
+def _sort_one(root: Path, path: Path, kept: list[Path], dropped: list[dict]) -> None:
+    reason = _reason(root, path)
+    if reason is None:
+        kept.append(path)
+    else:
+        dropped.append({"path": root_relative(path, root), "reason": reason})
 
 
 def _diff_names(top: Path, mode: str, base_ref: str | None) -> list[str]:
     return _staged(top) if mode == "changed" else _since_base(top, base_ref or "")
 
 
-def _candidates(root: Path, mode: str, base_ref: str | None, names: list[str]) -> list[Path]:
-    if mode == "files":
-        return [real_path(name) for name in names]
+def _unstaged(
+    top: Path, root: Path, mode: str, kept: list[Path], spelled: dict[Path, str]
+) -> tuple[str, ...]:
+    """The kept staged files that also have unstaged changes, root-relative and
+    sorted (design §4.11): one more git call (per chunk of names), only for
+    ``changed`` with a file kept."""
+    if mode != "changed" or not kept:
+        return ()
+    return _dirty(top, root, kept, spelled)
+
+
+def _dirty(top: Path, root: Path, kept: list[Path], spelled: dict[Path, str]) -> tuple[str, ...]:
+    """The ``kept`` files the work tree differs from the index in (index against
+    working tree, as the staged diff compares HEAD against the index). Git is
+    asked about the kept files only, by the names it gave (``spelled``), as
+    literal pathspecs: the cost follows the change set, not the repository."""
+    dirty = _unstaged_paths(top, [_LITERAL + spelled[path] for path in kept])
+    return tuple(sorted(root_relative(path, root) for path in kept if path in dirty))
+
+
+def _unstaged_paths(top: Path, pathspecs: list[str]) -> set[Path]:
+    """The files among ``pathspecs`` with unstaged changes, one git call per chunk."""
+    return {real_path(top / rel) for chunk in _chunks(pathspecs) for rel in _unstaged_names(top, chunk)}
+
+
+def _unstaged_names(top: Path, pathspecs: list[str]) -> list[str]:
+    args = (*_DIFF, "--", *pathspecs)
+    return _names(_git_or(top, "git diff of the unstaged files failed", *args))
+
+
+def _chunks(names: list[str]) -> list[list[str]]:
+    """``names`` in order, cut into runs of about ``_PATHSPEC_BYTES`` bytes."""
+    ends = accumulate(len(os.fsencode(name)) + 1 for name in names)
+    runs = groupby(zip(ends, names, strict=True), key=lambda pair: pair[0] // _PATHSPEC_BYTES)
+    return [[name for _end, name in run] for _key, run in runs]
+
+
+def _git_change_set(root: Path, mode: str, base_ref: str | None, document: bool) -> Selection:
+    """The ``changed`` or ``base`` selection: the files git names, then the walk's test."""
     top = _work_tree(root)
-    return [real_path(top / rel) for rel in _diff_names(top, mode, base_ref)]
+    spelled = {real_path(top / rel): rel for rel in _diff_names(top, mode, base_ref)}
+    kept, dropped = _change_set(root, spelled)
+    unstaged = _unstaged(top, root, mode, kept, spelled)
+    return Selection(root, mode, tuple(kept), base_ref, document, tuple(dropped), unstaged)
 
 
 def _check_ref(base_ref: str | None) -> None:
@@ -188,7 +258,7 @@ def _check_ref(base_ref: str | None) -> None:
 
 def _unreadable(root: Path) -> tuple[dict, ...]:
     """The folders the full walk could not list (feature 0110), each `unreadable`."""
-    return tuple({"path": rel, "reason": "unreadable"} for rel in unreadable_dirs(str(root)))
+    return tuple({"path": rel, "reason": UNREADABLE} for rel in unreadable_dirs(str(root)))
 
 
 def select(
@@ -200,5 +270,12 @@ def select(
     if mode == "full":
         files = tuple(tree_files(root))
         return Selection(root, mode, files, document=document, not_scanned=_unreadable(root))
-    kept, dropped = _change_set(root, _candidates(root, mode, base_ref, names or []))
-    return Selection(root, mode, tuple(kept), base_ref, document, tuple(dropped))
+    if mode == "files":
+        return _named(root, names or [], document)
+    return _git_change_set(root, mode, base_ref, document)
+
+
+def _named(root: Path, names: list[str], document: bool) -> Selection:
+    """The ``files`` selection: exactly the named files the walk reaches."""
+    kept, dropped = _change_set(root, [real_path(name) for name in names])
+    return Selection(root, "files", tuple(kept), document=document, not_scanned=tuple(dropped))

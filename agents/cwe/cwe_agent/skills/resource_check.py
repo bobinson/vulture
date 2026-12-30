@@ -8,8 +8,6 @@ from itertools import accumulate, islice
 from pathlib import Path
 from typing import NamedTuple, TypeVar
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._guard_application import CLIENT_IP_HEADER
 from cwe_agent.skills._lexical import (
@@ -24,6 +22,7 @@ from cwe_agent.skills._lexical import (
 )
 from cwe_agent.skills._message_send import check_message_sends
 from shared.language import detect_language
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -3131,4 +3130,4 @@ def _check_unbounded_alloc(
     elif _accumulation_candidate(file_path, line) and _accumulation_site(line, line_num, lines):
         _report_unbounded_alloc(file_path, line_num, lines, findings)
 
-check_resource_management_tool = function_tool(check_resource_management)
+__getattr__ = lazy_tools(globals(), {"check_resource_management_tool": "check_resource_management"})

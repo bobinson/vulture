@@ -1,0 +1,36 @@
+# Files held to 100% coverage by `make coverage-gate` (CI job coverage-gate).
+#
+# One path per line, relative to the repository root, then why it is gated.
+# `<dir>/*` means every file below <dir>.
+#   agents/<package>/...  Python: line and branch coverage
+#   backend/..., cli/...  Go: statement coverage
+# Every unit and e2e test of a package that owns a listed file runs. A listed
+# file with no coverage data fails the gate. To gate a new file, add a line.
+
+agents/cbom/cbom_agent/*                      # the CBOM agent
+agents/shared/shared/offline/*                # the offline engine behind `vulture check`
+agents/shared/shared/sbom/*                   # dependency manifests, read for the SBOM part
+agents/shared/shared/crypto/*                 # cryptography policy and catalogs
+agents/shared/shared/tools/codeowners.py      # owner of a finding's file
+agents/shared/shared/tools/run_scope.py       # per-run scope of the walk: cache clear hooks, scan_only, the truncation record
+agents/shared/shared/lazy_exports.py          # SDK tools and package re-exports built on first use
+agents/shared/shared/testing/offline_engines.py  # requires_engine: the skip of a test after a fast rollback
+agents/shared/shared/testing/parity.py        # parity_keys: the server-parity key of the tests and the G4 gate
+agents/shared/shared/testing/server_path.py   # server_rows: the server path of the G4 gate
+agents/cwe/cwe_agent/offline_engine.py        # the cwe engine of `vulture check`
+agents/shared/shared/text_safety.py           # makes file names and text safe to print
+agents/shared/shared/transport/__init__.py    # the lazy transport; the other transport files are older code
+
+backend/cmd/vulture/check*.go                 # the native `vulture check` command
+backend/pkg/agentlimit/*                      # VULTURE_AGENT_MAX_AUDIT_SECONDS read as the agents read it
+backend/pkg/agentregistry/offline.go          # the offline types of `vulture check` and their default gates
+backend/pkg/cbomcsv/*                         # the CBOM as CSV
+backend/pkg/fileutil/atomic.go                # atomic file writes; the other files of the package are older code
+backend/pkg/findingid/*                       # finding ids
+backend/pkg/findingkey/*                      # the site key of the server dedup and the check fold
+backend/pkg/pyruntime/*                       # finds and starts the Python runtime
+backend/pkg/report/*                          # text, sarif, html, md, github, gitlab and junit reports; the fold
+cli/check.go                                  # `vulture check` in the CI client
+cli/color.go                                  # --color and NO_COLOR for the text on stdout
+cli/output.go                                 # the --output flags
+cli/scan_output.go                            # the report files of `vulture scan`

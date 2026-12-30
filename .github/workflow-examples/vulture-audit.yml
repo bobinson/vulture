@@ -41,15 +41,22 @@ jobs:
             --exit-on high \
             --output json > vulture-report.json
 
-      # Optional: offline post-quantum readiness check (CBOM). `vulture check`
-      # needs no server or API key and scans the checked-out repository; cbom is
-      # opt-in, so it runs only when named. It alerts only: exit 0 unless you
-      # add --exit-on <severity>. It needs the native install (install.sh), which
-      # brings the Python runtime the check runs on, and a checkout.
+      # Optional: the offline check (`vulture check`), the shorter form of the
+      # whole-repository recipe in docs/guides/ci_integration.md. It needs no
+      # server or API key and scans the checked-out repository. It needs the
+      # native install (install.sh), which brings the Python runtime the check
+      # runs on, and a checkout. The cwe step blocks at high and uploads SARIF;
+      # the cbom step (opt-in, runs only when named) alerts only and uploads no
+      # SARIF, so the two runs do not share one code scanning category.
       # - uses: actions/checkout@v4
-      # - name: CBOM check (offline)
+      # - name: CWE check (offline, blocks at high)
       #   run: |
-      #     vulture check --types cbom --output sarif=vulture.sarif
+      #     vulture check --types cwe --exit-on high \
+      #       --output text --output sarif=vulture.sarif
+      # - name: CBOM check (offline, alert only)
+      #   if: always()
+      #   run: |
+      #     vulture check --types cbom --output text
       # - name: Upload SARIF to code scanning
       #   if: always()
       #   uses: github/codeql-action/upload-sarif@v3

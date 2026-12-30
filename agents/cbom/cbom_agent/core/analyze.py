@@ -339,7 +339,12 @@ def analyze(
 def with_unreadable_folders(inv: Inventory, root: Path) -> Inventory:
     """`inv` with each folder the walk of `root` could not list as an `unreadable` entry
     (feature 0110), as an unreadable file is listed: the folder may hold keys never seen."""
-    folders = [NotScanned(rel, UNREADABLE, FOLDER) for rel in unreadable_dirs(str(root))]
+    return with_folders(inv, unreadable_dirs(str(root)))
+
+
+def with_folders(inv: Inventory, rels: Iterable[str]) -> Inventory:
+    """`inv` with each root-relative folder of `rels` as an `unreadable` entry."""
+    folders = [NotScanned(rel, UNREADABLE, FOLDER) for rel in rels]
     return replace(inv, not_scanned=[*inv.not_scanned, *folders]) if folders else inv
 
 

@@ -57,7 +57,7 @@ import time
 import weakref
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +77,7 @@ from shared.ast.limits import (
     WORKER_RESERVE,
 )
 from shared.tools import membudget
+from shared.tools.membudget import Limits  # moved to membudget (0114); re-exported here
 
 __all__ = [
     "BOOTSTRAP",
@@ -122,25 +123,6 @@ _XCPU_EXIT = -signal.SIGXCPU if hasattr(signal, "SIGXCPU") else None
 # ── how many workers (§4) ────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True)
-class Limits:
-    """What sizes the pool: the CPU quota, the deployment memory limit and this process's
-    resident size now, all in the units ``worker_count`` reads (CPUs, bytes, bytes)."""
-
-    cpu_quota: float
-    memory_limit: int
-    rss_now: int
-
-    @classmethod
-    def read(cls, root: Path = membudget.CGROUP_ROOT) -> Limits:
-        """The limits through feature 0103's one reader, plus this process's RSS."""
-        return cls(
-            cpu_quota=membudget.cpu_quota(root=root),
-            memory_limit=membudget.deployment_memory_limit(root=root),
-            rss_now=membudget.rss_now(),
-        )
-
-
 def model_cache_budget(limit: int) -> int:
     """D5: the model cache's byte budget, ``min(128 MB, 25 % of the limit)``."""
     return min(MODEL_CACHE_CAP, limit // MODEL_CACHE_SHARE)
@@ -152,8 +134,8 @@ def worker_count(limits: Limits) -> int:
     cache), and a fractional quota is never rounded up."""
     limit = limits.memory_limit
     caches = model_cache_budget(limit) + membudget.read_cache_budget(limit)
-    by_memory = (limit - limits.rss_now - caches) // WORKER_RESERVE
-    return membudget.clamp(1, min(int(limits.cpu_quota), by_memory), MAX_WORKERS)
+    return membudget.workers(replace(limits, memory_limit=limit - caches), WORKER_RESERVE,
+                             MAX_WORKERS)
 
 
 # ── the breaker (D10, D20) ───────────────────────────────────────────────────

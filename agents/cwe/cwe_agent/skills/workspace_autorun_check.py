@@ -39,9 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     WELL_KNOWN_AUTORUN_FILES,
     autorun_rel_path,
@@ -549,7 +548,7 @@ def check_workspace_autorun(source_path: str) -> dict[str, Any]:
     return {"findings": findings}
 
 
-check_workspace_autorun_tool = function_tool(check_workspace_autorun)
+__getattr__ = lazy_tools(globals(), {"check_workspace_autorun_tool": "check_workspace_autorun"})
 
 
 __all__ = [
@@ -557,5 +556,6 @@ __all__ = [
     "RULE_PATTERNS",
     "WELL_KNOWN_AUTORUN_FILES",
     "check_workspace_autorun",
-    "check_workspace_autorun_tool",
+    # Served by the module __getattr__ above, which ruff does not see.
+    "check_workspace_autorun_tool",  # noqa: F822
 ]

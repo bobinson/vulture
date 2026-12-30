@@ -25,7 +25,7 @@ import (
 // chk0110Runtime is the runtime the fake Resolve hands back.
 func chk0110Runtime() pyruntime.Runtime {
 	return pyruntime.Runtime{
-		Python:    "/opt/vulture/runtime/python/bin/python3.12",
+		Python:    "/opt/vulture/runtime/python/bin/python3.14",
 		AgentDirs: []string{"/opt/vulture/runtime/agents/shared", "/opt/vulture/runtime/agents/cbom"},
 	}
 }

@@ -10,8 +10,6 @@ from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._ast_head import (
     AstAnswer,
@@ -39,6 +37,7 @@ from shared.ast.consume import (
 from shared.ast.limits import MAX_STATEMENT_HEAD
 from shared.ast.sql_shape import SQL_EDGE, opens_statement, sql_shape, statement_head
 from shared.language import detect_language
+from shared.lazy_exports import lazy_tools
 from shared.tools.code_view import CodeView
 from shared.tools.file_scanner import (
     SAFE_IMPORT_LINE,
@@ -1977,4 +1976,4 @@ def _check_a05_specialisations(ctx: _LineCtx, findings: list[dict]) -> None:
         return
 
 
-check_injection_tool = function_tool(check_injection)
+__getattr__ = lazy_tools(globals(), {"check_injection_tool": "check_injection"})

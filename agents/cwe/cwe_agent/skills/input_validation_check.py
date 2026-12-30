@@ -8,8 +8,6 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._ast_head import (
     AstAnswer,
@@ -29,6 +27,7 @@ from cwe_agent.skills._lexical import (
     stripped_code,
 )
 from shared.ast.consume import FamilyRule
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     CODE_EXTENSIONS,
     is_generated_file,
@@ -1016,10 +1015,11 @@ def _check_filename_reliance(
 
 
 def _abs_traversal_hit(ctx: _FileCtx, line: str, line_num: int) -> bool:
-    """True for a '..'-stripping sanitiser feeding a filesystem sink."""
-    if len(line) > _LINE_CAP or _canonicaliser_near(ctx.lines, line_num):
+    """True for a '..'-stripping sanitiser feeding a filesystem sink. The line test runs
+    before the 25-line window search: the same answer, without a window search per line."""
+    if len(line) > _LINE_CAP or not _matches(_ABS_SANITISERS, line):
         return False
-    return _matches(_ABS_SANITISERS, line) and _sink_near(ctx.lines, line_num)
+    return not _canonicaliser_near(ctx.lines, line_num) and _sink_near(ctx.lines, line_num)
 
 
 def _canonicaliser_near(lines: tuple[str, ...], line_num: int) -> bool:
@@ -1361,41 +1361,45 @@ def _check_file_upload(
     declarative metadata files (YAML/JSON schemas, GraphQL action
     declarations, DB column listings) where CWE-434 cannot be expressed.
     """
-    # Skip metadata / declarative files entirely.
-    suffix = file_path.suffix.lower()
-    if suffix in _NON_CODE_EXTENSIONS:
+    if _declarative_file(file_path):
         return
-    if file_path.name in _NON_CODE_BASENAMES:
+    # Only flag on a STRONG sink match with no upload safeguard nearby.
+    # Bare-identifier "upload" mentions in JSX, imports, or state-variable
+    # names no longer trigger.
+    if not _unguarded_hit(FILE_UPLOAD_STRONG, SAFE_UPLOAD_PATTERNS, lines, line_num, line):
         return
-    # Skip TypeScript .d.ts files (suffix is just ".ts" but name ends ".d.ts").
-    if file_path.name.endswith(".d.ts"):
-        return
+    finding = {
+        "severity": "high",
+        "check_id": "cwe.input_validation.unrestricted_upload",
+        "category": "CWE-434",
+        "title": "Unrestricted file upload",
+        "description": f"File upload without type/size validation at line {line_num}",
+        "file_path": str(file_path),
+        "line_start": line_num,
+        "line_end": line_num,
+        "recommendation": "Validate file type, extension, size, and content before saving",
+    }
+    finding["code_snippet"] = extract_snippet(lines, line_num)
+    findings.append(enrich_finding(finding, "434"))
 
-    # Check surrounding context for upload safeguards.
-    context_start = max(0, line_num - 6)
-    context_end = min(len(lines), line_num + 6)
-    context = "\n".join(lines[context_start:context_end])
-    if SAFE_UPLOAD_PATTERNS.search(context):
-        return
 
-    # Only flag on a STRONG sink match. Bare-identifier "upload" mentions
-    # in JSX, imports, or state-variable names no longer trigger.
-    for pattern in FILE_UPLOAD_STRONG:
-        if pattern.search(line):
-            finding = {
-                "severity": "high",
-                "check_id": "cwe.input_validation.unrestricted_upload",
-                "category": "CWE-434",
-                "title": "Unrestricted file upload",
-                "description": f"File upload without type/size validation at line {line_num}",
-                "file_path": str(file_path),
-                "line_start": line_num,
-                "line_end": line_num,
-                "recommendation": "Validate file type, extension, size, and content before saving",
-            }
-            finding["code_snippet"] = extract_snippet(lines, line_num)
-            findings.append(enrich_finding(finding, "434"))
-            return
+def _declarative_file(file_path: Path) -> bool:
+    """Metadata / declarative files, and TypeScript ``.d.ts`` files (whose suffix is
+    just ``.ts``), where CWE-434 cannot be expressed."""
+    name = file_path.name
+    if file_path.suffix.lower() in _NON_CODE_EXTENSIONS or name in _NON_CODE_BASENAMES:
+        return True
+    return name.endswith(".d.ts")
+
+
+def _unguarded_hit(
+    patterns: Sequence[re.Pattern], safe: re.Pattern, lines: Sequence[str],
+    line_num: int, line: str,
+) -> bool:
+    """True when a pattern matches the line and ``safe`` matches nowhere in the lines
+    around it (5 before, 6 after). The line test runs first: the same answer, without
+    a window search per line."""
+    return _matches(patterns, line) and not safe.search(_window_text(lines, line_num, 5, 6))
 
 
 def _check_xxe(
@@ -1407,29 +1411,22 @@ def _check_xxe(
     Returns True when a row was emitted, so the CWE-776 child can stand down
     rather than stack a second row on the same line (P5).
     """
-    # Check surrounding context for XXE protections
-    context_start = max(0, line_num - 6)
-    context_end = min(len(lines), line_num + 6)
-    context = "\n".join(lines[context_start:context_end])
-    if SAFE_XXE_PATTERNS.search(context):
+    if not _unguarded_hit(XXE_PATTERNS, SAFE_XXE_PATTERNS, lines, line_num, line):
         return False
-    for pattern in XXE_PATTERNS:
-        if pattern.search(line):
-            finding = {
-                "severity": "high",
-                "check_id": "cwe.input_validation.xxe",
-                "category": "CWE-611",
-                "title": "XML external entity (XXE) vulnerability",
-                "description": f"XML parsing without entity restriction at line {line_num}",
-                "file_path": str(file_path),
-                "line_start": line_num,
-                "line_end": line_num,
-                "recommendation": "Use defusedxml or disable external entity resolution",
-            }
-            finding["code_snippet"] = extract_snippet(lines, line_num)
-            findings.append(enrich_finding(finding, "611"))
-            return True
-    return False
+    finding = {
+        "severity": "high",
+        "check_id": "cwe.input_validation.xxe",
+        "category": "CWE-611",
+        "title": "XML external entity (XXE) vulnerability",
+        "description": f"XML parsing without entity restriction at line {line_num}",
+        "file_path": str(file_path),
+        "line_start": line_num,
+        "line_end": line_num,
+        "recommendation": "Use defusedxml or disable external entity resolution",
+    }
+    finding["code_snippet"] = extract_snippet(lines, line_num)
+    findings.append(enrich_finding(finding, "611"))
+    return True
 
 
 def _check_csrf(
@@ -1437,28 +1434,21 @@ def _check_csrf(
     findings: list[dict],
 ) -> None:
     """Check for CWE-352 cross-site request forgery."""
-    # Check surrounding context for CSRF protection
-    context_start = max(0, line_num - 6)
-    context_end = min(len(lines), line_num + 6)
-    context = "\n".join(lines[context_start:context_end])
-    if SAFE_CSRF_PATTERNS.search(context):
+    if not _unguarded_hit(CSRF_PATTERNS, SAFE_CSRF_PATTERNS, lines, line_num, line):
         return
-    for pattern in CSRF_PATTERNS:
-        if pattern.search(line):
-            finding = {
-                "severity": "high",
-                "check_id": "cwe.input_validation.missing_csrf",
-                "category": "CWE-352",
-                "title": "Missing CSRF protection",
-                "description": f"State-changing endpoint without CSRF token at line {line_num}",
-                "file_path": str(file_path),
-                "line_start": line_num,
-                "line_end": line_num,
-                "recommendation": "Add CSRF token validation (CSRFProtect, csurf, or framework middleware)",
-            }
-            finding["code_snippet"] = extract_snippet(lines, line_num)
-            findings.append(enrich_finding(finding, "352"))
-            return
+    finding = {
+        "severity": "high",
+        "check_id": "cwe.input_validation.missing_csrf",
+        "category": "CWE-352",
+        "title": "Missing CSRF protection",
+        "description": f"State-changing endpoint without CSRF token at line {line_num}",
+        "file_path": str(file_path),
+        "line_start": line_num,
+        "line_end": line_num,
+        "recommendation": "Add CSRF token validation (CSRFProtect, csurf, or framework middleware)",
+    }
+    finding["code_snippet"] = extract_snippet(lines, line_num)
+    findings.append(enrich_finding(finding, "352"))
 
 
 def _check_deserialization(
@@ -1486,4 +1476,4 @@ def _check_deserialization(
             return
 
 
-check_input_validation_tool = function_tool(check_input_validation)
+__getattr__ = lazy_tools(globals(), {"check_input_validation_tool": "check_input_validation"})

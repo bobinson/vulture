@@ -20,11 +20,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from shared.env import env_truthy
 from shared.language import detect_language
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     is_generated_file,
@@ -185,4 +184,4 @@ def check_dangerous_function(source_path: str) -> dict[str, Any]:
     return {"findings": findings}
 
 
-check_dangerous_function_tool = function_tool(check_dangerous_function)
+__getattr__ = lazy_tools(globals(), {"check_dangerous_function_tool": "check_dangerous_function"})

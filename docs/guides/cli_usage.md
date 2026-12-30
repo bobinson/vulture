@@ -261,27 +261,40 @@ vulture prove /path/to/project --staging-url https://staging.example.com --max-i
 ### `vulture check`
 
 Check the current repository **offline**: no server, no API key, no network.
-It runs an engine on your machine with the bundled Python runtime and reads
-the working tree. Today the one engine is `cbom` (see
-[cbom_agent.md](cbom_agent.md)).
+It runs one or more engines on your machine with the bundled Python runtime
+and reads the working tree. On a selection of 64 files or more, a skill engine
+(`cwe`) runs its skills in parallel worker processes (at most 8, fewer when the
+CPU or memory limit is small); the report is the same as a run in one process.
+
+| Type | What it checks | Default gate |
+|------|----------------|--------------|
+| `cwe` | The CWE agent's skills (the same skills a server audit runs, skills only, no LLM) | blocks at `high` |
+| `cbom` | The cryptography inventory and its post-quantum readiness, as a CycloneDX 1.6 CBOM (see [cbom_agent.md](cbom_agent.md)) | alert only, never blocks |
 
 ```bash
 # Whole repository (the default)
-vulture check --types cbom
+vulture check --types cwe --exit-on high
 
-# Only the staged files (a pre-commit hook)
-vulture check --types cbom --changed
+# Only the staged files (a raw git or lefthook pre-commit hook)
+vulture check --types cwe --exit-on high --changed
 
 # Only the files changed since the merge base with main (CI)
-vulture check --types cbom --base origin/main
+vulture check --types cwe --exit-on high --base origin/main
 
-# Exactly these files
-vulture check --types cbom src/crypto.go deploy/nginx.conf
+# Exactly these files; everything after -- is a file name
+vulture check --types cwe --exit-on high -- src/app.py deploy/nginx.conf
 
-# Several outputs at once: text on stdout, the rest to files
-vulture check --types cbom --output text \
-  --output sarif=cbom.sarif --output cyclonedx=cbom.cdx.json --output csv=cbom.csv
+# Both engines, several outputs: text on stdout, the rest to files
+vulture check --types cwe,cbom --exit-on high --output text \
+  --output sarif=vulture.sarif --output html=vulture.html --output cyclonedx=cbom.cdx.json
 ```
+
+`--exit-on high` is written out in every example that names `cwe`: it is
+also `cwe`'s own gate, but written out the job keeps blocking whatever the
+default becomes. Note that `--exit-on` applies to **every** engine of the
+run, so `--types cwe,cbom --exit-on high` makes `cbom` block at `high` too
+(for example on X25519, P-256 or RSA-2048 key establishment). To keep `cbom`
+alert-only, run it in its own step without `--exit-on`.
 
 **What it checks.** With no file names and no `--changed` / `--base`, it
 checks **the whole repository**: every file under the root that a server
@@ -293,7 +306,9 @@ them at a time:
 - `--base REF`: the files changed between the merge base of `HEAD` and `REF`,
   and `HEAD`. In CI this needs enough history (`fetch-depth: 0` with
   `actions/checkout`).
-- File names: exactly those files.
+- File names: exactly those files. Every argument after the first `--` is a
+  file name, even one that looks like a flag (`--exit-on=none` there is a
+  file, not a flag).
 
 Deleted files are always dropped. A file the walk would not reach (ignored,
 or outside the root) is listed as not scanned, with the reason. In a change
@@ -304,31 +319,185 @@ the CycloneDX file says `vulture:scope=changed-files`.
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--types <list>` | Engines to run. Required; available: `cbom` | - |
-| `--exit-on <sev>` | Exit 1 if a finding is at or above `<sev>` (`info`, `low`, `medium`, `high`, `critical`) | no gate: `cbom` alone never blocks |
-| `--output FORMAT[=PATH]` | `text`, `json`, `sarif`, `html`, `md`, `cyclonedx`, `csv`. Without `=PATH`, stdout. Repeatable; at most one may go to stdout | `text` on stdout |
+| `--types <list>` | Engines to run. Required; available: `cwe`, `cbom` (`vulture check` with no `--types` lists them). An unknown type is refused (exit 2) before any engine starts | - |
+| `--exit-on <sev>` | Exit 1 if a finding is at or above `<sev>` (`info`, `low`, `medium`, `high`, `critical`) for every engine. `none` turns every gate off | each engine's own gate: `cwe` blocks at `high`; `cbom` never blocks |
+| `--output FORMAT[=PATH]` | `text`, `json`, `sarif`, `html`, `md`, `github`, `gitlab`, `junit`, `cyclonedx`, `csv`. Without `=PATH`, stdout. Repeatable; at most one may go to stdout | `text` on stdout |
+| `--color auto\|always\|never` | Colour in the text on stdout. `auto` colours a terminal unless `NO_COLOR` is set; the engine never sees it | `auto` |
 | `--changed` | Check only the staged files | whole repository |
 | `--base <ref>` | Check only the files changed since the merge base with `<ref>` | whole repository |
 | `--root <dir>` | Repository root | the git top level, else the current directory |
+| `--baseline FILE` | Findings that `FILE` already knows do not block; only new ones do (see **Baseline** below) | - |
+| `--write-baseline FILE` | Write the findings of this run to `FILE` as a baseline. Whole-repository runs only; not with `--baseline` | - |
 
 `check` refuses `--server`, `--api-key` and `--publish` (exit 2): it makes
 no network call. `cyclonedx` and `csv` need `cbom` in `--types`. An unknown
-`--output` format is an error here (exit 2), unlike `scan`. An existing
-output path that is a symlink, a folder or another non-regular file is
-refused before the engine runs. Each file is written to a temporary file and
-then renamed into place.
+`--output` format is an error here (exit 2), unlike `scan`, which keeps its
+own list. An existing output path that is a symlink, a folder or another
+non-regular file is refused before the engine runs. Each file is written to
+a temporary file and then renamed into place.
+
+**Gates:**
+
+| `--exit-on` | `cbom` | `cwe` |
+|-------------|--------|-------|
+| not given | never blocks | blocks at `high` and above |
+| `none` | never blocks | never blocks |
+| `<sev>` | blocks at `<sev>` and above | blocks at `<sev>` and above |
+
+A finding never blocks when it is waived with `# nosec` on its line (it is
+kept in the report as `likely_fp`), when it is a rollup, when its severity is
+unknown, or when the `--baseline` file knows it. `# nosec` is a line in the
+diff, so a reviewer sees it.
+
+**Baseline.** A baseline lets a project with old findings turn the gate on
+today: `--write-baseline .vulture-baseline.json` records the findings of one
+whole-repository run, and `--baseline .vulture-baseline.json` then lets only
+new findings block. The file holds, for each finding fingerprint (the
+`vultureFingerprint/v2` of the SARIF output), the line numbers of its
+findings: no path and no code. A finding is matched to the nearest line
+of its fingerprint, so an edit that moves the code keeps it matched, and a
+fingerprint matches at most as many findings as it has lines. Two limits:
+fixing one finding and adding another of the same check in the same file
+still looks unchanged; and when a change moves an old finding farther from
+its line than the new one, the old one is the one reported new (the count,
+and so the gate, is still right). In the JSON each finding gets
+`baseline: true` (known) or `false` (new), and the report gets
+`baseline: {path, matched, new, stale}`; `stale` counts the known lines no
+finding matched (fixed findings: write the file again to drop them), and is
+`null` unless the run is a whole-repository run. A missing or invalid
+baseline file is an error (exit 2), never "no baseline". In CI, read the
+baseline from the base branch, not from the pull request (see
+[ci_integration.md](ci_integration.md#baseline-and-the-files-that-can-hide-findings)).
+
+`--write-baseline` writes nothing, and exits 2, when an engine failed or is
+partial (see **Partial runs** below), or when a gated whole-repository run
+selected no file: a baseline must record one complete run, and an existing
+file stays as it was. The error names each cause and its fix. The file is written to a
+temporary file and then renamed into place; an existing target that is a
+symlink or a folder is refused. This is the one file `check` writes besides
+its `--output` files.
+
+**Partial runs.** An engine is `partial` when it could not read everything
+it should have. The run still gives a verdict on what it read, and each file
+it skipped is printed as `not scanned: <path> (<reason>)`:
+
+| Reason | Why | Fix |
+|--------|-----|-----|
+| `too_large` | The file is over `VULTURE_MAX_FILE_SIZE` (512 KB) | Exclude it in `.vultureignore`, or raise `VULTURE_MAX_FILE_SIZE` |
+| `minified` | A minified or bundled file | Exclude it, or set `VULTURE_SCAN_MINIFIED=true` |
+| `truncated` | A file listing a skill used stopped at `VULTURE_MAX_FILES` | Raise `VULTURE_MAX_FILES`, or exclude files |
+| `unreadable` | A folder or a file the run cannot read | Make it readable, or exclude it |
+| `deleted` | The file went away during the run (a build step, an editor save) | Run again |
+
+A skill can also skip very long lines; it says so in a note naming
+`VULTURE_CWE778_MAX_LINE_CHARS` (`0` turns that guard off), and the file is
+reported as `partly scanned: <path> (n long lines skipped)`. When a code
+parser worker fails, `cwe` reads the files with its slower fallback, prints a
+note and is `partial`; run again. None of these changes the exit code.
+
+`cbom` lists two more reasons. Its status stays `complete` with them, so
+they do not stop `--write-baseline`:
+
+| Reason | Why | Fix |
+|--------|-----|-----|
+| `parse_error` | `cbom` could not parse the file (a broken manifest, lock file or key) | Fix the file, or exclude it |
+| `encrypted` | A key file locked with a password: its type or size is not visible | Nothing to do, or exclude it |
+
+`cbom` keeps `complete` for an `unreadable` file or folder too, so check its
+`not scanned` lines before you write a baseline with it.
+
+Two counts are for information only. A selected file that no skill of an
+engine reads (an image, an archive, a lock file) is counted in the stderr
+note `<type>: N selected files are outside its file set` and in the text
+summary as `N outside file set`. A selected file that no engine read is
+counted on the `Skipped: N selected files no engine read` line. Neither
+count changes the status or the exit code.
+
+**Findings two engines report at one site.** `cwe` and `cbom` can both report
+one weak-crypto line (both tag it CWE-326 or CWE-327). With
+`--types cwe,cbom` such a site is shown once:
+
+- The shown row is the one of an engine whose gate applies in this run (so a
+  `cwe` gate failure always shows on a `cwe` row), then the more severe one,
+  then `cwe` before `cbom`.
+- `text` and `md`: under the row, `found by: cwe (<check_id>, HIGH), cbom
+  (<check_id>, HIGH)`; the findings line adds `N sites reported by more than
+  one engine`. `html`: the same list in the row's details.
+- `sarif`: one result; `properties.vultureEngines` names the engines and
+  `properties.vultureFoldedResults` holds each folded row's `ruleId`, `level`
+  and `vultureFingerprint/v2`.
+- `github`, `gitlab`: the message ends `(also reported by cbom: <check_id>)`.
+- `junit`: the test case sits in the shown row's engine suite; its
+  properties name every engine and check.
+- `json` keeps every row, each with its own engine. `cyclonedx` and `csv` are
+  cbom's inventory and are never folded.
+
+The verdict, each engine's gate and counts, `blocking_rows` and the baseline
+use every row, not the folded view; a shown row blocks when any row folded
+into it blocks. Which engines fold is one data line in the code
+(`findingkey.OfflineFoldGroups`, today `cwe` with `cbom`); a new pair is one
+more entry.
+
+**Time limit.** A run stops after `VULTURE_AGENT_MAX_AUDIT_SECONDS` seconds
+(default 900, the same limit a server audit has); it bounds every engine of
+the run together. Then `check` prints
+`vulture check: engine failed: timed out after <N>s (...)`, writes no output
+and exits 2. A whole-repository run on a very large repository may need a
+higher value; `0` means no limit. The value is read as the agents read it
+(`1_800` is 1800); a value that is not a whole number is 900, with a warning
+on stderr.
+
+**Memory.** Each process keeps one file-read cache, limited by bytes, not by
+file count: a quarter of the memory limit, never less than 64 MiB and never
+more than 256 MiB. On a large selection the skills run in up to 8 worker
+processes, and each worker has its own cache. Measured: a whole-repository
+`--types cwe` run on a repository of about 44,000 files, on a machine with 24
+CPUs, used about 4.7 GB for all its processes together. When the CPU limit
+or the memory limit is small, `check` starts fewer workers (down to none:
+the skills then run in one process). Exclude large generated files in
+`.vultureignore` to keep memory low.
+
+**Limits of a changed-files run** (`--changed`, `--base`, file names). The
+skills see only the selected files, so a few checks that look across files
+see less than a whole-repository run:
+
+- the catalog rows report each CWE in at most 8 of the selected files (see
+  [offline_skills_gate.md](offline_skills_gate.md#limitation-per-cwe-caps-in-the-catalog-tier));
+- the check of which folders a web server serves (information exposure) and
+  the CWE-209 follow of an error to where it is sent see only the selected
+  files;
+- the `insufficient_logging` aggregate rows are off by default
+  (`VULTURE_CWE778_AGGREGATE`).
+
+Run a whole-repository check for these.
 
 **Output formats:**
 
 | Format | What you get |
 |--------|--------------|
-| `text` | A short report: verdict, readiness, findings with their fix |
-| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`), `findings` |
-| `sarif` | SARIF 2.1.0. One rule per `check_id`; `critical`/`high` are `error`, `medium` is `warning`, `low`/`info` are `note`. No code snippet is uploaded |
-| `html` | One self-contained page |
-| `md` | Markdown for `$GITHUB_STEP_SUMMARY` or a PR comment |
-| `cyclonedx` | The CycloneDX 1.6 CBOM document |
-| `csv` | The CBOM as CSV, one row per use |
+| `text` | A short report: verdict, one summary line per engine (status, counts, gate), findings with their fix |
+| `json` | The `vulture-check/1` report: `verdict`, `selection`, `scanned`, `not_scanned`, `engines` (each with `status`, `errors`, `inventory`, `summary` and `exit_on`, the gate that applied to it), `findings`, `blocking_rows` (the positions in `findings` of the rows that block), `baseline` with `--baseline`, and `suppressors_changed` when a change-set run holds an ignore file or the `--baseline` file |
+| `sarif` | SARIF 2.1.0. One rule per `check_id`; `critical`/`high` are `error`, `medium` is `warning`, `low`/`info` are `note`. The category (`automationDetails.id`) is `vulture-check/<mode>/` (`full`, `changed`, `base` or `files`). No code snippet is uploaded |
+| `html` | One self-contained page. Always write it to a file (`--output html=PATH`), never to stdout in a CI log |
+| `md` | Markdown with a per-engine summary table, for a step summary or a PR comment |
+| `github` | GitHub Actions annotations (`::error`, `::warning`, `::notice`), at most 10 errors, 10 warnings and 9 notices, then one line with the count left out |
+| `gitlab` | A GitLab Code Quality report (JSON) |
+| `junit` | JUnit XML: one suite per engine, a blocking finding is a failure, a failed engine an error |
+| `cyclonedx` | The CycloneDX 1.6 CBOM document (`cbom` only) |
+| `csv` | The CBOM as CSV, one row per use (`cbom` only) |
+
+**Files that can hide findings.** In a `--changed` or `--base` run, or when
+you name files, the root `.vultureignore`, every `.gitignore`, every
+`pyvenv.cfg` (the walk skips the folder that holds one, as a Python
+virtualenv) and the `--baseline` file among the files checked can hide
+findings. When `--baseline` is a symlink, the file it points to counts too,
+if it is under the root. `check` names
+them in one note on stderr and in the JSON key `suppressors_changed`, so a
+reviewer can look at them. The exit code does not change. In `--changed` and
+`--base` runs a deleted root `.vultureignore` is not named (git lists no
+deletion there); a `CODEOWNERS` rule covers it. A whole-repository run that
+selects no file at all while a gate applies is exit 2, so a `.vultureignore`
+or root `.gitignore` holding `*` cannot turn a gated job into a pass.
 
 The exit code is decided from the full finding list before anything is
 rendered. A SARIF or Markdown output that would pass GitHub's limits (25,000
@@ -339,13 +508,74 @@ a note.
 
 | Code | Meaning |
 |------|---------|
-| 0 | Pass, or no files to check. Always 0 without `--exit-on`, whatever was found |
-| 1 | Blocked: a finding is at or above `--exit-on` |
-| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), the engine failed, or an output could not be written. Never a pass |
+| 0 | Pass, or no files to check. With `--exit-on none` no finding blocks, so a run without an error exits 0 (an error is still exit 2) |
+| 1 | Blocked: a finding is at or above its engine's gate (`--exit-on`, or the engine's own gate) |
+| 2 | Error: a usage error, a git problem (unknown `--base` ref, shallow clone), an engine failed or the run passed the time limit, an output or the `--write-baseline` file could not be written, or a whole-repository run selected no file at all while a gate applies (a `.vultureignore` or `.gitignore` hides every file). Never a pass |
 
-A file the engine could only partly read (for example lines over 400
-characters) is reported as `partly scanned: <path> (n long lines skipped)`
-and does not change the exit code.
+#### Hooks
+
+**pre-commit.** The repository ships a hook, `vulture-check`, in
+`.pre-commit-hooks.yaml`. It needs `vulture` on `PATH` (the native install):
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/bobinson/vulture
+    rev: vX.Y.Z
+    hooks:
+      - id: vulture-check
+```
+
+It runs `vulture check --types cwe --exit-on high --` followed by the file
+names pre-commit passes. In a commit those are the staged files (pre-commit
+skips the hook when none is staged). To change the types or the gate,
+override `args` and keep `--` last, so no file name is read as a flag:
+
+```yaml
+      - id: vulture-check
+        args: [--types, "cwe,cbom", --exit-on, high, --]
+```
+
+- `pre-commit run --all-files` passes every tracked file, so the hook checks
+  them all. It is a convenience, not the CI gate: it lists every tracked file
+  an ignore rule hides as `ignored`, names every ignore file on each run, and
+  a long file list comes in several calls, each with its own report. Gate CI
+  with a direct `vulture check` run (see
+  [ci_integration.md](ci_integration.md#offline-check-vulture-check)).
+- pre-commit shows a passing hook's output only in verbose mode, so the
+  `not scanned:` lines and the notes of a passing run are hidden. To see
+  them, add `verbose: true` to the hook in your config, or run
+  `pre-commit run --verbose`.
+
+**lefthook or a raw git hook.** Use `--changed`, which checks the staged
+files:
+
+```yaml
+# lefthook.yml
+pre-commit:
+  commands:
+    vulture-check:
+      run: vulture check --types cwe --exit-on high --changed
+```
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit
+exec vulture check --types cwe --exit-on high --changed
+```
+
+**What a hook reads.** Every mode reads the working tree, not the git index.
+pre-commit hides unstaged changes during a commit, and recent lefthook
+releases do too, so there the check sees what is committed. A raw git hook
+does not: when a staged file also has unstaged changes, a `--changed` run
+says so in one note (`note: 2 staged files also have unstaged changes; their
+working-tree copies were checked, not the staged ones: ...`). The note does
+not change the exit code.
+
+**Skipping the hook once.** `SKIP=vulture-check git commit` skips only this
+hook in pre-commit; with lefthook, `LEFTHOOK_EXCLUDE=vulture-check git
+commit`. Avoid `git commit --no-verify`: it skips every hook, secret
+scanners included.
 
 **Which binary.** In a native install, `vulture check` hands over to
 `vulture-ci`, which sits next to `vulture` in `~/.vulture/bin` (see

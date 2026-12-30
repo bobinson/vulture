@@ -9,7 +9,7 @@
 #
 #   * target-version was unset, so ruff assumed a Python where `tomllib` is not
 #     stdlib and demanded stdlib imports be moved into a third-party block.
-#     Applying that fix makes the py312-configured run in agents/ flag it back.
+#     Applying that fix makes the py314-configured run in agents/ flag it back.
 #   * E402 is not in the unconfigured default set, so the load-bearing
 #     `# noqa: E402` directives in scripts/verify_*_coverage.py (they
 #     sys.path.insert before importing) were reported as UNUSED. Deleting them

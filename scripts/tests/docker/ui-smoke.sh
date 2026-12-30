@@ -23,8 +23,8 @@ TARBALL=${2:?path to a real build-release.sh tarball (.tar.gz)}
 [ -f "$TARBALL" ] || { echo "FAIL [ui/$DISTRO] tarball not found: $TARBALL" >&2; exit 1; }
 
 case "$DISTRO" in
-    ubuntu) IMAGE=ubuntu:24.04 ; CURL='apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null 2>&1' ;;
-    fedora) IMAGE=fedora:41    ; CURL='dnf install -y -q curl >/dev/null 2>&1' ;;
+    ubuntu) IMAGE=ubuntu:26.04 ; CURL='apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null 2>&1' ;;
+    fedora) IMAGE=fedora:43    ; CURL='dnf install -y -q curl >/dev/null 2>&1' ;;
     *) echo "FAIL [ui/$DISTRO] unknown distro (want ubuntu|fedora)" >&2; exit 2 ;;
 esac
 

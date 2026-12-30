@@ -17,7 +17,7 @@ func TestCheckPythonInstallMissingIsWarn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "VERSION"), []byte("v0.0.1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VULTURE_HOME", home) // ModeInstall, but no runtime/python/bin/python3.12
+	t.Setenv("VULTURE_HOME", home) // ModeInstall, but no runtime/python/bin/python3.14
 
 	c := checkPython(localdev.ModeInstall)
 	if c.ok {

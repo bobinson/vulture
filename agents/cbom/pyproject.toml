@@ -7,7 +7,7 @@ name = "vulture-cbom-agent"
 version = "0.1.0"
 description = "CBOM agent with post-quantum readiness (NSA PP-26-4956) for Vulture"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "vulture-shared",
     # Key and certificate files are parsed with cryptography (core/keys.py).

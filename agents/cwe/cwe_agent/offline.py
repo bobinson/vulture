@@ -62,6 +62,7 @@ from shared.audit_runner import finalize_skill_findings
 from shared.llm.errors import escape_unprintable, retry_skill
 from shared.offline.output import note, silence, write_quietly
 from shared.offline.selection import real_path
+from shared.offline.skills_engine import extract as _extract
 from shared.offline.verdict import (
     EXIT_BLOCKED,
     EXIT_ERROR,
@@ -490,15 +491,6 @@ def _materialize(files: list[Path], root: Path, tmp: Path) -> list[_Tree]:
 
 
 # --- running the skills -------------------------------------------------------
-
-
-def _extract(result: object) -> list[dict]:
-    """Normalise a skill's return (``{"findings": [...]}`` or a bare list)."""
-    if isinstance(result, dict):
-        return result.get("findings", [])
-    if isinstance(result, list):
-        return result
-    return []
 
 
 def _run_skill(name: str, fn: Callable[[str], Any], root: str, errors: list[dict]) -> list[dict]:

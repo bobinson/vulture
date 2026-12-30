@@ -45,6 +45,9 @@ func keepLinesRune(r rune) rune {
 // each finding keeps its raw identity for the SARIF fingerprint and URI.
 func sanitize(r Report) Report {
 	r.Tool, r.Verdict, r.Scope = clean(r.Tool), clean(r.Verdict), clean(r.Scope)
+	r.Kind, r.Mode, r.ToolVersion, r.ExitOn = clean(r.Kind), clean(r.Mode), clean(r.ToolVersion), clean(r.ExitOn)
+	r.Notes = mapSlice(r.Notes, clean)
+	r.Baseline = cleanBaseline(r.Baseline)
 	r.Readiness = cleanReadiness(r.Readiness)
 	r.Engines = mapSlice(r.Engines, cleanEngine)
 	r.NotScanned = mapSlice(r.NotScanned, cleanNotScanned)
@@ -75,8 +78,21 @@ func cleanReadiness(m map[string]any) map[string]any {
 	return out
 }
 
+// cleanBaseline cleans a copy of b, never the caller's block.
+func cleanBaseline(b *Baseline) *Baseline {
+	if b == nil {
+		return nil
+	}
+	out := *b
+	out.Path = clean(out.Path)
+	return &out
+}
+
+// cleanEngine cleans e's strings and keeps its other fields.
 func cleanEngine(e Engine) Engine {
-	return Engine{Type: clean(e.Type), Status: clean(e.Status), Errors: mapSlice(e.Errors, clean)}
+	e.Type, e.Status, e.ExitOn = clean(e.Type), clean(e.Status), clean(e.ExitOn)
+	e.Errors = mapSlice(e.Errors, clean)
+	return e
 }
 
 // cleanNotScanned cleans n's strings and keeps its other fields.
@@ -86,7 +102,7 @@ func cleanNotScanned(n NotScanned) NotScanned {
 }
 
 func cleanFinding(f Finding) Finding {
-	f.raw = findingIdentity{checkID: f.CheckID, title: f.Title, path: f.FilePath, category: f.Category, agentType: f.AgentType}
+	f.raw = identityOf(f)
 	f.Title = cleanProse(f.raw.category, f.Title)
 	f.Description = cleanProse(f.raw.category, f.Description)
 	f.Recommendation = cleanProse(f.raw.category, f.Recommendation)
@@ -94,6 +110,7 @@ func cleanFinding(f Finding) Finding {
 	f.CheckID, f.AgentType, f.Severity = clean(f.CheckID), clean(f.AgentType), clean(f.Severity)
 	f.Category, f.FilePath = clean(f.Category), clean(f.FilePath)
 	f.References = mapSlice(f.References, clean)
+	f.engine = clean(f.engine)
 	return f
 }
 
@@ -110,6 +127,12 @@ func cleanLines(s string) string {
 // line of its own.
 func clean(s string) string {
 	return cleanProse("", s)
+}
+
+// CleanText is the exported form of clean, for text the CLI prints before
+// Prepare (engine errors).
+func CleanText(s string) string {
+	return clean(s)
 }
 
 // cleanProse is clean for a finding's prose: the full code-line redactor

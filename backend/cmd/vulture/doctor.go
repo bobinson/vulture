@@ -12,6 +12,7 @@ import (
 	"github.com/vulture/backend/internal/localdev"
 	"github.com/vulture/backend/pkg/pluginregistry"
 	"github.com/vulture/backend/pkg/stagerouter"
+	"github.com/vulture/backend/pkg/vhome"
 )
 
 // runDoctor implements `vulture doctor` (M8). Every check returns
@@ -71,7 +72,7 @@ func checkPython(mode localdev.Mode) (c struct {
 	fix  string
 }) {
 	c.name = "Python runtime reachable"
-	c.fix = "install Python 3.12+ and re-run the installer, or use Docker for agent scanning"
+	c.fix = "install Python " + vhome.PythonVersion + " and re-run the installer, or use Docker for agent scanning"
 	bin := localdev.PythonBin(mode)
 	if bin == "" {
 		// Dev mode: skip (the launcher detects system python).

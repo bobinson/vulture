@@ -1,0 +1,134 @@
+[
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "SQL injection",
+      "category": "CWE-89",
+      "file_path": "/srv/app/src/db.py",
+      "line_start": 42
+    },
+    "root": "/srv/app",
+    "key": "cat:sql-injection|src/db.py|42"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "SQL injection",
+      "category": "CWE-89",
+      "file_path": "src/db.py",
+      "line_start": 42
+    },
+    "root": "/srv/app",
+    "key": "cat:sql-injection|src/db.py|42"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "Reflected XSS",
+      "category": " CWE-80 ",
+      "file_path": "/srv/app/web/view.html",
+      "line_start": 5
+    },
+    "root": "/srv/app",
+    "key": "cat:xss|web/view.html|5"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "  Open Redirect ",
+      "category": "A01-broken-access-control",
+      "file_path": "/srv/app/routes/upload.ts",
+      "line_start": 19
+    },
+    "root": "/srv/app",
+    "key": "cat:A01-broken-access-control|routes/upload.ts|19|open redirect"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "Input validation",
+      "category": "ASVS-V5.1.1",
+      "file_path": "/srv/app/api/h.go",
+      "line_start": 7
+    },
+    "root": "/srv/app",
+    "key": "cat:ASVS-V5.1.1|api/h.go|7"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "  Missing Timeout ",
+      "category": "",
+      "file_path": "/srv/app/client.go",
+      "line_start": 0
+    },
+    "root": "/srv/app",
+    "key": "missing timeout|client.go|0"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "Path traversal",
+      "category": "CWE-22",
+      "file_path": "/elsewhere/lib/fs.go",
+      "line_start": -3
+    },
+    "root": "/srv/app",
+    "key": "cat:path-traversal|/elsewhere/lib/fs.go|-3"
+  },
+  {
+    "from": "dedup_provenance_0074_test.go TestCrossAgentKeyWithRoot_GoldenTable_0074",
+    "fields": {
+      "title": "No retry",
+      "category": "retry",
+      "file_path": "./svc/call.py",
+      "line_start": 1234567
+    },
+    "root": "/srv/app",
+    "key": "cat:retry|svc/call.py|1234567|no retry"
+  },
+  {
+    "from": "stream_handler_semgrep_test.go CWE-22 skill row (R5b family fold)",
+    "fields": {
+      "title": "Path traversal",
+      "category": "CWE-22",
+      "file_path": "src/files.py",
+      "line_start": 17
+    },
+    "root": "",
+    "key": "cat:path-traversal|src/files.py|17"
+  },
+  {
+    "from": "stream_handler_semgrep_test.go CWE-73 semgrep row (R5b family fold)",
+    "fields": {
+      "title": "External control of file name or path",
+      "category": "CWE-73",
+      "file_path": "src/files.py",
+      "line_start": 17
+    },
+    "root": "",
+    "key": "cat:path-traversal|src/files.py|17"
+  },
+  {
+    "from": "crossAgentKey title-only form (stream_handler.go: no category, root empty)",
+    "fields": {
+      "title": "  Hardcoded Credentials Detected ",
+      "category": "",
+      "file_path": "/abs/a.ts",
+      "line_start": 10
+    },
+    "root": "",
+    "key": "hardcoded credentials detected|/abs/a.ts|10"
+  },
+  {
+    "from": "path_canon_test.go TestCoarseCategoryVetoSplitsTheMeasuredFalseCollision ssrf row",
+    "fields": {
+      "title": "Server-Side Request Forgery in profile image upload",
+      "category": "A01-broken-access-control",
+      "file_path": "routes/profileImageUrlUpload.ts",
+      "line_start": 19
+    },
+    "root": "/src/juice-shop",
+    "key": "cat:A01-broken-access-control|routes/profileImageUrlUpload.ts|19|server-side request forgery in profile image upload"
+  }
+]

@@ -7,8 +7,7 @@ or remote code execution via dynamic template compilation with user input.
 import re
 from pathlib import Path
 
-from agents import function_tool
-
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SAFE_IMPORT_LINE,
@@ -250,4 +249,4 @@ def _check_go_template(
             return
 
 
-check_template_injection_tool = function_tool(check_template_injection)
+__getattr__ = lazy_tools(globals(), {"check_template_injection_tool": "check_template_injection"})

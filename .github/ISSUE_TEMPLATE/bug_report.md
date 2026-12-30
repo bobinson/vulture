@@ -52,7 +52,7 @@ Which audit agent is affected? (Select all that apply)
 - **Browser** (if frontend issue): [e.g., Chrome 120, Firefox 121]
 - **Node.js version** (if frontend issue): [e.g., 24.11.0]
 - **Go version** (if backend issue): [e.g., 1.24]
-- **Python version** (if agent issue): [e.g., 3.12.1]
+- **Python version** (if agent issue): [e.g., 3.14.1]
 - **LLM provider**: [e.g., OpenAI, Ollama, LM Studio]
 - **LLM model**: [e.g., gpt-4o, qwen3:1.7b]
 

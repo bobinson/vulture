@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.26.12"
-  PYTHON_VERSION: "3.12"
+  GO_VERSION: "1.27.5"
+  PYTHON_VERSION: "3.14"
   NODE_VERSION: "24"
 
 jobs:
@@ -38,12 +38,12 @@ jobs:
             cli/go.sum
       - name: Lint Go
         # golangci-lint v2 (schema v2 config in backend/.golangci.yml). Required
-        # because the repo targets Go 1.25 and golangci-lint v1.64.8 was built
-        # with Go 1.24 (refuses a newer target). v2 needs action v7+.
+        # because a golangci-lint built with an older Go than go.mod names refuses
+        # to run: bump this pin together with the Go version. v2 needs action v7+.
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           working-directory: backend
-          version: v2.12.2   # pin for reproducible lint (matches backend/.golangci.yml schema v2)
+          version: v2.16.0   # pin for reproducible lint (matches backend/.golangci.yml schema v2)
 
   # ── Native installer (feature 0055 H8) ──────────────────────
 
@@ -54,11 +54,13 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
-        run: shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh
+        run: shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/perf/*.sh scripts/tests/*.sh scripts/tests/docker/check-matrix.sh scripts/tests/docker/check-matrix/*.sh scripts/tests/docker/offline-install.sh
       - name: install.sh branch tests
         run: sh scripts/tests/test_install_sh.sh
       - name: install.sh upgrade keeps user state
         run: sh scripts/tests/test_install_upgrade_state.sh
+      - name: install.sh upgrade replaces a Python 3.12 runtime
+        run: sh scripts/tests/test_install_python_upgrade.sh
       - name: hash-helper tests
         run: sh scripts/tests/test_hash_sh.sh
       - name: release-artifacts tests
@@ -109,6 +111,25 @@ jobs:
         run: sh scripts/tests/test_locked_python_envs.sh
       - name: the release targets linux amd64/arm64 and Apple Silicon only
         run: sh scripts/tests/test_release_platforms.sh
+      - name: shared Make targets and CI jobs (browser tests, coverage gate, install matrix)
+        run: sh scripts/tests/test_make_targets.sh
+      - name: the install matrix takes its engine types from the binary
+        run: sh scripts/tests/test_check_matrix_types.sh
+      - name: the docker scripts share one offline install
+        run: sh scripts/tests/test_offline_install_helper.sh
+      - name: CI runs every shell test of make test-scripts
+        run: sh scripts/tests/test_ci_runs_script_tests.sh
+      # The perf gate test builds a small Go client and times it with GNU time.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Install GNU time
+        run: sudo apt-get install -y time
+      - name: the 0108 perf gate script never passes a gate that measured nothing
+        run: sh scripts/tests/test_check_0108_perf.sh
+      - name: the 0108 perf gate script times G3 on a fresh index and records the wrapper cost
+        run: sh scripts/tests/test_check_0108_perf_method.sh
 
   build-backend:
     runs-on: ubuntu-latest
@@ -147,6 +168,14 @@ jobs:
             cli/go.sum
       - name: Test with coverage
         run: cd backend && go test ./... -coverprofile=coverage.out -covermode=atomic
+      # 0108: cli/check_fold_e2e_test.go runs the real cwe and cbom engines,
+      # which need the agents' dev venv (it fails, never skips, without it).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      - name: Build the agents' test venv
+        run: make build-agents-dev
       # 0110 D21: the CI client module (cli/) had no test job.
       - name: Test the CI client (cli)
         run: cd cli && go test ./...
@@ -366,9 +395,9 @@ jobs:
       - name: Test
         run: cd frontend && npm test
 
-  # ── Feature 0110 (CBOM): coverage gate and browser specs ─────
+  # ── Coverage gate and browser specs ─────────────────────────
 
-  coverage-0110:
+  coverage-gate:
     runs-on: ubuntu-latest
     needs: [test-backend, test-agents]
     steps:
@@ -383,12 +412,14 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
-      # 100% line + branch of the new Python modules and 100% of the statements
-      # of the new Go packages and files (child processes merged via GOCOVERDIR).
-      - name: 0110 coverage (100%)
-        run: make coverage-0110
+      - name: Test the gate
+        run: make build-agents-dev && sh scripts/tests/test_coverage_gate.sh
+      # Every file in scripts/coverage-gate.txt: 100% line + branch (Python) and
+      # 100% of the statements (Go, child processes included).
+      - name: Coverage gate (100%)
+        run: make coverage-gate
 
-  e2e-ui-0110:
+  e2e-ui:
     runs-on: ubuntu-latest
     needs: build-frontend
     steps:
@@ -397,8 +428,14 @@ jobs:
       # (scripts/tests/docker/e2e-ui.sh): its fonts are the ones the visual
       # snapshots were made with, so a screenshot matches on every machine.
       # Playwright starts the dev server itself there (CI is not set inside).
-      - name: CBOM browser specs (in the Playwright image)
-        run: make e2e-ui-0110
+      - name: Browser specs (in the Playwright image)
+        run: make e2e-ui
+      - name: Keep the test results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-ui-results
+          path: frontend/test-results-docker/
 
   # ── Docker Build Verification ───────────────────────────────
 
@@ -530,7 +567,7 @@ jobs:
         # govulncheck reports only vulns reachable from actual call paths (low
         # false-positive). It also flags Go STDLIB CVEs, so a PR built on an
         # unpatched toolchain fails until GO_VERSION picks up the fixed patch.
-        # GO_VERSION names the exact patch: a minor-only "1.26" resolves to the
+        # GO_VERSION names the exact patch: a minor-only "1.27" resolves to the
         # runner's cached toolchain, which can lag the fixed release.
         run: cd backend && "$(go env GOPATH)/bin/govulncheck" ./...
       - name: Go vulnerability scan (cli)

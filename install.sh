@@ -19,7 +19,7 @@
 #                           disables TLS verification for that host.
 #   VULTURE_ALLOW_DOWNGRADE  Allow VULTURE_VERSION older than fallback
 #   VULTURE_USE_SYSTEM_PYTHON  (1|true) When no bundled Python runtime is
-#                           present, locate a host Python >= 3.12 and build a
+#                           present, locate a host Python 3.14 and build a
 #                           venv at $VULTURE_HOME/runtime/python, then install
 #                           the shipped HASHED requirements-frozen.txt with
 #                           --require-hashes. Off by default; a missing/hashless
@@ -30,11 +30,12 @@
 #   VULTURE_PYTHON          Explicit interpreter path/name to use instead of
 #                           PATH auto-detection. Honored only when
 #                           VULTURE_USE_SYSTEM_PYTHON is truthy.
-#   VULTURE_PY_MIN_MINOR    Minimum acceptable 3.x minor (default 12). Major is
+#   VULTURE_PY_MIN_MINOR    Minimum acceptable 3.x minor (default 14: the
+#                           lockfile is resolved for Python 3.14). Major is
 #                           always pinned to 3.
-#   VULTURE_PY_MAX_MINOR    Maximum acceptable 3.x minor (default 13). The agent
+#   VULTURE_PY_MAX_MINOR    Maximum acceptable 3.x minor (default 14). The agent
 #                           dependency closure caps here (litellm requires
-#                           Python <3.14); a newer host Python is rejected so
+#                           Python <3.15); a newer host Python is rejected so
 #                           the hashed lockfile stays installable. Bump when the
 #                           closure gains support for a newer minor.
 #
@@ -54,6 +55,9 @@ RELEASES_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/l
 # nor a bundled runtime can load them on an older glibc. The Go CLI has no such
 # floor, so it binds only an install that brings the agents. See check_glibc.
 GLIBC_MIN="2.28"
+# The interpreter the release binary looks for in runtime/python/bin: python
+# plus backend/pkg/vhome.PythonVersion. Change the two together.
+PY_BIN="python3.14"
 
 log()  { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -527,12 +531,12 @@ generate_jwt_secret() {
 # and the web UI ARE installed and work; what is unavailable is agent/LLM
 # SCANNING, because no local agent runtime is present (skills run only inside
 # the Python agents — there is no Go-native skill path). Enable it with EITHER
-# a local Python >= 3.12 (auto-detected at install) OR Docker (Mode A/B).
+# a local Python 3.14 (auto-detected at install) OR Docker (Mode A/B).
 cli_only_note() {
     [ -n "${1:-}" ] && log "agent scanning unavailable: $1"
     log "The 'vulture' CLI and the web UI are installed and work."
     log "Agent/LLM scanning needs a local agent runtime, which is not present."
-    log "Enable it by EITHER installing Python 3.12 or 3.13 and re-running the"
+    log "Enable it by EITHER installing Python 3.14 and re-running the"
     log "installer (or set VULTURE_USE_SYSTEM_PYTHON=1), OR using Docker (Mode A/B)."
 }
 
@@ -543,7 +547,7 @@ reqs_have_hashes() { grep -q -- '--hash=' "$1" 2>/dev/null; }
 # with MIN_MINOR <= minor <= MAX_MINOR. Ask the interpreter itself
 # (sys.version_info); never parse --version text (locale / pyenv-shim risk).
 # The upper bound is REQUIRED: the agent dependency closure has a ceiling
-# (litellm pins Requires-Python <3.14), so a too-new interpreter (e.g. 3.14)
+# (litellm pins Requires-Python <3.15), so a too-new interpreter (e.g. 3.15)
 # cannot satisfy the hashed lockfile and must be rejected, not picked.
 py_version_ok() {
     "$1" - "$2" "$3" <<'PY' >/dev/null 2>&1
@@ -553,19 +557,26 @@ sys.exit(0 if (v.major == 3 and lo <= v.minor <= hi) else 1)
 PY
 }
 
-# detect_system_python — honor VULTURE_PYTHON, else search newest-SUPPORTED
-# first; gate on VULTURE_PY_MIN_MINOR (default 12) <= minor <=
-# VULTURE_PY_MAX_MINOR (default 13; bump when the agent closure supports a newer
-# Python). Echo the resolved abs path or return non-zero. python3.14 is
-# deliberately NOT in the default search — it's above the closure ceiling — but
-# an unversioned `python3` that resolves to 3.14 is still rejected by the gate.
+# py_range — the supported Python versions, for messages: "3.14", or "3.14–3.15"
+# when the two bounds differ.
+py_range() {
+    _min="${VULTURE_PY_MIN_MINOR:-14}"
+    _max="${VULTURE_PY_MAX_MINOR:-14}"
+    if [ "$_min" = "$_max" ]; then printf '3.%s' "$_min"; else printf '3.%s–3.%s' "$_min" "$_max"; fi
+}
+
+# detect_system_python — honor VULTURE_PYTHON, else search python3.14 and then
+# the unversioned python3; gate on VULTURE_PY_MIN_MINOR (default 14) <= minor <=
+# VULTURE_PY_MAX_MINOR (default 14; bump when the agent closure supports a newer
+# Python). Echo the resolved abs path or return non-zero. A python3 outside the
+# range is rejected by the gate, never picked.
 detect_system_python() {
-    _min="${VULTURE_PY_MIN_MINOR:-12}"
-    _max="${VULTURE_PY_MAX_MINOR:-13}"
+    _min="${VULTURE_PY_MIN_MINOR:-14}"
+    _max="${VULTURE_PY_MAX_MINOR:-14}"
     if [ -n "${VULTURE_PYTHON:-}" ]; then
         _cands="$VULTURE_PYTHON"
     else
-        _cands="python3.13 python3.12 python3"
+        _cands="$PY_BIN python3"
     fi
     for _c in $_cands; do
         _bin=$(command -v "$_c" 2>/dev/null) || continue
@@ -576,13 +587,13 @@ detect_system_python() {
 }
 
 # create_system_venv INTERP — build (or idempotently reuse) a venv at
-# $VULTURE_HOME/runtime/python with a Go-expected bin/python3.12 name.
+# $VULTURE_HOME/runtime/python with a Go-expected bin/python3.14 name.
 create_system_venv() {
     _interp="$1"
     _root="$VULTURE_HOME/runtime/python"
     _vbin="$_root/bin"
     # Idempotent: reuse a working venv; rebuild only if broken/partial.
-    if [ -x "$_vbin/python3.12" ] && "$_vbin/python3.12" -c 'import sys' 2>/dev/null; then
+    if [ -x "$_vbin/$PY_BIN" ] && "$_vbin/$PY_BIN" -c 'import sys' 2>/dev/null; then
         log "reusing existing runtime venv at $_root"
     else
         [ -e "$_root" ] && rm -rf "$_root"
@@ -592,10 +603,10 @@ create_system_venv() {
         log "creating runtime venv (system Python: $_interp) at $_root"
         "$_interp" -m venv --copies "$_root" || err "venv creation failed at $_root"
     fi
-    # Guarantee the Go-expected python3.12 name on 3.13/3.14 hosts.
-    [ -e "$_vbin/python3.12" ] || ln -s python3 "$_vbin/python3.12" \
-        || err "could not create python3.12 alias in venv"
-    "$_vbin/python3.12" -c 'import sys; assert sys.version_info[:2] >= (3,12)' \
+    # Guarantee the Go-expected $PY_BIN name when the venv lacks it.
+    [ -e "$_vbin/$PY_BIN" ] || ln -s python3 "$_vbin/$PY_BIN" \
+        || err "could not create $PY_BIN alias in venv"
+    "$_vbin/$PY_BIN" -c 'import sys; assert sys.version_info[:2] >= (3,14)' \
         || err "runtime venv interpreter failed version self-check"
 }
 
@@ -603,7 +614,7 @@ create_system_venv() {
 # system-Python venv with --require-hashes (fail-closed on a hashless lock).
 install_deps_system_venv() {
     _pip="$VULTURE_HOME/runtime/python/bin/pip"
-    _py="$VULTURE_HOME/runtime/python/bin/python3.12"
+    _py="$VULTURE_HOME/runtime/python/bin/$PY_BIN"
     _reqs="$VULTURE_HOME/runtime/agents/requirements-frozen.txt"
     _index="${VULTURE_PIP_INDEX_URL:-https://pypi.org/simple}"
     # Tier B-lite REQUIRES a hashed lockfile (B1), same rule as the bundled
@@ -645,7 +656,7 @@ _interp_provenance_note() {
 
 # _system_python_build INTERP — shared tail for the REQUIRE and AUTO paths:
 # note provenance, build the venv, install the hashed deps, mark agents
-# installed. Hash verification + the >=3.12 gate stay enforced downstream.
+# installed. Hash verification + the version gate stay enforced downstream.
 _system_python_build() {
     _interp_provenance_note "$1"
     create_system_venv "$1"
@@ -659,16 +670,16 @@ _system_python_build() {
 _install_python_deps_require() {
     [ -s "$REQS" ] || err "VULTURE_USE_SYSTEM_PYTHON set but $REQS is missing/empty; this build ships no hashed lockfile (Tier B item B1)."
     _sys_py=$(detect_system_python) \
-        || err "VULTURE_USE_SYSTEM_PYTHON set but no supported Python found (need 3.${VULTURE_PY_MIN_MINOR:-12}–3.${VULTURE_PY_MAX_MINOR:-13}; the agent stack does not support 3.14 yet — set VULTURE_PYTHON to a 3.12/3.13 interpreter)."
+        || err "VULTURE_USE_SYSTEM_PYTHON set but no supported Python found (need $(py_range); install it, or set VULTURE_PYTHON to such an interpreter)."
     _system_python_build "$_sys_py"
 }
 
 # _install_python_deps_auto — AUTO path (flag unset/empty). Opts in only when a
-# hashed lockfile AND a host Python in [3.MIN, 3.MAX] (default 3.12–3.13) are
+# hashed lockfile AND a host Python in [3.MIN, 3.MAX] (default 3.14 only) are
 # both present; otherwise it is a SOFT CLI-only fall-through (exit 0, never
 # aborts the whole install). The --require-hashes gate is still enforced: a
 # hashless lockfile is refused, but softly (warn + CLI-only) rather than as a
-# hard error. A too-new interpreter (e.g. 3.14) is treated as "no suitable
+# hard error. An unsupported interpreter (older or newer) is treated as "no suitable
 # Python" — the agent closure can't install on it — so AUTO degrades to
 # CLI-only instead of failing the whole install.
 _install_python_deps_auto() {
@@ -677,7 +688,7 @@ _install_python_deps_auto() {
         return 0
     fi
     _sys_py=$(detect_system_python) || {
-        cli_only_note "no suitable Python found (need 3.${VULTURE_PY_MIN_MINOR:-12}–3.${VULTURE_PY_MAX_MINOR:-13}; 3.14 is not yet supported by the agent stack)"
+        cli_only_note "no suitable Python found (need $(py_range))"
         return 0
     }
     if ! reqs_have_hashes "$REQS"; then
@@ -695,7 +706,7 @@ _install_python_deps_auto() {
 #   (2) else the tri-state VULTURE_USE_SYSTEM_PYTHON:
 #       0|false|no  -> disabled -> CLI-only.
 #       1|true      -> require  -> strict opt-in (fail-closed on any gap).
-#       unset/empty -> auto     -> opt in iff hashed lockfile + python>=3.12.
+#       unset/empty -> auto     -> opt in iff hashed lockfile + Python 3.14.
 agent_runtime_mode() {
     if [ -x "$VULTURE_HOME/runtime/python/bin/pip" ]; then
         printf 'bundled\n'
@@ -732,11 +743,20 @@ install_python_deps() {
     return 0
 }
 
-# Existing bundled-runtime install path (UNCHANGED behavior), factored out so
+# bundled_python — the interpreter a bundled release ships. python3.14 from this
+# version on; the unversioned python3 covers an older release this script can
+# still install (VULTURE_VERSION, FALLBACK_TAG), which bundles Python 3.12 and
+# whose own binary looks for that name.
+bundled_python() {
+    _bin="$VULTURE_HOME/runtime/python/bin"
+    if [ -x "$_bin/$PY_BIN" ]; then printf '%s\n' "$_bin/$PY_BIN"; else printf '%s\n' "$_bin/python3"; fi
+}
+
+# Existing bundled-runtime install path, factored out so
 # install_python_deps can express the three-way precedence cleanly.
 _install_python_deps_bundled() {
     PIP="$VULTURE_HOME/runtime/python/bin/pip"
-    PYBIN="$VULTURE_HOME/runtime/python/bin/python3.12"
+    PYBIN=$(bundled_python)
     REQS="$VULTURE_HOME/runtime/agents/requirements-frozen.txt"
     # OFFLINE/idempotent fast path (Tier B): a PBS-bundled tarball pre-installs
     # the agent deps into runtime/python at BUILD time, so the interpreter can
@@ -875,7 +895,7 @@ print_summary() {
         log "    vulture start              # backend + agents + UI (backgrounds in install mode)"
     else
         log "  CLI-only install: the CLI + web UI work; agent scanning needs Docker"
-        log "  (Mode A/B) or a Python >= 3.12 reinstall (VULTURE_USE_SYSTEM_PYTHON=1)."
+        log "  (Mode A/B) or a Python 3.14 reinstall (VULTURE_USE_SYSTEM_PYTHON=1)."
         log ""
         log "  Quickstart — start the service before scanning:"
         log "    vulture start              # backend + UI (agent scanning via Docker)"

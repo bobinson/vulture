@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from cbom_agent.core.analyze import CbomConfig, analyze, with_unreadable_folders
+from cbom_agent.core.analyze import CbomConfig, analyze, with_folders
 from cbom_agent.core.assemble import (
     Assembled,
     assemble,
@@ -59,8 +59,8 @@ def _failed(exc: Exception, policy: Policy | None, selection: Selection) -> Engi
 
 
 def _build(selection: Selection, policy: Policy) -> Assembled:
-    inv = with_unreadable_folders(analyze(selection.files, selection.root, CbomConfig()),
-                                  selection.root)
+    inv = with_folders(analyze(selection.files, selection.root, CbomConfig()),
+                       selection.unreadable_folders)
     return assemble(inv, policy, scope=selection.scope, status=start_status(inv))
 
 

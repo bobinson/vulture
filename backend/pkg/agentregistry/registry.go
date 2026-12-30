@@ -43,6 +43,14 @@ type AgentRegistryEntry struct {
 	// environment flag. ExplicitOnly implies Optional, so /api/agents keeps
 	// its "optional" badge.
 	ExplicitOnly bool
+
+	// Offline marks a type that `vulture check` runs offline: its engine is
+	// listed in agents/shared/shared/offline/engines.py (feature 0108 §5.1).
+	Offline bool
+
+	// OfflineGate is the offline engine's default gate, the engine file's
+	// default_gate ("" = alert-only).
+	OfflineGate string
 }
 
 // MaxAgentFrameBytes is the largest single SSE frame the backend reads from
@@ -64,7 +72,7 @@ var AllAgents = []AgentRegistryEntry{
 	// (AllScanAgentTypes / /api/agents), and selectable.
 	{Type: "owasp", Name: "OWASP", DefaultPort: "28002", DirName: "owasp", Module: "owasp_agent.main:app", INIKey: "agent_owasp", Optional: true, Kind: KindMapper},
 	{Type: "soc2", Name: "SOC2", DefaultPort: "28003", DirName: "soc2", Module: "soc2_agent.main:app", INIKey: "agent_soc2"},
-	{Type: "cwe", Name: "CWE", DefaultPort: "28004", DirName: "cwe", Module: "cwe_agent.main:app", INIKey: "agent_cwe"},
+	{Type: "cwe", Name: "CWE", DefaultPort: "28004", DirName: "cwe", Module: "cwe_agent.main:app", INIKey: "agent_cwe", Offline: true, OfflineGate: "high"},
 	{Type: "prove", Name: "Prove", DefaultPort: "28005", DirName: "prove", Module: "prove_agent.main:app", INIKey: "agent_prove"},
 	{Type: "xss", Name: "XSS Scanner", DefaultPort: "28006", DirName: "xss", Module: "xss_agent.main:app", INIKey: "agent_xss"},
 	{Type: "ssdf", Name: "NIST SSDF v1.1", DefaultPort: "28007", DirName: "ssdf", Module: "ssdf_agent.main:app", INIKey: "agent_ssdf"},
@@ -74,7 +82,7 @@ var AllAgents = []AgentRegistryEntry{
 	{Type: "asvs", Name: "ASVS Compliance Auditor", DefaultPort: "28010", DirName: "asvs", Module: "asvs_agent.main:app", INIKey: "agent_asvs"},
 	// Feature 0110: cryptography inventory with post-quantum readiness. Opt-in
 	// on every path (ExplicitOnly); 28011 is the opengrep plugin's port.
-	{Type: "cbom", Name: "CBOM (PQC readiness)", DefaultPort: "28012", DirName: "cbom", Module: "cbom_agent.main:app", INIKey: "agent_cbom", Optional: true, ExplicitOnly: true},
+	{Type: "cbom", Name: "CBOM (PQC readiness)", DefaultPort: "28012", DirName: "cbom", Module: "cbom_agent.main:app", INIKey: "agent_cbom", Optional: true, ExplicitOnly: true, Offline: true},
 }
 
 // ScanAgentTypes returns the default scan agent set: every registry

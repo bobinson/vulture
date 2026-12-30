@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "vulture",
+          "rules": [
+            {
+              "id": "cwe.injection.sql",
+              "shortDescription": {
+                "text": "SQL injection"
+              },
+              "help": {
+                "text": "Use a parameterised query."
+              }
+            },
+            {
+              "id": "cbom.hash.md5",
+              "shortDescription": {
+                "text": "MD5 hash"
+              },
+              "help": {
+                "text": "Move to SHA-384 or SHA-512."
+              }
+            },
+            {
+              "id": "cwe.secret.aws_key",
+              "shortDescription": {
+                "text": "Hard-coded credential"
+              },
+              "help": {
+                "text": "Rotate the key and read it from a vault."
+              }
+            },
+            {
+              "id": "cwe.crypto.weak_hash",
+              "shortDescription": {
+                "text": "Weak hash algorithm"
+              },
+              "help": {
+                "text": "Use a password hash such as Argon2id."
+              }
+            },
+            {
+              "id": "chaos.timeout.missing",
+              "shortDescription": {
+                "text": "HTTP call without a timeout"
+              },
+              "help": {
+                "text": "Pass timeout=5."
+              }
+            },
+            {
+              "id": "chaos.fallback",
+              "shortDescription": {
+                "text": "Finding from before check ids"
+              },
+              "help": {
+                "text": "Add a fallback."
+              }
+            },
+            {
+              "id": "chaos.retry.missing",
+              "shortDescription": {
+                "text": "No retry on a failed call"
+              },
+              "help": {
+                "text": "Retry with a backoff."
+              }
+            },
+            {
+              "id": "cwe.input_validation.missing_validation",
+              "shortDescription": {
+                "text": "Severity outside the known set"
+              },
+              "help": {
+                "text": "Validate the input."
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "cwe.injection.sql",
+          "level": "error",
+          "message": {
+            "text": "SQL injection: A query is built from \u003crequest\u003e input \u0026 run."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/orders.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 17
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "959fa2ed1ff14fb15ec9c554216228ad",
+            "vultureFingerprint/v2line": "959fa2ed1ff14fb15ec9c554216228ad:17"
+          }
+        },
+        {
+          "ruleId": "cbom.hash.md5",
+          "level": "error",
+          "message": {
+            "text": "MD5 hash: Class broken."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/auth.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 41
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "36963a71d65aa019baa4cad14d6676c7",
+            "vultureFingerprint/v2line": "36963a71d65aa019baa4cad14d6676c7:41"
+          }
+        },
+        {
+          "ruleId": "cwe.secret.aws_key",
+          "level": "error",
+          "message": {
+            "text": "Hard-coded credential: The key ***REDACTED*** is in the source."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/settings.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "1f0c818b866b2c9c6e8e01516b60b0dd",
+            "vultureFingerprint/v2line": "1f0c818b866b2c9c6e8e01516b60b0dd:3"
+          }
+        },
+        {
+          "ruleId": "cwe.crypto.weak_hash",
+          "level": "warning",
+          "message": {
+            "text": "Weak hash algorithm: MD5 is used for a password digest."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/auth.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 41
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "68339de69708dcf9f2e13ecbac7b58a9",
+            "vultureFingerprint/v2line": "68339de69708dcf9f2e13ecbac7b58a9:41"
+          }
+        },
+        {
+          "ruleId": "chaos.timeout.missing",
+          "level": "note",
+          "message": {
+            "text": "HTTP call without a timeout: requests.get has no timeout | it can hang."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/%60client%60.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "18061a579c022c9eb504bc35c8f7e517",
+            "vultureFingerprint/v2line": "18061a579c022c9eb504bc35c8f7e517:8"
+          }
+        },
+        {
+          "ruleId": "chaos.fallback",
+          "level": "note",
+          "message": {
+            "text": "Finding from before check ids: An older row has no check_id."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/legacy.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 5
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "a13f72db1d967d04571e28dfcd641da6",
+            "vultureFingerprint/v2line": "a13f72db1d967d04571e28dfcd641da6:5"
+          }
+        },
+        {
+          "ruleId": "chaos.retry.missing",
+          "level": "note",
+          "message": {
+            "text": "No retry on a failed call: One attempt is made."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/client_%C3%BCber.py",
+                  "uriBaseId": "%SRCROOT%"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "041eb8b28646362952760162bcfc3622",
+            "vultureFingerprint/v2line": "041eb8b28646362952760162bcfc3622:0"
+          }
+        },
+        {
+          "ruleId": "cwe.input_validation.missing_validation",
+          "level": "note",
+          "message": {
+            "text": "Severity outside the known set: Kept to pin how it renders."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/forms.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vultureFingerprint/v2": "adf2a6fee6abe053a6391c55b9679b7b",
+            "vultureFingerprint/v2line": "adf2a6fee6abe053a6391c55b9679b7b:12"
+          }
+        }
+      ],
+      "properties": {
+        "pqc_readiness_score": 0,
+        "scope": "full",
+        "verdict": "completed"
+      }
+    }
+  ]
+}

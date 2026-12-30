@@ -374,7 +374,6 @@
 7	py:agents/cwe/cwe_agent/skills/data_handling_check.py:_analyze_file
 7	py:agents/cwe/cwe_agent/skills/info_exposure_check.py:_analyze_file
 7	py:agents/cwe/cwe_agent/skills/injection_check.py:_ssrf_reason
-7	py:agents/cwe/cwe_agent/skills/input_validation_check.py:_check_file_upload
 7	py:agents/cwe/cwe_agent/skills/insufficient_logging_check.py:_scala_arm_in_catch
 7	py:agents/cwe/cwe_agent/skills/secret_scan/entropy.py:find_high_entropy
 7	py:agents/cwe/scripts/promote_signatures.py:main
@@ -729,7 +728,6 @@
 5	go:backend/internal/handler/masked_values.go:(*AuditHandler).MaskedValues
 5	go:backend/internal/handler/masked_values.go:(*AuditHandler).mayRevealValues
 5	go:backend/internal/handler/memory_handler.go:(*MemoryHandler).UpdateRemediation
-5	go:backend/internal/handler/path_canon.go:itoaInt
 5	go:backend/internal/handler/source_handler.go:(*SourceHandler).Create
 5	go:backend/internal/handler/stream_handler.go:(*StreamHandler).pendingLineageChecks
 5	go:backend/internal/handler/stream_handler.go:(*StreamHandler).runAudit

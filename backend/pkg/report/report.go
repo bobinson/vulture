@@ -1,27 +1,32 @@
 // Package report renders a Vulture result for people and tools (feature 0110
 // §5.13): text, SARIF 2.1.0, a self-contained HTML page and Markdown for a
-// GitHub step summary. The CI client imports it for `check` (from the
-// `vulture-check/1` JSON) and for `scan` (from the audit JSON), so both
-// commands share one renderer set.
+// GitHub step summary, and for `check` also GitHub workflow commands, GitLab
+// Code Quality JSON and JUnit XML (feature 0108 §5.4). The CI client imports
+// it for `check` (from the `vulture-check/1` JSON) and for `scan` (from the
+// audit JSON), so both commands share one renderer set.
 //
-// Render re-masks each dynamic string once (sanitize) with the backend's
+// Prepare re-masks each dynamic string once (sanitize) with the backend's
 // secret masks and strips control and bidi characters, on top of the
-// engine's own redaction; each renderer then only escapes for its format.
-// Rendering never changes the Report: the exit code is computed
+// engine's own redaction, and sorts the findings; each renderer then only
+// escapes for its format, so N outputs of one run prepare once. Rendering
+// never changes the Report: the exit code is computed
 // from the full finding list, and only the rendered copy is cut to a limit.
 package report
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vulture/backend/internal/pathutil"
+	"github.com/vulture/backend/pkg/findingid"
 )
 
 // CheckSchema is the only schema FromCheckJSON accepts.
@@ -48,10 +53,54 @@ type Finding struct {
 	CodeSnippet    string   `json:"code_snippet"`
 	Recommendation string   `json:"recommendation"`
 	References     []string `json:"references"`
+	// Baseline is findings[].baseline: true for a row the --baseline file
+	// matched, false for a new one, nil without --baseline (feature 0108 §5.2).
+	Baseline *bool `json:"baseline,omitempty"`
+	// Engines is set only on a row the render-time fold shows for several
+	// engines: one entry per folded row, the shown one first. It is never
+	// read from or written to the wire (feature 0108 §5.6). Its entries are
+	// the folded rows' hits, not Engine values; Engine() is the type of the
+	// row's own engine.
+	Engines []EngineHit `json:"-"`
 
 	// raw is the identity as given, kept by sanitize so the SARIF
 	// fingerprint and URI match the stored finding.
 	raw findingIdentity
+	// engine is the type of the engine that reported the finding, set by
+	// FromCheckJSON at parse time; "" when unknown (feature 0108 §5.2).
+	engine string
+	// blocks says whether the row is in blocking_rows, set by FromCheckJSON
+	// at parse time (feature 0108 §5.2).
+	blocks bool
+	// group is the row's 0-based position among the rows of its v2
+	// fingerprint, by line then wire order, set by FromCheckJSON at parse
+	// time; only gitlab reads it (feature 0108 §5.4).
+	group int
+	// v2 is the digest of the v2 fingerprint of the identity as given,
+	// computed once by markGroups at parse time; zero for an audit report
+	// (fingerprintV2).
+	v2 [16]byte
+}
+
+// Engine is the type of the engine that reported f; "" for an audit report
+// and when it is unknown (feature 0108 §5.2).
+func (f Finding) Engine() string {
+	return f.engine
+}
+
+// Blocks reports whether f is one of the rows that block (blocking_rows,
+// feature 0108 §5.2).
+func (f Finding) Blocks() bool {
+	return f.blocks
+}
+
+// endLine is f's end line, or 0 when f has no line or its end comes before
+// its start (sarif endLine, github endLine).
+func (f Finding) endLine() int {
+	if f.LineStart <= 0 || f.LineEnd < f.LineStart {
+		return 0
+	}
+	return f.LineEnd
 }
 
 // findingIdentity is the part of a finding its v2 fingerprint is built from.
@@ -59,11 +108,59 @@ type findingIdentity struct {
 	checkID, title, path, category, agentType string
 }
 
+// identityOf is f's identity as given.
+func identityOf(f Finding) findingIdentity {
+	return findingIdentity{checkID: f.CheckID, title: f.Title, path: f.FilePath, category: f.Category, agentType: f.AgentType}
+}
+
+// fingerprintV2 is f's v2 fingerprint as given: the one markGroups kept, else
+// the one of rawOf(f) (an audit report, which markGroups never sees).
+func (f Finding) fingerprintV2() string {
+	if f.v2 != ([16]byte{}) {
+		return hex.EncodeToString(f.v2[:])
+	}
+	return rawOf(f).v2()
+}
+
+// v2 is the identity's v2 fingerprint, as the server stores it.
+func (id findingIdentity) v2() string {
+	return findingid.V2(id.checkID, id.title, id.path, "", id.category, id.agentType, false)
+}
+
+// v2Sum is the digest v2 writes in hex.
+func (id findingIdentity) v2Sum() [16]byte {
+	return findingid.V2Sum(id.checkID, id.title, id.path, "", id.category, id.agentType, false)
+}
+
 // Engine is one engine's (or, for an audit, one agent's) outcome.
 type Engine struct {
 	Type   string
 	Status string
 	Errors []string
+	// Summary is engines[].summary; HasSummary is false when the engine's
+	// block has none. ExitOn is engines[].exit_on, "" for null (feature 0108
+	// §5.2, §6).
+	Summary    EngineSummary
+	HasSummary bool
+	ExitOn     string
+}
+
+// EngineSummary is one engine's engines[].summary (feature 0108 §6).
+type EngineSummary struct {
+	Findings       int            `json:"findings"`
+	BySeverity     map[string]int `json:"by_severity"`
+	Blocking       int            `json:"blocking"`
+	Scanned        int            `json:"scanned"`
+	OutsideFileSet int            `json:"outside_file_set"`
+}
+
+// Baseline is the top-level baseline block of a run with --baseline; Stale
+// is nil unless the mode is full (feature 0108 §4.9, §6).
+type Baseline struct {
+	Path    string `json:"path"`
+	Matched int    `json:"matched"`
+	New     int    `json:"new"`
+	Stale   *int   `json:"stale"`
 }
 
 // NotScanned is a file the engine could not read, with the reason. A file
@@ -122,18 +219,40 @@ type Report struct {
 	// CycloneDX is the CycloneDX document of a check run with --document
 	// (documents.cbom.cyclonedx), decoded once with the rest; nil without one.
 	CycloneDX json.RawMessage
+	// Kind is "check" (FromCheckJSON) or "audit" (FromAuditJSON). Mode is
+	// selection.mode (full, changed, base or files) and ToolVersion the bare
+	// tool_version; both are "" for an audit. ExitOn is the top-level
+	// exit_on, Baseline the baseline block (nil without one) and FilesSkipped
+	// files_skipped. Notes are fixed lines the CLI prints on stderr; no
+	// renderer prints them (feature 0108 §5.2).
+	Kind, Mode, ToolVersion, ExitOn string
+	Baseline                        *Baseline
+	FilesSkipped                    int
+	Notes                           []string
+
+	// enginesKnown says that assignEngines gave each finding its engine;
+	// false for an audit report and when the engines are unknown (rule 3),
+	// which JUnit then puts in the one suite "vulture".
+	enginesKnown bool
 }
 
 // checkWire is the part of vulture-check/1 the renderers read.
 type checkWire struct {
-	Schema        *string      `json:"schema"`
-	ToolVersion   string       `json:"tool_version"`
-	Verdict       string       `json:"verdict"`
-	FilesSelected int          `json:"files_selected"`
-	NotScanned    []NotScanned `json:"not_scanned"`
-	Engines       []engineWire `json:"engines"`
-	Findings      []Finding    `json:"findings"`
-	Documents     struct {
+	Schema        *string `json:"schema"`
+	ToolVersion   string  `json:"tool_version"`
+	Verdict       string  `json:"verdict"`
+	ExitOn        *string `json:"exit_on"`
+	FilesSelected int     `json:"files_selected"`
+	FilesSkipped  int     `json:"files_skipped"`
+	Selection     struct {
+		Mode string `json:"mode"`
+	} `json:"selection"`
+	Baseline     *Baseline    `json:"baseline"`
+	NotScanned   []NotScanned `json:"not_scanned"`
+	Engines      []engineWire `json:"engines"`
+	Findings     []Finding    `json:"findings"`
+	BlockingRows *[]int       `json:"blocking_rows"`
+	Documents    struct {
 		CBOM struct {
 			CycloneDX json.RawMessage `json:"cyclonedx"`
 		} `json:"cbom"`
@@ -148,7 +267,18 @@ type engineWire struct {
 	Type      string         `json:"type"`
 	Status    string         `json:"status"`
 	Errors    []any          `json:"errors"`
+	ExitOn    *string        `json:"exit_on"`
+	Summary   *EngineSummary `json:"summary"`
 	Inventory map[string]any `json:"inventory"`
+}
+
+// engine is the Engine of the block.
+func (e engineWire) engine() Engine {
+	out := Engine{Type: e.Type, Status: e.Status, Errors: errorTexts(e.Errors), ExitOn: deref(e.ExitOn)}
+	if e.Summary != nil {
+		out.Summary, out.HasSummary = *e.Summary, true
+	}
+	return out
 }
 
 // ErrSchema is returned for a document that is not vulture-check/1.
@@ -167,12 +297,109 @@ func FromCheckJSON(b []byte) (Report, error) {
 		Tool: toolName(w.ToolVersion), Verdict: w.Verdict, Findings: w.Findings,
 		NotScanned: w.NotScanned, FilesSelected: w.FilesSelected,
 		Engines: make([]Engine, 0, len(w.Engines)), CycloneDX: w.Documents.CBOM.CycloneDX,
+		Kind: "check", Mode: w.Selection.Mode, ToolVersion: w.ToolVersion, ExitOn: deref(w.ExitOn),
+		Baseline: w.Baseline, FilesSkipped: w.FilesSkipped,
 	}
 	for _, e := range w.Engines {
-		r.Engines = append(r.Engines, Engine{Type: e.Type, Status: e.Status, Errors: errorTexts(e.Errors)})
+		r.Engines = append(r.Engines, e.engine())
 		r.takeInventory(e.Inventory)
 	}
+	r.assignEngines()
+	markBlocking(r.Findings, w.BlockingRows)
+	markGroups(r.Findings)
 	return r, nil
+}
+
+// engineNote is the Notes line of a report whose finding engines are
+// unknown (feature 0108 §5.2, rule 3).
+const engineNote = "engine of each finding unknown: engines[].summary.findings is missing or does not add up to the findings; " +
+	"SARIF engine tags and JUnit engine suites are left out"
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// assignEngines sets each finding's engine (feature 0108 §5.2): one engine
+// owns every finding; else the engines' summary.findings, in wire order,
+// when they add up to the findings; else none, and a note says so.
+func (r *Report) assignEngines() {
+	if len(r.Engines) == 1 {
+		setEngine(r.Findings, r.Engines[0].Type)
+		r.enginesKnown = true
+		return
+	}
+	if !countsAddUp(r.Engines, len(r.Findings)) {
+		r.Notes = append(r.Notes, engineNote)
+		return
+	}
+	r.enginesKnown = true
+	at := 0
+	for _, e := range r.Engines {
+		next := at + e.Summary.Findings
+		setEngine(r.Findings[at:next], e.Type)
+		at = next
+	}
+}
+
+// countsAddUp reports whether the engines' summary.findings, none of them
+// negative, add up to n (a missing summary counts 0).
+func countsAddUp(es []Engine, n int) bool {
+	left := n
+	for _, e := range es {
+		c := e.Summary.Findings
+		if c < 0 || c > left {
+			return false
+		}
+		left -= c
+	}
+	return left == 0
+}
+
+func setEngine(fs []Finding, engine string) {
+	for i := range fs {
+		fs[i].engine = engine
+	}
+}
+
+// markBlocking marks the rows of blocking_rows; without the key (an older
+// runtime) every row blocks, so no view shows a pass the gate did not give.
+// A position outside the findings is ignored.
+func markBlocking(fs []Finding, rows *[]int) {
+	if rows == nil {
+		setBlocks(fs)
+		return
+	}
+	for _, i := range *rows {
+		if uint(i) < uint(len(fs)) { // 0 <= i < len(fs)
+			fs[i].blocks = true
+		}
+	}
+}
+
+func setBlocks(fs []Finding) {
+	for i := range fs {
+		fs[i].blocks = true
+	}
+}
+
+// markGroups sets each row's position in its v2 group: the rows with its
+// v2, by line_start, ties in wire order. It runs before any row is left
+// out, so a baseline never renumbers (feature 0108 §5.4 gitlab row).
+func markGroups(fs []Finding) {
+	groups := map[[16]byte][]int{}
+	for i := range fs {
+		fs[i].v2 = identityOf(fs[i]).v2Sum()
+		groups[fs[i].v2] = append(groups[fs[i].v2], i)
+	}
+	for _, rows := range groups {
+		slices.SortStableFunc(rows, func(a, b int) int { return fs[a].LineStart - fs[b].LineStart })
+		for pos, i := range rows {
+			fs[i].group = pos
+		}
+	}
 }
 
 // auditWire is the part of the server's audit JSON the renderers read.
@@ -192,7 +419,7 @@ func FromAuditJSON(b []byte) (Report, error) {
 		return Report{}, err
 	}
 	relativise(w.Findings, w.SourcePath)
-	r := Report{Tool: "vulture", Verdict: w.Status, Findings: w.Findings, Readiness: w.PQCReadiness}
+	r := Report{Tool: "vulture", Verdict: w.Status, Findings: w.Findings, Readiness: w.PQCReadiness, Kind: "audit"}
 	r.Scope, _ = w.PQCReadiness["scope"].(string)
 	for _, t := range w.Types {
 		r.Engines = append(r.Engines, Engine{Type: t, Status: w.Status})
@@ -248,43 +475,43 @@ func errorTexts(errs []any) []string {
 	return out
 }
 
-// renderers maps a format to its renderer.
+// CheckOnlyFormats are the formats only a `vulture check` report is written
+// in (feature 0108 §5.4), in the order the CLI lists them; `vulture scan`
+// never takes them.
+var CheckOnlyFormats = []string{"github", "gitlab", "junit"}
+
+// renderers maps a format to its renderer. A renderer gets a prepared
+// report: sanitized, its findings in compareFindings order.
 var renderers = map[string]func(io.Writer, Report) error{
-	"text":  renderText,
-	"sarif": renderSARIF,
-	"html":  renderHTML,
-	"md":    renderMD,
+	"text":   renderText,
+	"sarif":  renderSARIF,
+	"html":   renderHTML,
+	"md":     renderMD,
+	"github": renderGitHub,
+	"gitlab": renderGitLab,
+	"junit":  renderJUnit,
 }
 
-// Render writes r in format (text, sarif, html or md) to w, from a
-// sanitized copy of r.
+// Render writes r in format to w, from a sanitized and sorted copy of r.
 func Render(w io.Writer, format string, r Report) error {
-	fn, ok := renderers[format]
-	if !ok {
-		return fmt.Errorf("report: unknown format %q (want text, sarif, html or md)", format)
-	}
-	return fn(w, sanitize(r))
+	return RenderPrepared(w, format, Prepare(r))
+}
+
+// unknownFormat names the renderers, built each time it is returned, so a
+// new renderer reaches the message (feature 0108 §5.1).
+func unknownFormat(format string) error {
+	return fmt.Errorf("report: unknown format %q (want %s)", format, strings.Join(slices.Sorted(maps.Keys(renderers)), ", "))
 }
 
 // --- shared helpers ---------------------------------------------------------
 
-// severityRank orders severities, most severe first; unknown is last.
-var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
-
+// rank orders severities, most severe first; unknown is last.
 func rank(severity string) int {
-	if r, ok := severityRank[strings.ToLower(severity)]; ok {
-		return r
-	}
-	return len(severityRank)
+	return severityOf(severity).rank
 }
 
-// sortedFindings returns a copy sorted by severity, then file, then line.
-func sortedFindings(fs []Finding) []Finding {
-	out := slices.Clone(fs)
-	slices.SortStableFunc(out, compareFindings)
-	return out
-}
-
+// compareFindings orders findings by severity, then file, then line: the
+// order Prepare sorts them in.
 func compareFindings(a, b Finding) int {
 	if d := rank(a.Severity) - rank(b.Severity); d != 0 {
 		return d

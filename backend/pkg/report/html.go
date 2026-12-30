@@ -1,64 +1,110 @@
 package report
 
 import (
+	"cmp"
 	"html/template"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// noOwner groups the findings whose references name no owner.
-const noOwner = "(no owner)"
-
-// htmlPage is one self-contained page: no script, no external fetch, a CSP
-// that forbids everything but inline style. html/template escapes every
-// value; no value is ever marked as trusted markup.
+// htmlPage is one self-contained page (feature 0113): no script, no external
+// fetch, a CSP that forbids everything but inline style. html/template
+// escapes every value; no value is ever marked as trusted markup. The page
+// reads top to bottom: skip link, header, summary, contents, findings (by
+// owner, then file), the unread files, footer. Every block sits in a
+// landmark; navigation is in-page links and <details> only.
 var htmlPage = template.Must(template.New("report").Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Vulture report</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#F6F5F0;color:#1f2328;margin:2rem;line-height:1.45}
-h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:2rem}h3{font-size:1rem;margin:1rem 0 .25rem}
-.top{background:#fff;border:1px solid #e5e3da;border-radius:8px;padding:1rem 1.25rem}
-.score{font-size:1.6rem;font-weight:600;color:#2563eb}
-.f{background:#fff;border:1px solid #e5e3da;border-radius:6px;padding:.6rem .9rem;margin:.4rem 0}
-.sev{font-weight:600;text-transform:uppercase;font-size:.8rem}
-pre{background:#f1efe8;padding:.5rem;overflow:auto;white-space:pre-wrap}
-code{font-size:.9em}
-</style>
+<style>` + htmlCSS + `</style>
 </head>
 <body>
-<h1>{{.Tool}}</h1>
-<section class="top">
-<p>Verdict: <strong>{{.Verdict}}</strong></p>
-{{if .HasReadiness}}<p>{{.ReadinessLabel}}: <span class="score">{{.ReadinessValue}}</span></p>{{end}}
-{{range .Engines}}<p>Engine {{.Type}}: {{.Status}}{{range .Errors}}<br>error: {{.}}{{end}}</p>{{end}}
-<p>Findings: {{.Total}}</p>
+<a class="skip" href="#findings">Skip to findings</a>
+<header>
+<h1>Vulture report</h1>
+<p class="sub">{{.Tool}}{{with .Mode}} · {{.}}{{end}}{{with .EngineList}} · engines: {{.}}{{end}}</p>
+</header>
+<section class="card" aria-labelledby="sum">
+<h2 id="sum">Summary</h2>
+<p class="v {{.Verdict.Class}}"><strong>{{.Verdict.Head}}</strong> {{.Verdict.Rest}}</p>
+<ul class="n">{{range .Counts}}<li class="{{.Class}}"><b>{{.N}}</b> {{.Name}}</li>{{end}}</ul>
+{{if .HasReadiness}}<p>{{.ReadinessLabel}}: <strong class="score">{{.ReadinessValue}}</strong></p>
+{{end}}<ul class="e">{{range .Engines}}<li>{{.Line}}{{range .Errors}}<br><span class="err">error: {{.}}</span>{{end}}</li>{{end}}</ul>
+<p>Findings: {{.Total}}{{.BaselineNote}}</p>
+{{with .Skipped}}<p>{{.}}</p>
+{{end}}{{if .Inventory}}<p>The full cryptography inventory is in the cyclonedx and csv outputs.</p>
+{{end}}</section>
+{{if .Owners}}<nav class="card" aria-label="Files with findings">
+<h2>Files</h2>
+{{range .Owners}}{{if $.ShowOwners}}<h3 class="to">{{template "owner" .Name}}</h3>
+{{end}}<ol class="toc">{{range .Files}}
+<li><a href="#file-{{.N}}"><code>{{.Path}}</code> — {{.Count}}, worst: {{.Worst}}</a></li>{{end}}
+</ol>
+{{end}}</nav>
+{{end}}<main id="findings">
+<h2>Findings</h2>
+{{if not .Owners}}<p class="card">{{.EmptyNote}}</p>
+{{end}}{{range .Owners}}{{if $.ShowOwners}}<h2 class="own">{{template "owner" .Name}}</h2>
+{{end}}{{range .Files}}<section id="file-{{.N}}">
+<h3><code>{{.Path}}</code> <small>{{.Count}}</small></h3>
+<details open><summary>Findings in {{.Path}}</summary>
+{{range .Findings}}<div class="f"><h4><span class="b {{.Badge}}">{{.Severity}}</span> {{.Title}}</h4>
+{{if or .Lines .Category .Blocks}}<p class="x">{{with .Lines}}<span>{{.}}</span>{{end}}{{with .Category}}<span>{{.}}</span>{{end}}{{if .Blocks}}<strong class="k">Blocks this run</strong>{{end}}</p>
+{{end}}{{with .Description}}<p><b>What is wrong:</b> {{.}}</p>
+{{end}}{{with .Recommendation}}<p><b>How to fix:</b> {{.}}</p>
+{{end}}{{with .Snippet}}<pre tabindex="0"><code>{{.}}</code></pre>
+{{end}}{{if .HasTech}}<details class="t"><summary>Technical details</summary>{{with .CheckID}}<span>Check ID <code>{{.}}</code></span>{{end}}{{with .FoundBy}}<span>{{.}}</span>{{end}}</details>
+<p class="pt"{{with .CheckID}} data-t="{{.}}"{{end}}{{with .FoundBy}} data-b="{{.}}"{{end}}></p>
+{{end}}</div>
+{{end}}</details>
 </section>
-{{range .Owners}}<h2>Owner: {{.Name}}</h2>
-{{range .Files}}<h3><code>{{.Path}}</code></h3>
-{{range .Findings}}<div class="f"><span class="sev">{{.Severity}}</span> {{.Title}}
-<div><code>{{.Location}}</code> · <code>{{.CheckID}}</code> · {{.Category}}</div>
-{{if .Description}}<p>{{.Description}}</p>{{end}}{{if .Recommendation}}<p>Fix: {{.Recommendation}}</p>{{end}}{{if .Snippet}}<pre>{{.Snippet}}</pre>{{end}}</div>
-{{end}}{{end}}{{end}}
-{{if .Partly}}<h2>Partly scanned</h2>{{template "listed" .Partly}}{{end}}
-{{if .NotScanned}}<h2>Not scanned</h2>{{template "listed" .NotScanned}}{{end}}
+{{end}}{{end}}</main>
+{{if .Partly}}<section class="card" aria-labelledby="ps">
+<h2 id="ps">Partly scanned</h2>
+{{template "listed" .Partly}}
+</section>
+{{end}}{{if .NotScanned}}<section class="card" aria-labelledby="ns">
+<h2 id="ns">Not scanned</h2>
+{{template "listed" .NotScanned}}
+</section>
+{{end}}<footer>
+<p>Generated by {{.Generator}}</p>
+</footer>
 </body>
 </html>
-{{define "listed"}}<ul>{{range .}}<li><code>{{.Path}}</code> ({{.Note}})</li>{{end}}</ul>{{end}}`))
+{{define "owner"}}{{if .}}Owner: {{.}}{{else}}No owner named{{end}}{{end}}{{define "listed"}}<ul class="ls">{{range .}}<li><code>{{.Path}}</code> ({{.Note}})</li>{{end}}</ul>{{end}}`))
 
 type htmlView struct {
-	Tool, Verdict                  string
-	HasReadiness                   bool
-	ReadinessLabel, ReadinessValue string
-	Engines                        []Engine
-	Total                          int
-	Owners                         []htmlOwner
-	Partly, NotScanned             []htmlListed
+	Tool, Mode, EngineList, Generator string
+	Verdict                           htmlVerdict
+	Counts                            []htmlCount
+	HasReadiness, Inventory           bool
+	ReadinessLabel, ReadinessValue    string
+	Engines                           []engineRow
+	Total                             int
+	BaselineNote, Skipped, EmptyNote  string
+	ShowOwners                        bool
+	Owners                            []htmlOwner
+	Partly, NotScanned                []htmlListed
+}
+
+// htmlVerdict is the verdict box: its colour class, its first word and the
+// plain sentence after it.
+type htmlVerdict struct {
+	Class, Head, Rest string
+}
+
+// htmlCount is one severity count of the summary.
+type htmlCount struct {
+	N           int
+	Name, Class string
 }
 
 // htmlListed is one partly scanned or not scanned file and what is shown
@@ -67,27 +113,42 @@ type htmlListed struct {
 	Path, Note string
 }
 
+// htmlOwner is one owner's files; Name is "" for the findings that name no
+// owner.
 type htmlOwner struct {
 	Name  string
 	Files []htmlFile
 }
 
+// htmlFile is one file section: N numbers it on the page (id file-N), Count
+// and Worst are what its contents link says.
 type htmlFile struct {
-	Path     string
-	Findings []htmlFinding
+	N                  int
+	Path, Count, Worst string
+	Findings           []htmlFinding
 }
 
 type htmlFinding struct {
-	Severity, Title, Location, CheckID, Category string
-	Description, Recommendation, Snippet         string
+	Severity, Badge, Title, Lines, Category string
+	Description, Recommendation, Snippet    string
+	CheckID, FoundBy                        string
+	// Blocks is set on a blocking row of a blocked check only; HasTech when
+	// the row has a check id or engines to show under Technical details.
+	Blocks, HasTech bool
 }
 
-// renderHTML writes the page: score and status at the top, then the
-// findings grouped by owner, then file.
+// renderHTML writes the page: header, summary (verdict, severity counts,
+// engines, readiness) and contents before the findings, which are grouped
+// by owner, then file; baseline-matched rows are counted, not shown.
 func renderHTML(w io.Writer, r Report) error {
+	shown, inBaseline := shownFindings(r)
+	owners := groupByOwner(shown, blockedCheck(r))
 	v := htmlView{
-		Tool: r.Tool, Verdict: r.Verdict, HasReadiness: r.Readiness != nil, Engines: r.Engines,
-		Total: len(r.Findings), Owners: groupByOwner(r.Findings),
+		Tool: r.Tool, Mode: modeWords[r.Mode], EngineList: engineList(r.Engines), Generator: generator(r),
+		Verdict: verdictOf(r, shown), Counts: severityCounts(shown),
+		HasReadiness: r.Readiness != nil, Inventory: ranCBOM(r.Engines), Engines: engineRows(r),
+		Total: len(shown), BaselineNote: baselineNote(r, inBaseline), Skipped: skippedLine(r),
+		EmptyNote: emptyNote(r), ShowOwners: len(owners) > 0 && owners[0].Name != "", Owners: owners,
 	}
 	partly, rest := splitPartly(r.NotScanned)
 	v.Partly, v.NotScanned = htmlListedOf(partly), htmlListedOf(rest)
@@ -95,6 +156,136 @@ func renderHTML(w io.Writer, r Report) error {
 		v.ReadinessLabel, v.ReadinessValue = readinessLabel(r), readinessValue(r)
 	}
 	return htmlPage.Execute(w, v)
+}
+
+// modeWords name a check's selection mode in the header; "base" is a
+// changed-files run against a named base, so it reads as "changed files" too.
+var modeWords = map[string]string{
+	"full": "full repository", "changed": "changed files", "base": "changed files", "files": "named files",
+}
+
+func engineList(es []Engine) string {
+	types := make([]string, len(es))
+	for i, e := range es {
+		types[i] = e.Type
+	}
+	return strings.Join(types, ", ")
+}
+
+// generator names what wrote the page, for the footer.
+func generator(r Report) string {
+	if !r.isCheck() {
+		return "vulture scan"
+	}
+	if r.ToolVersion == "" {
+		return "vulture check"
+	}
+	return "vulture check v" + r.ToolVersion
+}
+
+// ranCBOM reports whether a cbom engine ran: its inventory is in other
+// outputs, which the summary then names.
+func ranCBOM(es []Engine) bool {
+	return slices.ContainsFunc(es, func(e Engine) bool { return e.Type == "cbom" })
+}
+
+// blockedCheck reports whether r is a check its gate blocked: only then
+// does a row say "Blocks this run", so a row of an older runtime, which
+// blocks without blocking_rows, never says it on a pass.
+func blockedCheck(r Report) bool {
+	return r.isCheck() && r.Verdict == "blocked"
+}
+
+// checkVerdicts are the verdict boxes of a passing check verdict, which
+// need no count and no exit code; blocked and error are built by verdictOf.
+var checkVerdicts = map[string]htmlVerdict{
+	"pass":     {"v-ok", "Passed", "— no finding at or above the gate."},
+	"no_files": {"v-ok", "Passed", "— no file was selected, so there was nothing to check."},
+}
+
+// verdictOf is the verdict box: the audit status of a scan, else the
+// check's verdict in plain words, with its exit code when it does not pass.
+func verdictOf(r Report, shown []Finding) htmlVerdict {
+	if !r.isCheck() {
+		return htmlVerdict{"v-status", "Audit status:", r.Verdict}
+	}
+	if v, ok := checkVerdicts[r.Verdict]; ok {
+		v.Rest += noGateNote(r)
+		return v
+	}
+	exit, _ := VerdictExit(r.Verdict)
+	if r.Verdict == "blocked" {
+		n := blockedCount(r, shown)
+		return htmlVerdict{"v-blocked", "Blocked", "— " + strconv.Itoa(n) + findingsWord[n == 1] +
+			" must be fixed or added to the baseline" + exitNote(exit)}
+	}
+	return htmlVerdict{"v-error", "Error", "— the check did not finish; see the errors below" + exitNote(exit)}
+}
+
+// noGateNote follows the pass sentence of a check no engine gated: every
+// engine was alert only, so its findings could not block.
+func noGateNote(r Report) string {
+	if r.Verdict != "pass" || len(r.Engines) == 0 || slices.ContainsFunc(r.Engines, gated) {
+		return ""
+	}
+	return " Every engine here is alert only, so no finding can block this run."
+}
+
+func gated(e Engine) bool {
+	return e.ExitOn != ""
+}
+
+// nothingToFix is the empty findings note of a run that finished cleanly.
+const nothingToFix = "No findings. Nothing to fix."
+
+// emptyNotes are the empty findings note per check verdict and per scan
+// status; any other verdict or status is a run that did not finish.
+var emptyNotes = map[bool]map[string]string{
+	true: {"pass": nothingToFix, "no_files": nothingToFix,
+		"blocked": "No findings are shown, but the gate blocked the run; see the summary."},
+	false: {"completed": nothingToFix},
+}
+
+// emptyNote is what the findings say when none is shown: "Nothing to fix"
+// only after a clean finish, so an error or a failed scan never reads as
+// a clean result.
+func emptyNote(r Report) string {
+	if n, ok := emptyNotes[r.isCheck()][r.Verdict]; ok {
+		return n
+	}
+	return "No findings were reported because the run did not finish."
+}
+
+// exitNote ends a verdict sentence with its exit code.
+func exitNote(code int) string {
+	return " (exit " + strconv.Itoa(code) + ")."
+}
+
+// zeroClass mutes a severity count of zero.
+var zeroClass = map[bool]string{true: " z", false: ""}
+
+// severityCounts are the shown rows per known severity, most severe first,
+// then an "other" tile for the rows of any other severity when there are
+// some, so the tiles add up to the findings count.
+func severityCounts(fs []Finding) []htmlCount {
+	n := make([]int, len(severityNames)+1)
+	for _, f := range fs {
+		n[min(rank(f.Severity), len(severityNames))]++
+	}
+	out := make([]htmlCount, len(severityNames), len(n))
+	for i, name := range severityNames {
+		out[i] = htmlCount{N: n[i], Name: name, Class: severityTable[name].badge + zeroClass[n[i] == 0]}
+	}
+	return appendOther(out, n[len(severityNames)])
+}
+
+// appendOther adds the "other" tile, styled like the unknown badge, when
+// other is above 0.
+func appendOther(out []htmlCount, other int) []htmlCount {
+	if other == 0 {
+		return out
+	}
+	return append(out, htmlCount{N: other, Name: "other", Class: unknownSeverity.badge})
 }
 
 func htmlListedOf(ns []NotScanned) []htmlListed {
@@ -105,42 +296,37 @@ func htmlListedOf(ns []NotScanned) []htmlListed {
 	return out
 }
 
-// groupByOwner groups findings by owner (named owners in order, the
-// ownerless last), then by file in path order; inside a file the most
-// severe come first.
-func groupByOwner(fs []Finding) []htmlOwner {
+// groupByOwner groups findings, in prepared order, by owner (named owners
+// in order, the ownerless last), then by file in path order, and numbers
+// the files from 1 in page order; inside a file the most severe come first.
+// blocked says whether the check's gate blocked (see blockedCheck).
+func groupByOwner(fs []Finding, blocked bool) []htmlOwner {
 	byOwner := map[string]map[string][]Finding{}
-	for _, f := range sortedFindings(fs) {
-		o := ownerKey(f)
+	for _, f := range fs {
+		o := owners(f)
 		if byOwner[o] == nil {
 			byOwner[o] = map[string][]Finding{}
 		}
 		byOwner[o][f.FilePath] = append(byOwner[o][f.FilePath], f)
 	}
 	out := make([]htmlOwner, 0, len(byOwner))
+	next := 1
 	for _, o := range sortedOwnerKeys(byOwner) {
-		out = append(out, htmlOwner{Name: o, Files: groupFiles(byOwner[o])})
+		files := groupFiles(byOwner[o], next, blocked)
+		next += len(files)
+		out = append(out, htmlOwner{Name: o, Files: files})
 	}
 	return out
 }
 
-func ownerKey(f Finding) string {
-	if o := owners(f); o != "" {
-		return o
-	}
-	return noOwner
-}
-
+// sortedOwnerKeys are the owners in order, the ownerless ("") last.
 func sortedOwnerKeys(m map[string]map[string][]Finding) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b string) int {
-		if (a == noOwner) != (b == noOwner) {
-			return boolRank(a == noOwner) - boolRank(b == noOwner)
-		}
-		return strings.Compare(a, b)
+		return cmp.Or(boolRank(a == "")-boolRank(b == ""), strings.Compare(a, b))
 	})
 	return keys
 }
@@ -152,26 +338,48 @@ func boolRank(b bool) int {
 	return 0
 }
 
-func groupFiles(byFile map[string][]Finding) []htmlFile {
+// groupFiles are one owner's file sections in path order, numbered from
+// first. Each file's rows come in prepared order, worst first, so the first
+// row names the file's worst severity.
+func groupFiles(byFile map[string][]Finding, first int, blocked bool) []htmlFile {
 	paths := make([]string, 0, len(byFile))
 	for p := range byFile {
 		paths = append(paths, p)
 	}
 	slices.Sort(paths)
 	out := make([]htmlFile, 0, len(paths))
-	for _, p := range paths {
-		out = append(out, htmlFile{Path: p, Findings: htmlFindings(byFile[p])})
+	for i, p := range paths {
+		fs := byFile[p]
+		out = append(out, htmlFile{
+			N: first + i, Path: p, Count: strconv.Itoa(len(fs)) + findingsWord[len(fs) == 1],
+			Worst: severityName(fs[0].Severity), Findings: htmlFindings(fs, blocked),
+		})
 	}
 	return out
 }
 
-func htmlFindings(fs []Finding) []htmlFinding {
+func htmlFindings(fs []Finding, blocked bool) []htmlFinding {
 	out := make([]htmlFinding, 0, len(fs))
 	for _, f := range fs {
+		by := foundBy(f)
 		out = append(out, htmlFinding{
-			Severity: f.Severity, Title: f.Title, Location: location(f), CheckID: f.CheckID, Category: f.Category,
-			Description: f.Description, Recommendation: f.Recommendation, Snippet: f.CodeSnippet,
+			Severity: f.Severity, Badge: severityOf(f.Severity).badge, Title: f.Title, Lines: linesText(f),
+			Category: f.Category, Description: f.Description, Recommendation: f.Recommendation,
+			Snippet: f.CodeSnippet, CheckID: f.CheckID, FoundBy: by,
+			Blocks: blocked && f.Blocks(), HasTech: f.CheckID != "" || by != "",
 		})
 	}
 	return out
+}
+
+// linesText is "line 12", "lines 12–14", or "" for a row with no line.
+func linesText(f Finding) string {
+	if f.LineStart <= 0 {
+		return ""
+	}
+	start := strconv.Itoa(f.LineStart)
+	if end := f.endLine(); end > f.LineStart {
+		return "lines " + start + "–" + strconv.Itoa(end)
+	}
+	return "line " + start
 }

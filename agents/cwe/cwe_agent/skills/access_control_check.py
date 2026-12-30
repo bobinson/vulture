@@ -19,8 +19,6 @@ Rules (each documented in SKILLS.md, section ``access_control_check``):
 import re
 from pathlib import Path
 
-from agents import function_tool
-
 from cwe_agent.catalog import enrich_finding
 from cwe_agent.skills._guard_application import (
     GUARD_BYPASS_HINT,
@@ -30,6 +28,7 @@ from cwe_agent.skills._guard_application import (
     guard_sites,
 )
 from cwe_agent.skills._lexical import MAX_SCAN_CHARS
+from shared.lazy_exports import lazy_tools
 from shared.tools.file_scanner import (
     COMMENT_INDICATORS,
     SCANNER_DEF_LINE,
@@ -801,4 +800,4 @@ def _check_guard_application(
     findings.extend(_guard_finding(file_path, lines, s) for s in guard_sites(view))
 
 
-check_access_control_tool = function_tool(check_access_control)
+__getattr__ = lazy_tools(globals(), {"check_access_control_tool": "check_access_control"})

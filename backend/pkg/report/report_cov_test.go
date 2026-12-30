@@ -31,7 +31,7 @@ func TestSmallHelpers_cov(t *testing.T) {
 	if toolName("") != "vulture" || toolName("1.2") != "vulture 1.2" {
 		t.Error("toolName")
 	}
-	if rank("weird") != len(severityRank) || rank("HIGH") != 1 {
+	if rank("weird") != unknownSeverity.rank || rank("HIGH") != 1 {
 		t.Error("rank")
 	}
 	if location(Finding{FilePath: "a.go"}) != "a.go" {

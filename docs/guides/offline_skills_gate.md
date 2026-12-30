@@ -13,16 +13,13 @@ collapse of duplicate rows on one line, and the same deterministic validate
 stage (L1/L2). For example, a `# nosec` waiver marks a finding `likely_fp` and
 it does not block.
 
-> **See also `vulture check`.** `vulture check` is the newer offline command
-> in the CLI. It runs an engine on your machine with no server, no API key and
-> no network, scans the whole repository by default (`--changed`, `--base REF`
-> or file names for a change set), and writes `text`, `json`, `sarif`, `html`,
-> `md`, `cyclonedx` and `csv`. Today its one engine is `cbom` (cryptography
-> inventory and post-quantum readiness): `vulture check --types cbom`. It does
-> not run the CWE skills yet, so for a CWE gate keep using
-> `vulture-offline-skills` as described here. See
-> [cli_usage.md](cli_usage.md#vulture-check) and
-> [cbom_agent.md](cbom_agent.md).
+> **`vulture check --types cwe` is the supported command; this runner stays
+> for existing hooks.** `vulture check` runs the same CWE skills offline (no
+> server, no API key, no network), blocks at `high` by default, checks the
+> whole repository (or `--changed`, `--base REF`, or the files you name), adds
+> a baseline, more output formats and the `cbom` engine, and ships a
+> pre-commit hook. See [cli_usage.md](cli_usage.md#vulture-check) and
+> [ci_integration.md](ci_integration.md#offline-check-vulture-check).
 
 ---
 
@@ -43,7 +40,7 @@ header describes:
 
 ```bash
 git clone --branch <release-tag> https://github.com/bobinson/vulture.git
-python3.12 -m venv ~/.venvs/vulture-gate
+python3.14 -m venv ~/.venvs/vulture-gate
 ~/.venvs/vulture-gate/bin/python -m pip install --require-hashes -r vulture/agents/requirements-frozen.txt
 PYTHONPATH=vulture/agents/cwe:vulture/agents/shared ~/.venvs/vulture-gate/bin/python -m cwe_agent.offline --help
 ```
@@ -337,7 +334,7 @@ unchanged. `git` itself is not needed on `PATH`.
     fetch-depth: 0
 - uses: actions/setup-python@v5
   with:
-    python-version: "3.12"
+    python-version: "3.14"
 - name: Install the offline gate
   run: |
     git clone --depth 1 --branch <release-tag> https://github.com/bobinson/vulture.git "$RUNNER_TEMP/vulture"

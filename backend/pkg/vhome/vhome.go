@@ -47,9 +47,14 @@ func RuntimeDir(home string) string {
 	return filepath.Join(home, "runtime")
 }
 
+// PythonVersion is the one Python version the bundled runtime ships and the
+// agents run on (install.sh refuses any other minor); the Go texts that name
+// it are built from it.
+const PythonVersion = "3.14"
+
 // PythonBin is the bundled interpreter of a native install at home.
 func PythonBin(home string) string {
-	return filepath.Join(RuntimeDir(home), "python", "bin", "python3.12")
+	return filepath.Join(RuntimeDir(home), "python", "bin", "python"+PythonVersion)
 }
 
 // AgentsDir is the per-agent Python source root of a native install at home.

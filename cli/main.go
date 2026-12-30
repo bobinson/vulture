@@ -613,6 +613,7 @@ func optInUsageLine() string {
 func printUsage() {
 	scanTypes := strings.Join(agentregistry.ScanAgentTypes(), ",")
 	optIn := strings.Join(agentregistry.ExplicitOnlyAgentTypes(), ",")
+	scanPlain, scanDocs := scanHelpFormats()
 	fmt.Printf(`Vulture CLI - Compliance Audit Platform
 
 Usage:
@@ -653,8 +654,8 @@ CI/CD Flags (scan, prove):
   --api-key <key>               API key for machine auth (overrides stored JWT)
   --server <url>                Server URL (overrides VULTURE_API_URL / config.ini)
   --wait                        Block until audit completes; print result
-  --output <format>             text (default), json, sarif, html, md;
-                                scan also cyclonedx, csv (need cbom in --types)
+  --output <format>             %s;
+                                scan also %s (need cbom in --types)
   --exit-on <severity>          Exit non-zero if findings at/above severity
                                 (critical, high, medium, low)
   --webhook <url>               POST completion notification to this URL
@@ -662,13 +663,19 @@ CI/CD Flags (scan, prove):
   --git-credentials <creds>     Git credentials (format: token:VALUE or ssh_key:VALUE)
 
 Check Options (offline; no --server, --api-key or --publish until 0111):
-  --types <list>                Engines to run (required; available: cbom)
-  --exit-on <severity>          Exit 1 on findings at/above severity (cbom alone never blocks)
-  --output FORMAT[=PATH]        text, json, sarif, html, md, cyclonedx, csv; repeatable,
+  --types <list>                Engines to run (required; available: %s)
+  --exit-on <severity>          Exit 1 on findings at/above severity:
+                                %s
+  --output FORMAT[=PATH]        %s; repeatable,
                                 at most one to stdout
   --changed                     Only the staged files (default: the whole repository)
   --base <ref>                  Only files changed since the merge base with <ref>
   --root <dir>                  Repository root (default: the git top level, else cwd)
+  --baseline <file>             Only findings the baseline file does not know block
+  --write-baseline <file>       Write this whole-repository run's findings as a baseline
+  --color auto|always|never     Colour of the text on stdout (auto: none with
+                                NO_COLOR set or when stdout is not a terminal)
+  -- <file>...                  Every name after -- is a file, also one that starts with -
 
 API Key Management:
   vulture api-key create <name>     Create a new API key
@@ -694,7 +701,8 @@ Examples:
   vulture /path/to/project
   vulture status
   vulture results abc123
-`, scanTypes, optIn, scanTypes)
+`, scanTypes, optIn, scanTypes, scanPlain, scanDocs,
+		checkTypesHelp(), checkGateHelp(), strings.Join(checkFormatList, ", "))
 }
 
 type discoverFlags struct {

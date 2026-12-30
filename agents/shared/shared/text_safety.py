@@ -29,3 +29,10 @@ def escape_unprintable(text: str) -> str:
     and lone-surrogate character written as its Python escape, so it cannot
     steer a terminal or fail to encode."""
     return "".join(_escaped(c) if _unprintable(c) else c for c in text)
+
+
+def go_decoded(s: str) -> str:
+    """``s`` as Go reads it from the JSON ``json.dumps`` writes: a lone
+    surrogate becomes U+FFFD and a high+low pair one character. Every valid
+    UTF-8 string comes back unchanged, so it can be encoded without error."""
+    return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")

@@ -19,7 +19,10 @@ from typing import Any, NamedTuple
 from shared.offline.selection import Selection
 from shared.tools.file_scanner import record_reads
 
-ENGINES: dict[str, str] = {"cbom": "cbom_agent.offline_engine:ENGINE"}
+ENGINES: dict[str, str] = {
+    "cwe": "cwe_agent.offline_engine:ENGINE",
+    "cbom": "cbom_agent.offline_engine:ENGINE",
+}
 
 
 class EngineResult(NamedTuple):
@@ -37,19 +40,31 @@ class EngineResult(NamedTuple):
     not_scanned: list
 
 
+def failed(message: str) -> EngineResult:
+    """An engine error with no rows: ``message`` is its one error line."""
+    return EngineResult([], {}, {}, [message], [])
+
+
 class EngineRun(NamedTuple):
     """One engine's outcome in a check run; ``read`` holds the path (as the
-    engine passed it) of every file whose content it read."""
+    engine passed it) of every file whose content it read; ``gate`` is the
+    engine's own floor when no ``--exit-on`` is given (``None``: alert-only)."""
 
     type: str
     result: EngineResult
     read: frozenset[str] = frozenset()
+    gate: str | None = None
+
+
+def resolve(spec: str) -> Any:
+    """The object ``spec`` (``"module:attribute"``) names, imported now."""
+    module, _, attr = spec.partition(":")
+    return getattr(importlib.import_module(module), attr)
 
 
 def load(name: str) -> Any:
     """The engine object registered for ``name``, imported now."""
-    module, _, attr = ENGINES[name].partition(":")
-    return getattr(importlib.import_module(module), attr)
+    return resolve(ENGINES[name])
 
 
 def run_engine(name: str, selection: Selection) -> EngineRun:
@@ -61,6 +76,5 @@ def run_engine(name: str, selection: Selection) -> EngineRun:
             engine = load(name)
             result = EngineResult._make(getattr(engine, "run", engine)(selection))
         except Exception as exc:  # a broken engine is an error result, not a crash
-            failed = EngineResult([], {}, {}, [f"{name} engine failed: {type(exc).__name__}: {exc}"], [])
-            return EngineRun(name, failed)
-    return EngineRun(name, result, frozenset(reads))
+            return EngineRun(name, failed(f"{name} engine failed: {type(exc).__name__}: {exc}"))
+    return EngineRun(name, result, frozenset(reads), getattr(engine, "default_gate", None))
